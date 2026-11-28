@@ -6,7 +6,11 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 @Entity
-@Table(name = "appeals")
+@Table(name = "appeals", indexes = {
+        @Index(name = "idx_appeal_report", columnList = "report_id"),
+        @Index(name = "idx_appeal_appellant", columnList = "appellant_id"),
+        @Index(name = "idx_appeal_status", columnList = "status")
+})
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class Appeal {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)

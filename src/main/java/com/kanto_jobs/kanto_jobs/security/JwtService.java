@@ -18,9 +18,7 @@ public class JwtService {
     private SecretKey key() {
         byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
         if (bytes.length < 32) {
-            byte[] padded = new byte[32];
-            System.arraycopy(bytes, 0, padded, 0, bytes.length);
-            bytes = padded;
+            throw new IllegalStateException("jwt.secret must be at least 32 bytes");
         }
         return Keys.hmacShaKeyFor(bytes);
     }

@@ -1,6 +1,6 @@
 package com.kanto_jobs.kanto_jobs.dto;
 
-import com.kanto_jobs.kanto_jobs.domain.RateType;
+import com.kanto_jobs.kanto_jobs.domain.GigsterRateType;
 import lombok.*;
 
 import java.time.LocalDateTime;
@@ -21,13 +21,7 @@ public class UserDTO {
     private LocalDateTime createdAt;
     private String viberNumber;
     private String messengerUsername;
-    private Long merchantId;
-    private String merchantName;
-    private Boolean isBusinessMerchant;
-    private String merchantBusinessName;
-    private Boolean unlimitedGigsterScreening;
-    private Boolean merchantPartnershipActive;
-    private RateType rateType;
+    private GigsterRateType rateType;
     private List<String> skills;
     private List<String> availableDays;
     private Integer completedGigs;

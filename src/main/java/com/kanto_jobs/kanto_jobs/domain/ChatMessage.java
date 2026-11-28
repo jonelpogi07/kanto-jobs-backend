@@ -5,13 +5,17 @@ import lombok.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "chat_messages")
+@Table(name = "chat_messages", indexes = {
+        @Index(name = "idx_cm_thread", columnList = "thread_id"),
+        @Index(name = "idx_cm_created", columnList = "created_at")
+})
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class ChatMessage {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private Long threadId;
-    @ManyToOne
+    @ManyToOne(optional = true)
+    @JoinColumn(name = "sender_id")
     private User sender;
     @Column(length = 2000)
     private String body;

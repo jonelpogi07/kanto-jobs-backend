@@ -1,15 +1,17 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
-import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
+import com.kanto_jobs.kanto_jobs.mapper.ApplicationMapper;
 import com.kanto_jobs.kanto_jobs.repository.*;
+import com.kanto_jobs.kanto_jobs.service.ApplicationAccessService;
+import com.kanto_jobs.kanto_jobs.service.ChatNotificationService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1/applications")
@@ -20,56 +22,48 @@ public class ApplicationController {
     private final UserRepository userRepo;
     private final ReportRepository reportRepo;
     private final ReviewRepository reviewRepo;
-    private final CurrentUser currentUser;
-    private final com.kanto_jobs.kanto_jobs.service.ChatNotificationService chatNotificationService;
+    private final ApplicationAccessService accessService;
+    private final ChatNotificationService chatNotificationService;
 
     @GetMapping("/mine")
     public List<ApplicationDTO> mine() {
-        Long uid = currentUser.get().getId();
-        return appRepo.findByApplicantId(uid).stream().map(a -> toDto(a, userRepo, reviewRepo)).collect(Collectors.toList());
+        Long uid = accessService.currentUser().getId();
+        return appRepo.findByApplicantId(uid).stream().map(ApplicationMapper::toDto).toList();
     }
 
     @GetMapping("/job/{jobId}")
     public List<ApplicationDTO> byJob(@PathVariable Long jobId) {
-        User u = currentUser.get();
-        JobPost job = jobRepo.findById(jobId).orElseThrow();
-        if (!job.getPoster().getId().equals(u.getId())) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can view applications");
-        }
-        return appRepo.findByJobId(jobId).stream().map(a -> toDto(a, userRepo, reviewRepo)).collect(Collectors.toList());
+        accessService.getJobForPoster(jobId);
+        return appRepo.findByJobId(jobId).stream().map(ApplicationMapper::toDto).toList();
     }
 
     @PostMapping("/{id}/screen")
     public ApplicationDTO screen(@PathVariable Long id) {
-        Application a = appRepo.findById(id).orElseThrow();
+        Application a = accessService.getApplicationForPoster(id);
         a.setStatus(ApplicationStatus.SCREENING); appRepo.save(a);
-        return toDto(a, userRepo, reviewRepo);
+        return ApplicationMapper.toDto(a);
     }
 
+@Transactional
     @PostMapping("/{id}/accept")
     public ApplicationDTO accept(@PathVariable Long id) {
-        Application a = appRepo.findById(id).orElseThrow();
+        Application a = accessService.getApplicationForPoster(id);
         a.setStatus(ApplicationStatus.ACCEPTED); appRepo.save(a);
         JobPost j = a.getJob(); j.setAcceptedApplicationId(a.getId()); j.setStatus(JobStatus.IN_PROGRESS); jobRepo.save(j);
-        return toDto(a, userRepo, reviewRepo);
+        return ApplicationMapper.toDto(a);
     }
 
     @PostMapping("/{id}/decline")
     public ApplicationDTO decline(@PathVariable Long id) {
-        Application a = appRepo.findById(id).orElseThrow();
+        Application a = accessService.getApplicationForPoster(id);
         a.setStatus(ApplicationStatus.REJECTED); appRepo.save(a);
-        return toDto(a, userRepo, reviewRepo);
+        return ApplicationMapper.toDto(a);
     }
 
+@Transactional
     @PostMapping("/{id}/cancel")
     public ApplicationDTO cancel(@PathVariable Long id) {
-        Application a = appRepo.findById(id).orElseThrow();
-        User u = currentUser.get();
-        if (!a.getApplicant().getId().equals(u.getId())) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.FORBIDDEN, "Only the applicant can cancel this application");
-        }
+        Application a = accessService.getApplicationForApplicant(id);
         boolean wasAccepted = a.getStatus() == ApplicationStatus.ACCEPTED;
         JobPost job = a.getJob();
         a.setStatus(ApplicationStatus.CANCELLED);
@@ -84,54 +78,52 @@ public class ApplicationController {
             job.setUpdatedAt(LocalDateTime.now());
             jobRepo.save(job);
             // Notify the client via a system message in the application's chat thread.
-            chatNotificationService.postWithdrawalNotice(a.getId(), u, job.getTitle());
+            chatNotificationService.postWithdrawalNotice(a.getId(), accessService.currentUser(), job.getTitle());
         }
-        return toDto(a, userRepo, reviewRepo);
+        return ApplicationMapper.toDto(a);
     }
 
     @PostMapping("/{id}/invite")
     public ApplicationDTO invite(@PathVariable Long id) {
-        Application a = appRepo.findById(id).orElseThrow();
+        Application a = accessService.getApplicationForPoster(id);
         if (a.getStatus() != ApplicationStatus.PENDING) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "Can only invite pending applications");
         }
         a.setStatus(ApplicationStatus.INVITED);
         appRepo.save(a);
-        return toDto(a, userRepo, reviewRepo);
+        return ApplicationMapper.toDto(a);
     }
 
     @PostMapping("/{id}/respond-invitation")
     public ApplicationDTO respondInvitation(@PathVariable Long id, @RequestBody java.util.Map<String, String> body) {
-        Application a = appRepo.findById(id).orElseThrow();
-        User u = currentUser.get();
-        if (!a.getApplicant().getId().equals(u.getId())) {
+        Application a = accessService.getApplicationForApplicant(id);
+        if (a.getStatus() != ApplicationStatus.INVITED) {
             throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.FORBIDDEN, "Only the applicant can respond to invitation");
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Only a pending invitation can be answered");
         }
         String response = body.get("response"); // "accept" or "decline"
         if ("accept".equalsIgnoreCase(response)) {
-            a.setStatus(ApplicationStatus.ACCEPTED);
-            JobPost j = a.getJob();
-            j.setAcceptedApplicationId(a.getId());
-            j.setStatus(JobStatus.IN_PROGRESS);
-            jobRepo.save(j);
+            // Accepting an invite only moves the gigster into the normal applicant pool
+            // (PENDING). The client must still screen/accept them via /applications/{id}/accept,
+            // which is the step that moves the gig to IN_PROGRESS. This mirrors the standard
+            // apply -> PENDING -> client accepts -> IN_PROGRESS lifecycle.
+            a.setStatus(ApplicationStatus.PENDING);
         } else if ("decline".equalsIgnoreCase(response)) {
             a.setStatus(ApplicationStatus.REJECTED);
+        } else {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "response must be 'accept' or 'decline'");
         }
         appRepo.save(a);
-        return toDto(a, userRepo, reviewRepo);
+        return ApplicationMapper.toDto(a);
     }
 
+@Transactional
     @PostMapping("/{id}/report-no-show")
     public ApplicationDTO reportNoShow(@PathVariable Long id) {
-        Application a = appRepo.findById(id).orElseThrow();
-        User u = currentUser.get();
-        // Check if user is the applicant
-        if (!a.getApplicant().getId().equals(u.getId())) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.FORBIDDEN, "Only the applicant can report no-show");
-        }
+        Application a = accessService.getApplicationForApplicant(id);
+        User u = accessService.currentUser();
         // Create report
         Report r = Report.builder()
             .reporter(u)
@@ -149,87 +141,7 @@ public class ApplicationController {
         a.setReportedByMe(true);
         appRepo.save(a);
         chatNotificationService.postReportNotice(r, "Gigster");
-        return toDto(a, userRepo, reviewRepo);
+        return ApplicationMapper.toDto(a);
     }
 
-    public static ApplicationDTO toDtoStatic(Application a, UserRepository userRepo, ReviewRepository reviewRepo) {
-        return toDto(a, userRepo, reviewRepo);
-    }
-
-    private static ApplicationDTO toDto(Application a, UserRepository userRepo, ReviewRepository reviewRepo) {
-        User u = a.getApplicant();
-        ApplicantDTO app = new ApplicantDTO();
-        app.setId(u.getId());
-        app.setFullName(u.getFirstName()+" "+u.getLastName());
-        app.setAvatarUrl(u.getProfileImage());
-        app.setBarangay(u.getBarangay());
-        app.setCity(u.getCity());
-        app.setPhoneVerified(u.getPhoneVerified());
-        app.setRatingAverage(0.0);
-        app.setRatingCount(0);
-        app.setCompletedGigs(u.getCompletedGigs());
-        app.setSkills(u.getSkills() != null ? u.getSkills() : List.of());
-        
-        JobPostDTO job = null;
-        try { 
-            JobPost jp = a.getJob();
-            if (jp != null) {
-                job = new JobPostDTO();
-                job.setId(jp.getId());
-                job.setTitle(jp.getTitle());
-                job.setCategory(jp.getCategory());
-                job.setCompensationType(jp.getCompensationType());
-                job.setAmount(jp.getAmount());
-                job.setStatus(jp.getStatus());
-                job.setBarangay(jp.getBarangay());
-                job.setCity(jp.getCity());
-                User poster = jp.getPoster();
-                if (poster != null) {
-                    job.setPoster(UserSummaryDTO.builder()
-                        .id(poster.getId())
-                        .fullName((poster.getFirstName() == null ? "" : poster.getFirstName()) + " " + (poster.getLastName() == null ? "" : poster.getLastName()))
-                        .avatarUrl(poster.getProfileImage())
-                        .barangay(poster.getBarangay())
-                        .city(poster.getCity())
-                        .phoneVerified(Boolean.TRUE.equals(poster.getPhoneVerified()))
-                        .ratingAverage(poster.getRatingAverage() != null ? poster.getRatingAverage() : 0.0)
-                        .ratingCount(poster.getRatingCount() != null ? poster.getRatingCount() : 0)
-                        .completedGigs(poster.getCompletedGigs() != null ? poster.getCompletedGigs() : 0)
-                        .build());
-                }
-            }
-        } catch (Exception ignored) {}
-        
-        // Contact gating: only show contact info when status is SCREENING or ACCEPTED
-        ApplicationStatus status = a.getStatus() != null ? a.getStatus() : ApplicationStatus.PENDING;
-        ContactInfoDTO applicantContact = null;
-        ContactInfoDTO posterContact = null;
-        if (status == ApplicationStatus.SCREENING || status == ApplicationStatus.ACCEPTED) {
-            User applicant = a.getApplicant();
-            User poster = a.getJob().getPoster();
-            
-            applicantContact = new ContactInfoDTO();
-            applicantContact.setPhoneNumber(applicant.getPhone());
-            applicantContact.setViberNumber(applicant.getViberNumber());
-            applicantContact.setMessengerUsername(applicant.getMessengerUsername());
-            
-            posterContact = new ContactInfoDTO();
-            posterContact.setPhoneNumber(poster.getPhone());
-            posterContact.setViberNumber(poster.getViberNumber());
-            posterContact.setMessengerUsername(poster.getMessengerUsername());
-        }
-        
-        return ApplicationDTO.builder()
-            .id(a.getId())
-            .jobId(a.getJob().getId())
-            .job(job)
-            .applicant(app)
-            .pitch(a.getPitch())
-            .status(status)
-            .applicantContact(applicantContact)
-            .posterContact(posterContact)
-            .createdAt(a.getCreatedAt())
-            .reportedByMe(a.getReportedByMe() != null && a.getReportedByMe())
-            .build();
-    }
 }

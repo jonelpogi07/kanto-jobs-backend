@@ -1,6 +1,6 @@
 package com.kanto_jobs.kanto_jobs.dto;
 
-import com.kanto_jobs.kanto_jobs.domain.RateType;
+import com.kanto_jobs.kanto_jobs.domain.GigsterRateType;
 import lombok.*;
 
 import java.util.List;
@@ -18,9 +18,5 @@ public class UserSummaryDTO {
     private Integer completedGigs;
     private Boolean isNegotiable;
     private List<String> availableDays;
-    private RateType rateType;
-    private Boolean isBusinessMerchant;
-    private String merchantBusinessName;
-    private Boolean unlimitedGigsterScreening;
-    private Boolean merchantPartnershipActive;
+    private GigsterRateType rateType;
 }

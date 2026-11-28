@@ -4,6 +4,7 @@ import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.domain.Review;
 import com.kanto_jobs.kanto_jobs.dto.*;
+import com.kanto_jobs.kanto_jobs.mapper.UserMapper;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
 import com.kanto_jobs.kanto_jobs.repository.ReviewRepository;
 import lombok.RequiredArgsConstructor;
@@ -12,7 +13,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1/users")
@@ -23,7 +23,7 @@ public class UserController {
     private final ReviewRepository reviewRepository;
 
     @GetMapping("/me")
-    public UserDTO me() { return toDto(currentUser.get()); }
+    public UserDTO me() { return UserMapper.toDto(currentUser.get()); }
 
     @PutMapping("/me")
     public UserDTO update(@RequestBody UpdateUserRequest req) {
@@ -45,20 +45,11 @@ public class UserController {
         if (req.getRateType() != null) u.setRateType(req.getRateType());
         if (req.getIsNegotiable() != null) u.setIsNegotiable(req.getIsNegotiable());
         userRepository.save(u);
-        return toDto(u);
+        return UserMapper.toDto(u);
     }
-
-    @PutMapping("/me/gig-coins")
-    public UserDTO gigCoins(@RequestBody java.util.Map<String,Integer> body) {
-        User u = currentUser.get();
-        u.setGigCoins(body.getOrDefault("gigCoins", u.getGigCoins()));
-        userRepository.save(u);
-        return toDto(u);
-    }
-
     @GetMapping("/{id}")
     public UserDTO byId(@PathVariable Long id) {
-        return toDto(userRepository.findById(id).orElseThrow());
+        return UserMapper.toDto(userRepository.findById(id).orElseThrow());
     }
 
     @GetMapping("/{id}/reviews")
@@ -71,38 +62,9 @@ public class UserController {
 
     private ReviewDTO toReviewDto(Review r) {
         User u = r.getReviewer();
-        UserSummaryDTO reviewer = UserSummaryDTO.builder().id(u.getId())
-            .fullName(u.getFirstName()+" "+u.getLastName()).avatarUrl(u.getProfileImage())
-            .barangay(u.getBarangay()).city(u.getCity()).phoneVerified(false).ratingAverage(0.0).ratingCount(0).completedGigs(0).build();
-        
-        User reviewee = userRepository.findById(r.getRevieweeId()).orElse(null);
-        double ratingAverage = reviewee != null ? reviewee.getRatingAverage() : 0.0;
-        int ratingCount = reviewee != null ? reviewee.getRatingCount() : 0;
-        
+        UserSummaryDTO reviewer = UserMapper.toSummary(u);
+
         return ReviewDTO.builder().id(r.getId()).jobId(r.getJobId()).reviewer(reviewer)
             .revieweeId(r.getRevieweeId()).rating(r.getRating()).comment(r.getComment()).createdAt(r.getCreatedAt()).build();
-    }
-
-    private UserDTO toDto(User u) {
-        UserDTO d = new UserDTO();
-        d.setId(u.getId()); d.setEmail(u.getEmail()); d.setFirstName(u.getFirstName()); d.setLastName(u.getLastName());
-        d.setPhone(u.getPhone()); d.setBarangay(u.getBarangay()); d.setCity(u.getCity());
-        d.setProfileImage(u.getProfileImage()); d.setBio(u.getBio()); d.setGigCoins(u.getGigCoins());
-        d.setCreatedAt(u.getCreatedAt());
-        d.setViberNumber(u.getViberNumber());
-        d.setMessengerUsername(u.getMessengerUsername());
-        d.setMerchantId(u.getMerchantId());
-        d.setMerchantName(u.getMerchantName());
-        d.setIsBusinessMerchant(u.getIsBusinessMerchant());
-        d.setMerchantBusinessName(u.getMerchantBusinessName());
-        d.setUnlimitedGigsterScreening(u.getUnlimitedGigsterScreening());
-        d.setMerchantPartnershipActive(u.getMerchantPartnershipActive());
-        d.setRateType(u.getRateType());
-        d.setSkills(u.getSkills());
-        d.setAvailableDays(u.getAvailableDays());
-        d.setCompletedGigs(u.getCompletedGigs());
-        d.setIsNegotiable(u.getIsNegotiable());
-        d.setPhoneVerified(u.getPhoneVerified());
-        return d;
     }
 }

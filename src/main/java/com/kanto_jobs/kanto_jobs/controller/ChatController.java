@@ -29,7 +29,7 @@ public class ChatController {
         List<ChatThreadDTO> threads = new ArrayList<>();
         
         // Application-based threads
-        List<Application> applications = appRepo.findAll();
+        List<Application> applications = appRepo.findByApplicantIdOrJobPosterId(u.getId(), u.getId());
         for (Application a : applications) {
             JobPost j = a.getJob();
             boolean isParticipant = a.getApplicant().getId().equals(u.getId()) || j.getPoster().getId().equals(u.getId());
@@ -67,9 +67,7 @@ public class ChatController {
         
         // Report/Appeal system threads (negative IDs)
         // Reports where user is reporter or target
-        List<Report> userReports = reportRepo.findAll().stream()
-            .filter(r -> r.getReporter().getId().equals(u.getId()) || r.getTargetUser().getId().equals(u.getId()))
-            .toList();
+        List<Report> userReports = reportRepo.findByReporterIdOrTargetUserId(u.getId(), u.getId());
         
         for (Report r : userReports) {
             if (r.getApplication() != null) {

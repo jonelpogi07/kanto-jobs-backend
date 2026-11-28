@@ -1,8 +1,11 @@
 package com.kanto_jobs.kanto_jobs.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.repository.ChatMessageRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,8 +20,10 @@ import java.util.Map;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ChatNotificationService {
     private final ChatMessageRepository msgRepo;
+    private final ObjectMapper objectMapper;
 
     @Transactional
     public void postReportNotice(Report report, String reporterRole) {
@@ -39,7 +44,7 @@ public class ChatNotificationService {
 
         String body = "Report filed: " + (report.getReason() == null ? "No-show reported" : report.getReason())
             + ". The reported party has 24 hours to appeal.";
-        save(-report.getId(), body, "report", data);
+        save(-report.getId(), body, MessageType.REPORT, data);
     }
 
     @Transactional
@@ -60,7 +65,19 @@ public class ChatNotificationService {
         String role = appellant != null && job != null && appellant.getId().equals(job.getPoster().getId())
             ? "the client" : "the gigster";
         String body = "Appeal submitted by " + role + " — Under Review.";
-        save(-report.getId(), body, "appeal", data);
+        save(-report.getId(), body, MessageType.APPEAL, data);
+    }
+
+    @Transactional
+    public void postInvitationNotice(Long threadId, User poster, User gigster, String jobTitle) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("gigsterId", gigster.getId());
+        data.put("posterId", poster.getId());
+        data.put("posterName", poster.getFirstName() + " " + poster.getLastName());
+        data.put("jobTitle", jobTitle);
+        String posterName = poster.getFirstName() + " " + poster.getLastName();
+        String body = posterName + " invited you to \"" + jobTitle + "\". Open the chat to accept or decline.";
+        save(threadId, body, MessageType.SYSTEM, data);
     }
 
     @Transactional
@@ -70,49 +87,25 @@ public class ChatNotificationService {
         data.put("gigsterName", gigster.getFirstName() + " " + gigster.getLastName());
         data.put("jobTitle", jobTitle);
         String body = gigster.getFirstName() + " " + gigster.getLastName() + " withdrew from \"" + jobTitle + "\".";
-        save(threadId, body, "system", data);
+        save(threadId, body, MessageType.SYSTEM, data);
     }
 
-    private void save(Long threadId, String body, String type, Map<String, Object> data) {
+    private void save(Long threadId, String body, MessageType type, Map<String, Object> data) {
+        String jsonData;
+        try {
+            jsonData = objectMapper.writeValueAsString(data);
+        } catch (JsonProcessingException e) {
+            log.error("Failed to serialize notification data", e);
+            jsonData = "{}";
+        }
         ChatMessage msg = ChatMessage.builder()
             .threadId(threadId)
             .sender(null)
             .body(body)
-            .type(type)
-            .data(toJson(data))
+            .type(type.name().toLowerCase())
+            .data(jsonData)
             .createdAt(LocalDateTime.now())
             .build();
         msgRepo.save(msg);
-    }
-
-    private static String toJson(Map<String, Object> map) {
-        StringBuilder sb = new StringBuilder("{");
-        boolean first = true;
-        for (Map.Entry<String, Object> e : map.entrySet()) {
-            if (!first) sb.append(',');
-            first = false;
-            sb.append('"').append(escape(e.getKey())).append('"').append(':');
-            Object v = e.getValue();
-            if (v == null) sb.append("null");
-            else if (v instanceof Number) sb.append(v);
-            else sb.append('"').append(escape(String.valueOf(v))).append('"');
-        }
-        return sb.append('}').toString();
-    }
-
-    private static String escape(String s) {
-        StringBuilder out = new StringBuilder(s.length() + 16);
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '"': out.append("\\\""); break;
-                case '\\': out.append("\\\\"); break;
-                case '\n': out.append("\\n"); break;
-                case '\r': out.append("\\r"); break;
-                case '\t': out.append("\\t"); break;
-                default: out.append(c);
-            }
-        }
-        return out.toString();
     }
 }

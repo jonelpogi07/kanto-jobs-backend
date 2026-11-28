@@ -12,4 +12,6 @@ public class RegisterRequest {
     @NotBlank @Size(max = 50) private String firstName;
     @NotBlank @Size(max = 50) private String lastName;
     private String phone;
+    @Size(max = 100) private String barangay;
+    @Size(max = 100) private String city;
 }

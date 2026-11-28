@@ -2,6 +2,7 @@ package com.kanto_jobs.kanto_jobs.controller;
 
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.dto.*;
+import com.kanto_jobs.kanto_jobs.mapper.UserMapper;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
 import com.kanto_jobs.kanto_jobs.security.JwtService;
 import jakarta.validation.Valid;
@@ -31,36 +32,14 @@ public class AuthController {
         if (userRepository.existsByEmail(req.getEmail())) throw new ResponseStatusException(HttpStatus.CONFLICT, "email exists");
         if (req.getPhone() != null && !req.getPhone().isBlank() && userRepository.existsByPhone(req.getPhone().trim())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Phone number is already registered");
         User u = User.builder().email(req.getEmail()).password(passwordEncoder.encode(req.getPassword()))
-            .firstName(req.getFirstName()).lastName(req.getLastName()).phone(req.getPhone()).barangay("Anupul").city("Bamban").gigCoins(2).build();
+            .firstName(req.getFirstName()).lastName(req.getLastName()).phone(req.getPhone())
+            .barangay(req.getBarangay()).city(req.getCity()).gigCoins(2).build();
         userRepository.save(u);
         return build(u);
     }
 
     private AuthResponse build(User u) {
         return AuthResponse.builder().accessToken(jwtService.issue(u)).tokenType("Bearer")
-            .expiresIn(jwtService.getExpiryMs()).user(toDto(u)).build();
-    }
-
-    private UserDTO toDto(User u) {
-        UserDTO d = new UserDTO();
-        d.setId(u.getId()); d.setEmail(u.getEmail()); d.setFirstName(u.getFirstName()); d.setLastName(u.getLastName());
-        d.setPhone(u.getPhone()); d.setBarangay(u.getBarangay()); d.setCity(u.getCity());
-        d.setProfileImage(u.getProfileImage()); d.setBio(u.getBio()); d.setGigCoins(u.getGigCoins());
-        d.setCreatedAt(u.getCreatedAt());
-        d.setViberNumber(u.getViberNumber());
-        d.setMessengerUsername(u.getMessengerUsername());
-        d.setMerchantId(u.getMerchantId());
-        d.setMerchantName(u.getMerchantName());
-        d.setIsBusinessMerchant(u.getIsBusinessMerchant());
-        d.setMerchantBusinessName(u.getMerchantBusinessName());
-        d.setUnlimitedGigsterScreening(u.getUnlimitedGigsterScreening());
-        d.setMerchantPartnershipActive(u.getMerchantPartnershipActive());
-        d.setRateType(u.getRateType());
-        d.setSkills(u.getSkills());
-        d.setAvailableDays(u.getAvailableDays());
-        d.setCompletedGigs(u.getCompletedGigs());
-        d.setIsNegotiable(u.getIsNegotiable());
-        d.setPhoneVerified(u.getPhoneVerified());
-        return d;
+            .expiresIn(jwtService.getExpiryMs()).user(UserMapper.toDto(u)).build();
     }
 }

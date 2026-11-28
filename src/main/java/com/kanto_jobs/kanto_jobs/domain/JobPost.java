@@ -6,7 +6,11 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 @Entity
-@Table(name = "job_posts")
+@Table(name = "job_posts", indexes = {
+        @Index(name = "idx_job_status", columnList = "status"),
+        @Index(name = "idx_job_poster", columnList = "poster_id"),
+        @Index(name = "idx_job_barangay_city", columnList = "barangay,city")
+})
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class JobPost {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -45,13 +49,6 @@ public class JobPost {
     @Builder.Default
     private LocalDateTime updatedAt = LocalDateTime.now();
     private Boolean isNegotiable;
-    private String partnerMerchantId;
-    private String partnerMerchantName;
-    private Boolean isMerchantGig;
-    private Boolean isCustomerOrderDelivery;
-    private Long merchantId;
-    private String merchantName;
-    private Boolean merchantBoosted;
     private Long reportId;
     private LocalDateTime reportedAt;
     private LocalDateTime appealDeadline;

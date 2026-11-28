@@ -20,6 +20,7 @@ public class GigCoinRefundService {
     private final UserRepository userRepo;
     private final JobPostRepository jobRepo;
     private final ApplicationRepository applicationRepo;
+    private final ChatMessageRepository chatMessageRepo;
 
     @Scheduled(fixedRate = 3600000) // Run every hour
     @Transactional
@@ -90,8 +91,9 @@ public class GigCoinRefundService {
                 .threadId(threadId)
                 .sender(null) // System message
                 .body("GigCoin refunded: 1 GigCoin has been refunded to " + reporter.getFirstName() + " " + reporter.getLastName())
+                .type("system")
                 .build();
-            // Note: ChatMessageRepository.save would need sender to be nullable
+            chatMessageRepo.save(systemMsg);
         }
     }
 }

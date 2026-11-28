@@ -30,11 +30,10 @@ public class SecurityConfig {
             .cors(c -> c.configurationSource(corsSource()))
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
-                .requestMatchers("/api/v1/auth/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/jobs/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/v1/jobs/search-nearby-gigsters").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/users/**").permitAll()
-                .anyRequest().authenticated())
+.requestMatchers("/api/v1/auth/**").permitAll()
+.requestMatchers(HttpMethod.GET, "/api/v1/jobs/**").permitAll()
+.requestMatchers(HttpMethod.POST, "/api/v1/jobs/search-nearby-gigsters").permitAll()
+.anyRequest().authenticated())
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }

@@ -3,6 +3,7 @@ package com.kanto_jobs.kanto_jobs.controller;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
+import com.kanto_jobs.kanto_jobs.mapper.ApplicationMapper;
 import com.kanto_jobs.kanto_jobs.repository.JobPostRepository;
 import com.kanto_jobs.kanto_jobs.repository.ApplicationRepository;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
@@ -10,6 +11,7 @@ import com.kanto_jobs.kanto_jobs.repository.ReportRepository;
 import com.kanto_jobs.kanto_jobs.repository.ReviewRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.*;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -37,23 +39,19 @@ public class JobController {
             @RequestParam(required = false) String city,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        List<JobPost> all = (barangay != null && !barangay.isBlank() && city != null && !city.isBlank())
-            ? jobRepo.findOpenJobsByBarangayAndCity(barangay, city)
-            : jobRepo.findOpenJobs();
-        List<JobPostDTO> dtos = all.stream().map(j -> toDto(j)).collect(Collectors.toList());
-        
-        // Ordering: merchant-boost → urgent → newest
-        dtos.sort(Comparator
-            .comparing((JobPostDTO j) -> j.getMerchantBoosted() != null && j.getMerchantBoosted() ? 0 : 1)
-            .thenComparing(j -> j.getTiming() == JobTiming.URGENT ? 0 : 1)
-            .thenComparing(j -> j.getCreatedAt(), Comparator.nullsLast(Comparator.reverseOrder()))
-        );
-
-        Pageable p = PageRequest.of(page, size);
-        int start = (int) p.getOffset();
-        int end = Math.min(start + size, dtos.size());
-        List<JobPostDTO> slice = start >= dtos.size() ? List.of() : dtos.subList(start, end);
-        return new PageImpl<>(slice, p, dtos.size());
+        Pageable pageable = PageRequest.of(
+            page,
+            size,
+            org.springframework.data.domain.Sort.by(
+                org.springframework.data.domain.Sort.Order.asc("timing"),
+                org.springframework.data.domain.Sort.Order.desc("createdAt")));
+        return jobRepo.searchOpenJobs(
+                q,
+                category,
+                barangay != null && !barangay.isBlank() ? barangay : null,
+                city != null && !city.isBlank() ? city : null,
+                pageable)
+            .map(this::toDto);
     }
 
     @GetMapping("/{id}")
@@ -71,16 +69,13 @@ public class JobController {
             .timing(req.getTiming())
             .scheduledAt(req.getScheduledAt()).estimatedDuration(req.getEstimatedDuration())
             .images(req.getImages()).isNegotiable(req.getIsNegotiable())
-            .partnerMerchantId(req.getPartnerMerchantId()).partnerMerchantName(req.getPartnerMerchantName())
-            .isMerchantGig(req.getIsMerchantGig()).isCustomerOrderDelivery(req.getIsCustomerOrderDelivery())
-            .merchantId(req.getMerchantId()).merchantName(req.getMerchantName()).merchantBoosted(req.getMerchantBoosted())
             .poster(u).status(JobStatus.OPEN).build();
         jobRepo.save(j);
         return toDto(j);
     }
 
     @PutMapping("/{id}")
-    public JobPostDTO update(@PathVariable Long id, @RequestBody CreateJobPostRequest req) {
+    public JobPostDTO update(@PathVariable Long id, @RequestBody UpdateJobPostRequest req) {
         JobPost j = jobRepo.findById(id).orElseThrow();
         j.setTitle(req.getTitle()); j.setDescription(req.getDescription()); j.setCategory(req.getCategory());
         j.setCompensationType(req.getCompensationType()); j.setAmount(req.getAmount()); j.setPaymentMethods(req.getPaymentMethods());
@@ -115,6 +110,7 @@ public class JobController {
         return toDto(j);
     }
 
+@Transactional
     @PostMapping("/{id}/apply")
     public ApplicationDTO apply(@PathVariable Long id, @RequestBody(required = false) java.util.Map<String,String> body) {
         JobPost j = jobRepo.findById(id).orElseThrow();
@@ -123,9 +119,10 @@ public class JobController {
         applicationRepo.save(a);
         j.setApplicantCount((j.getApplicantCount()==null?0:j.getApplicantCount())+1);
         jobRepo.save(j);
-        return ApplicationController.toDtoStatic(a, userRepo, reviewRepo);
+        return ApplicationMapper.toDto(a);
     }
 
+@Transactional
     @PostMapping("/{id}/report-no-show")
     public JobPostDTO reportNoShow(@PathVariable Long id) {
         JobPost j = jobRepo.findById(id).orElseThrow();
@@ -160,6 +157,46 @@ public class JobController {
         return toDto(j);
     }
 
+    @Transactional
+    @PostMapping("/{jobId}/invite-gigster")
+    public ApplicationDTO inviteGigster(@PathVariable Long jobId, @RequestBody java.util.Map<String, Object> body) {
+        JobPost j = jobRepo.findById(jobId).orElseThrow();
+        User poster = currentUser.get();
+        if (!j.getPoster().getId().equals(poster.getId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can invite gigsters to this gig");
+        }
+        Object rawId = body != null ? body.get("id") : null;
+        if (!(rawId instanceof Number)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "A gigster id is required");
+        }
+        Long gigsterId = ((Number) rawId).longValue();
+        if (gigsterId.equals(poster.getId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "You cannot invite yourself to your own gig");
+        }
+        User gigster = userRepo.findById(gigsterId).orElseThrow();
+        boolean alreadyInvited = applicationRepo.findByJobId(jobId).stream()
+            .filter(a -> a.getApplicant() != null && gigsterId.equals(a.getApplicant().getId()))
+            .anyMatch(a -> a.getStatus() == ApplicationStatus.INVITED
+                || a.getStatus() == ApplicationStatus.PENDING
+                || a.getStatus() == ApplicationStatus.SCREENING
+                || a.getStatus() == ApplicationStatus.ACCEPTED);
+        if (alreadyInvited) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "That gigster has already been invited or applied");
+        }
+        Application a = Application.builder()
+            .job(j)
+            .applicant(gigster)
+            .status(ApplicationStatus.INVITED)
+            .build();
+        applicationRepo.save(a);
+        chatNotificationService.postInvitationNotice(a.getId(), poster, gigster, j.getTitle());
+        return ApplicationMapper.toDto(a);
+    }
+
     @PostMapping("/search-nearby-gigsters")
     public SearchNearbyGigstersResponse searchNearbyGigsters(@RequestBody SearchNearbyGigstersRequest req) {
         User current = currentUser.getOrNull();
@@ -173,6 +210,10 @@ public class JobController {
         }
         List<NearbyGigsterDTO> gigsters = userRepo.findNearbyByBarangayAndCity(barangay, city, currentUserId)
             .stream()
+            .filter(u -> req.getCategory() == null || (u.getSkills() != null && u.getSkills().stream()
+                .anyMatch(skill -> skill.equalsIgnoreCase(req.getCategory().name())
+                    || skill.equalsIgnoreCase(req.getCategory().name().replace('_', ' '))
+                    || skill.toLowerCase().contains(req.getCategory().name().toLowerCase().replace('_', ' ')))))
             .map(this::toNearbyGigsterDto)
             .collect(Collectors.toList());
         return new SearchNearbyGigstersResponse(gigsters, gigsters.size());
@@ -217,9 +258,6 @@ public class JobController {
             .scheduledAt(j.getScheduledAt()).estimatedDuration(j.getEstimatedDuration()).status(j.getStatus())
             .poster(poster).applicantCount(j.getApplicantCount()).acceptedApplicationId(j.getAcceptedApplicationId())
             .images(j.getImages()).createdAt(j.getCreatedAt()).updatedAt(j.getUpdatedAt())
-            .isNegotiable(j.getIsNegotiable()).partnerMerchantId(j.getPartnerMerchantId())
-            .partnerMerchantName(j.getPartnerMerchantName()).isMerchantGig(j.getIsMerchantGig())
-            .isCustomerOrderDelivery(j.getIsCustomerOrderDelivery()).merchantId(j.getMerchantId())
-            .merchantName(j.getMerchantName()).merchantBoosted(j.getMerchantBoosted()).reportedByMe(reportedByMe).build();
+            .isNegotiable(j.getIsNegotiable()).reportedByMe(reportedByMe).build();
     }
 }

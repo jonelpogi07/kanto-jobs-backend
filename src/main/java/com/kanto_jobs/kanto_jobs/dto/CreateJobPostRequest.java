@@ -49,18 +49,4 @@ public class CreateJobPostRequest {
     private List<String> images;
     
     private Boolean isNegotiable;
-    
-    private String partnerMerchantId;
-    
-    private String partnerMerchantName;
-    
-    private Boolean isMerchantGig;
-    
-    private Boolean isCustomerOrderDelivery;
-    
-    private Long merchantId;
-    
-    private String merchantName;
-    
-    private Boolean merchantBoosted;
 }

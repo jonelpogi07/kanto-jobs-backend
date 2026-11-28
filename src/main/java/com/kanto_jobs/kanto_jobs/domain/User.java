@@ -7,7 +7,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 @Entity
-@Table(name = "users")
+@Table(name = "users", indexes = {
+        @Index(name = "idx_user_location", columnList = "barangay,city")
+})
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class User {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -38,15 +40,8 @@ public class User {
     private String viberNumber;
     private String messengerUsername;
 
-    private Long merchantId;
-    private String merchantName;
-    private Boolean isBusinessMerchant;
-    private String merchantBusinessName;
-    private Boolean unlimitedGigsterScreening;
-    private Boolean merchantPartnershipActive;
-
     @Enumerated(EnumType.STRING)
-    private RateType rateType;
+    private GigsterRateType rateType;
 
     @ElementCollection
     @CollectionTable(name = "user_skills", joinColumns = @JoinColumn(name = "user_id"))

@@ -5,6 +5,7 @@ import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
 import com.kanto_jobs.kanto_jobs.repository.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -20,10 +21,15 @@ public class AppealController {
     private final CurrentUser currentUser;
     private final com.kanto_jobs.kanto_jobs.service.ChatNotificationService chatNotificationService;
 
+@Transactional
     @PostMapping("/reports/{reportId}/appeal")
     public AppealDTO appeal(@PathVariable Long reportId, @RequestBody CreateAppealRequest req) {
         Report r = reportRepo.findById(reportId).orElseThrow();
         User u = currentUser.get();
+        if (r.getAppealDeadline() != null && r.getAppealDeadline().isBefore(LocalDateTime.now())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Appeal deadline has passed");
+        }
         r.setStatus(ReportStatus.APPEALED);
         r.setAppealedAt(LocalDateTime.now());
         reportRepo.save(r);

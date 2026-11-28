@@ -5,7 +5,11 @@ import lombok.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "applications")
+@Table(name = "applications", indexes = {
+        @Index(name = "idx_app_job", columnList = "job_id"),
+        @Index(name = "idx_app_applicant", columnList = "applicant_id"),
+        @Index(name = "idx_app_status", columnList = "status")
+})
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class Application {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)

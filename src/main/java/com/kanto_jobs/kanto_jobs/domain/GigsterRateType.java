@@ -1,5 +1,5 @@
 package com.kanto_jobs.kanto_jobs.domain;
 
-public enum RateType {
+public enum GigsterRateType {
     hourly, per_gig, both
 }
