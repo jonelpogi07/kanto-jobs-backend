@@ -31,7 +31,7 @@ public class AuthController {
         if (userRepository.existsByEmail(req.getEmail())) throw new ResponseStatusException(HttpStatus.CONFLICT, "email exists");
         if (req.getPhone() != null && !req.getPhone().isBlank() && userRepository.existsByPhone(req.getPhone().trim())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Phone number is already registered");
         User u = User.builder().email(req.getEmail()).password(passwordEncoder.encode(req.getPassword()))
-            .firstName(req.getFirstName()).lastName(req.getLastName()).phone(req.getPhone()).address("Anupul, Bamban, Tarlac").gigCoins(2).build();
+            .firstName(req.getFirstName()).lastName(req.getLastName()).phone(req.getPhone()).barangay("Anupul").city("Bamban").gigCoins(2).build();
         userRepository.save(u);
         return build(u);
     }
@@ -44,7 +44,7 @@ public class AuthController {
     private UserDTO toDto(User u) {
         UserDTO d = new UserDTO();
         d.setId(u.getId()); d.setEmail(u.getEmail()); d.setFirstName(u.getFirstName()); d.setLastName(u.getLastName());
-        d.setPhone(u.getPhone()); d.setAddress(u.getAddress());
+        d.setPhone(u.getPhone()); d.setBarangay(u.getBarangay()); d.setCity(u.getCity());
         d.setProfileImage(u.getProfileImage()); d.setBio(u.getBio()); d.setGigCoins(u.getGigCoins());
         d.setCreatedAt(u.getCreatedAt());
         d.setViberNumber(u.getViberNumber());

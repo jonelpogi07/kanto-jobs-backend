@@ -162,8 +162,8 @@ public class ApplicationController {
         app.setId(u.getId());
         app.setFullName(u.getFirstName()+" "+u.getLastName());
         app.setAvatarUrl(u.getProfileImage());
-        app.setBarangay(u.getAddress());
-        app.setCity(u.getAddress());
+        app.setBarangay(u.getBarangay());
+        app.setCity(u.getCity());
         app.setPhoneVerified(u.getPhoneVerified());
         app.setRatingAverage(0.0);
         app.setRatingCount(0);
@@ -189,8 +189,8 @@ public class ApplicationController {
                         .id(poster.getId())
                         .fullName((poster.getFirstName() == null ? "" : poster.getFirstName()) + " " + (poster.getLastName() == null ? "" : poster.getLastName()))
                         .avatarUrl(poster.getProfileImage())
-                        .barangay(poster.getAddress())
-                        .city(poster.getAddress())
+                        .barangay(poster.getBarangay())
+                        .city(poster.getCity())
                         .phoneVerified(Boolean.TRUE.equals(poster.getPhoneVerified()))
                         .ratingAverage(poster.getRatingAverage() != null ? poster.getRatingAverage() : 0.0)
                         .ratingCount(poster.getRatingCount() != null ? poster.getRatingCount() : 0)

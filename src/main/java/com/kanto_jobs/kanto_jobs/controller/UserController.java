@@ -31,7 +31,8 @@ public class UserController {
         if (req.getFirstName() != null) u.setFirstName(req.getFirstName());
         if (req.getLastName() != null) u.setLastName(req.getLastName());
         // phone is immutable after registration
-        if (req.getAddress() != null) u.setAddress(req.getAddress());
+        if (req.getBarangay() != null) u.setBarangay(req.getBarangay());
+        if (req.getCity() != null) u.setCity(req.getCity());
         if (req.getProfileImage() != null) {
             if (req.getProfileImage().startsWith("data:image/")) {
                 throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Base64 images not allowed");
@@ -72,7 +73,7 @@ public class UserController {
         User u = r.getReviewer();
         UserSummaryDTO reviewer = UserSummaryDTO.builder().id(u.getId())
             .fullName(u.getFirstName()+" "+u.getLastName()).avatarUrl(u.getProfileImage())
-            .barangay(u.getAddress()).city(u.getAddress()).phoneVerified(false).ratingAverage(0.0).ratingCount(0).completedGigs(0).build();
+            .barangay(u.getBarangay()).city(u.getCity()).phoneVerified(false).ratingAverage(0.0).ratingCount(0).completedGigs(0).build();
         
         User reviewee = userRepository.findById(r.getRevieweeId()).orElse(null);
         double ratingAverage = reviewee != null ? reviewee.getRatingAverage() : 0.0;
@@ -85,7 +86,7 @@ public class UserController {
     private UserDTO toDto(User u) {
         UserDTO d = new UserDTO();
         d.setId(u.getId()); d.setEmail(u.getEmail()); d.setFirstName(u.getFirstName()); d.setLastName(u.getLastName());
-        d.setPhone(u.getPhone()); d.setAddress(u.getAddress());
+        d.setPhone(u.getPhone()); d.setBarangay(u.getBarangay()); d.setCity(u.getCity());
         d.setProfileImage(u.getProfileImage()); d.setBio(u.getBio()); d.setGigCoins(u.getGigCoins());
         d.setCreatedAt(u.getCreatedAt());
         d.setViberNumber(u.getViberNumber());

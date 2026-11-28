@@ -50,8 +50,8 @@ public class ChatController {
             ou.setId(other.getId()); 
             ou.setFullName(other.getFirstName()+" "+other.getLastName());
             ou.setAvatarUrl(other.getProfileImage()); 
-            ou.setBarangay(other.getAddress()); 
-            ou.setCity(other.getAddress());
+            ou.setBarangay(other.getBarangay());
+            ou.setCity(other.getCity());
             ou.setPhoneVerified(false); 
             ou.setRatingAverage(0.0); 
             ou.setRatingCount(0); 
@@ -93,8 +93,8 @@ public class ChatController {
                     ou.setId(other.getId()); 
                     ou.setFullName(other.getFirstName()+" "+other.getLastName());
                     ou.setAvatarUrl(other.getProfileImage()); 
-                    ou.setBarangay(other.getAddress()); 
-                    ou.setCity(other.getAddress());
+                    ou.setBarangay(other.getBarangay());
+                    ou.setCity(other.getCity());
                     ou.setPhoneVerified(false); 
                     ou.setRatingAverage(0.0); 
                     ou.setRatingCount(0); 

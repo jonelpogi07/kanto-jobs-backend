@@ -20,7 +20,8 @@ public class User {
     private String lastName;
     @Column(unique = true)
     private String phone;
-    private String address;
+    private String barangay;
+    private String city;
     @Column(columnDefinition = "TEXT")
     private String profileImage;
     private String bio;

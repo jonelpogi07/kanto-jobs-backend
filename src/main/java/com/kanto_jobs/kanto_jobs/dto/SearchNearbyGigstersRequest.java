@@ -8,4 +8,6 @@ import java.util.List;
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class SearchNearbyGigstersRequest {
     private JobCategory category;
+    private String barangay;
+    private String city;
 }

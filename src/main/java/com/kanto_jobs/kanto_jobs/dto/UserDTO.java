@@ -13,7 +13,8 @@ public class UserDTO {
     private String firstName;
     private String lastName;
     private String phone;
-    private String address;
+    private String barangay;
+    private String city;
     private String profileImage;
     private String bio;
     private Integer gigCoins;

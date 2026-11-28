@@ -33,9 +33,13 @@ public class JobController {
     public Page<JobPostDTO> search(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) JobCategory category,
+            @RequestParam(required = false) String barangay,
+            @RequestParam(required = false) String city,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        List<JobPost> all = jobRepo.findOpenJobs();
+        List<JobPost> all = (barangay != null && !barangay.isBlank() && city != null && !city.isBlank())
+            ? jobRepo.findOpenJobsByBarangayAndCity(barangay, city)
+            : jobRepo.findOpenJobs();
         List<JobPostDTO> dtos = all.stream().map(j -> toDto(j)).collect(Collectors.toList());
         
         // Ordering: merchant-boost → urgent → newest
@@ -158,14 +162,44 @@ public class JobController {
 
     @PostMapping("/search-nearby-gigsters")
     public SearchNearbyGigstersResponse searchNearbyGigsters(@RequestBody SearchNearbyGigstersRequest req) {
-        // For now, return empty list - will be implemented with actual user location queries
-        return new SearchNearbyGigstersResponse(List.of(), 0);
+        User current = currentUser.getOrNull();
+        Long currentUserId = current != null ? current.getId() : -1L;
+        String barangay = req.getBarangay() != null ? req.getBarangay()
+            : (current != null ? current.getBarangay() : null);
+        String city = req.getCity() != null ? req.getCity()
+            : (current != null ? current.getCity() : null);
+        if (barangay == null || barangay.isBlank() || city == null || city.isBlank()) {
+            return new SearchNearbyGigstersResponse(List.of(), 0);
+        }
+        List<NearbyGigsterDTO> gigsters = userRepo.findNearbyByBarangayAndCity(barangay, city, currentUserId)
+            .stream()
+            .map(this::toNearbyGigsterDto)
+            .collect(Collectors.toList());
+        return new SearchNearbyGigstersResponse(gigsters, gigsters.size());
+    }
+
+    private NearbyGigsterDTO toNearbyGigsterDto(User u) {
+        String fullName = ((u.getFirstName() != null ? u.getFirstName() : "") + " " +
+            (u.getLastName() != null ? u.getLastName() : "")).trim();
+        return NearbyGigsterDTO.builder()
+            .id(u.getId())
+            .fullName(fullName)
+            .avatarUrl(u.getProfileImage())
+            .barangay(u.getBarangay())
+            .city(u.getCity())
+            .ratingAverage(u.getRatingAverage() != null ? u.getRatingAverage() : 0.0)
+            .ratingCount(u.getRatingCount() != null ? u.getRatingCount() : 0)
+            .completedGigs(u.getCompletedGigs() != null ? u.getCompletedGigs() : 0)
+            .phoneVerified(Boolean.TRUE.equals(u.getPhoneVerified()))
+            .skills(u.getSkills() != null ? u.getSkills() : List.of())
+            .isNegotiable(Boolean.TRUE.equals(u.getIsNegotiable()))
+            .build();
     }
 
     private JobPostDTO toDto(JobPost j) {
         UserSummaryDTO poster = UserSummaryDTO.builder().id(j.getPoster().getId())
             .fullName(j.getPoster().getFirstName() + " " + j.getPoster().getLastName())
-            .avatarUrl(j.getPoster().getProfileImage()).barangay(j.getPoster().getAddress()).city(j.getPoster().getAddress())
+            .avatarUrl(j.getPoster().getProfileImage()).barangay(j.getPoster().getBarangay()).city(j.getPoster().getCity())
             .phoneVerified(false).ratingAverage(0.0).ratingCount(0).completedGigs(0).build();
         
         // Check if current user has reported this job

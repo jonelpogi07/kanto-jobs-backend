@@ -49,7 +49,7 @@ public class ReviewController {
         User u = r.getReviewer();
         UserSummaryDTO reviewer = UserSummaryDTO.builder().id(u.getId())
             .fullName(u.getFirstName()+" "+u.getLastName()).avatarUrl(u.getProfileImage())
-            .barangay(u.getAddress()).city(u.getAddress()).phoneVerified(false).ratingAverage(0.0).ratingCount(0).completedGigs(0).build();
+            .barangay(u.getBarangay()).city(u.getCity()).phoneVerified(false).ratingAverage(0.0).ratingCount(0).completedGigs(0).build();
         
         // Calculate rating aggregation for reviewee
         User reviewee = userRepo.findById(r.getRevieweeId()).orElse(null);
