@@ -6,12 +6,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.repository.ChatMessageRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+
+import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 
 /**
  * Posts system notification cards (report / appeal) into the chat thread that
@@ -20,7 +22,6 @@ import java.util.Map;
  */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class ChatNotificationService {
     private final ChatMessageRepository msgRepo;
     private final ObjectMapper objectMapper;
@@ -69,15 +70,76 @@ public class ChatNotificationService {
     }
 
     @Transactional
+    public void postReportOutcome(Report report) {
+        if (report.getApplication() == null) return; // no thread to post into
+        JobPost job = report.getJob();
+        String status = report.getStatus() != null ? report.getStatus().name() : "RESOLVED";
+        String jobTitle = job != null ? job.getTitle() : "the gig";
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventKey", "report-outcome:" + report.getId() + ":" + status);
+        data.put("reportId", report.getId());
+        data.put("jobId", job != null ? job.getId() : null);
+        data.put("jobTitle", jobTitle);
+        data.put("status", status);
+
+        String body;
+        if ("REJECTED".equals(status)) {
+            body = "Admin decision on Report #" + report.getId() + " for '" + jobTitle
+                + "': Report rejected. The appeal window is now closed and no GigCoin penalty/refund was applied.";
+        } else {
+            body = "Admin decision on Report #" + report.getId() + " for '" + jobTitle
+                + "': Dispute resolved. GigCoin escrow/refund adjustments have been finalized.";
+        }
+        // Idempotent: saveSystemEvent dedupes on the eventKey so repeated clicks never double-post.
+        saveSystemEvent(-report.getId(), body, data);
+    }
+
+    @Transactional
     public void postInvitationNotice(Long threadId, User poster, User gigster, String jobTitle) {
         Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventKey", "invitation:" + threadId);
         data.put("gigsterId", gigster.getId());
         data.put("posterId", poster.getId());
         data.put("posterName", poster.getFirstName() + " " + poster.getLastName());
         data.put("jobTitle", jobTitle);
         String posterName = poster.getFirstName() + " " + poster.getLastName();
         String body = posterName + " invited you to \"" + jobTitle + "\". Open the chat to accept or decline.";
-        save(threadId, body, MessageType.SYSTEM, data);
+        saveSystemEvent(threadId, body, data);
+    }
+
+    @Transactional
+    public void postApplicationNotice(Application application) {
+        Long threadId = application.getId();
+        User gigster = application.getApplicant();
+        JobPost job = application.getJob();
+        String gigsterName = fullName(gigster);
+        String body = gigsterName + " applied to \"" + job.getTitle() + "\".";
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventKey", "application:" + threadId);
+        data.put("applicationId", threadId);
+        data.put("jobId", job.getId());
+        data.put("jobTitle", job.getTitle());
+        data.put("gigsterId", gigster.getId());
+        data.put("gigsterName", gigsterName);
+        saveSystemEvent(threadId, body, data);
+    }
+
+    @Transactional
+    public void postInvitationAcceptedNotice(Application application) {
+        Long threadId = application.getId();
+        User gigster = application.getApplicant();
+        JobPost job = application.getJob();
+        String gigsterName = fullName(gigster);
+        String body = gigsterName + " accepted your invitation for \"" + job.getTitle() + "\".";
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventKey", "invitation-accepted:" + threadId);
+        data.put("applicationId", threadId);
+        data.put("jobId", job.getId());
+        data.put("jobTitle", job.getTitle());
+        data.put("gigsterId", gigster.getId());
+        data.put("gigsterName", gigsterName);
+        saveSystemEvent(threadId, body, data);
     }
 
     @Transactional
@@ -95,8 +157,7 @@ public class ChatNotificationService {
         try {
             jsonData = objectMapper.writeValueAsString(data);
         } catch (JsonProcessingException e) {
-            log.error("Failed to serialize notification data", e);
-            jsonData = "{}";
+            throw new ResponseStatusException(INTERNAL_SERVER_ERROR, "Could not create chat notification", e);
         }
         ChatMessage msg = ChatMessage.builder()
             .threadId(threadId)
@@ -107,5 +168,20 @@ public class ChatNotificationService {
             .createdAt(ManilaTime.now())
             .build();
         msgRepo.save(msg);
+    }
+
+    private void saveSystemEvent(Long threadId, String body, Map<String, Object> data) {
+        String eventKey = (String) data.get("eventKey");
+        if (msgRepo.existsByThreadIdAndTypeAndDataContaining(
+                threadId, MessageType.SYSTEM.name().toLowerCase(), "\"eventKey\":\"" + eventKey + "\"")) {
+            return;
+        }
+        save(threadId, body, MessageType.SYSTEM, data);
+    }
+
+    private static String fullName(User user) {
+        String first = user.getFirstName() != null ? user.getFirstName() : "";
+        String last = user.getLastName() != null ? user.getLastName() : "";
+        return (first + " " + last).trim();
     }
 }

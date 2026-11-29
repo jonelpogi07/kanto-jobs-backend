@@ -48,6 +48,7 @@ public class AdminController {
     private final ApplicationRepository applicationRepo;
     private final ReportRepository reportRepo;
     private final AppealRepository appealRepo;
+    private final com.kanto_jobs.kanto_jobs.service.ChatNotificationService chatNotificationService;
 
     // ---------- Overview ----------
 
@@ -391,6 +392,9 @@ public class AdminController {
         List<Predicate> matches = new ArrayList<>();
         matches.add(containsText(cb, root.<String>get("reason"), pattern));
         matches.add(containsText(cb, root.<String>get("note"), pattern));
+        matches.add(containsText(cb, root.<String>get("adminNote"), pattern));
+        matches.add(containsText(cb, root.<String>get("chatSnapshot"), pattern));
+        matches.add(containsText(cb, root.get("type").as(String.class), pattern));
         matches.add(containsText(cb, job.<String>get("title"), pattern));
         matches.add(containsText(cb, job.<String>get("barangay"), pattern));
         matches.add(containsText(cb, job.<String>get("city"), pattern));
@@ -431,6 +435,7 @@ public class AdminController {
         Long numericId = parseNumericReportSearch(search);
         if (numericId != null) {
             matches.add(cb.equal(root.get("id"), numericId));
+            matches.add(cb.equal(root.get("chatThreadId"), numericId));
             matches.add(cb.equal(job.get("id"), numericId));
             matches.add(cb.equal(application.get("id"), numericId));
             matches.add(cb.equal(reporter.get("id"), numericId));
@@ -507,6 +512,7 @@ public class AdminController {
 
     @GetMapping("/reports/{id}")
     @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
     public AdminReportDTO report(@PathVariable Long id) {
         Report r = reportRepo.findById(id).orElseThrow();
         return toAdminReportDto(r, true);
@@ -519,32 +525,62 @@ public class AdminController {
         Report r = reportRepo.findById(reportId).orElseThrow();
         String action = req.getAction() != null ? req.getAction().trim().toUpperCase() : "";
 
-        if ("REFUND".equals(action)) {
-            r.setStatus(ReportStatus.REFUNDED);
-            r.setRefunded(true);
-            r.setRefundedAt(ManilaTime.now());
+        // Idempotency: a report that already reached a terminal state is returned as-is so
+        // duplicate clicks cannot double-refund GigCoins or post duplicate outcome messages.
+        ReportStatus current = r.getStatus();
+        boolean alreadyFinal = current == ReportStatus.REFUNDED
+            || current == ReportStatus.RESOLVED
+            || current == ReportStatus.REJECTED;
 
-            User reporter = r.getReporter();
-            if (reporter != null) {
-                reporter.setGigCoins((reporter.getGigCoins() != null ? reporter.getGigCoins() : 0) + 1);
-                userRepo.save(reporter);
+        if (!alreadyFinal) {
+            if (r.getType() == ReportType.CHAT_REPORT && "RESOLVE".equals(action)) {
+                r.setStatus(ReportStatus.RESOLVED);
+            } else if (r.getType() == ReportType.CHAT_REPORT && "REJECT".equals(action)) {
+                r.setStatus(ReportStatus.REJECTED);
+            } else if (r.getType() == ReportType.CHAT_REPORT) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Chat reports cannot be refunded");
+            } else if ("REFUND".equals(action)) {
+                r.setStatus(ReportStatus.REFUNDED);
+                r.setRefunded(true);
+                r.setRefundedAt(ManilaTime.now());
+
+                User reporter = r.getReporter();
+                if (reporter != null) {
+                    reporter.setGigCoins((reporter.getGigCoins() != null ? reporter.getGigCoins() : 0) + 1);
+                    userRepo.save(reporter);
+                }
+                JobPost job = r.getJob();
+                if (job != null) {
+                    job.setGigCoinRefunded(true);
+                    job.setRefundedAt(ManilaTime.now());
+                    jobRepo.save(job);
+                }
+            } else if ("REJECT".equals(action)) {
+                r.setStatus(ReportStatus.REJECTED);
+            } else {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "action must be REFUND, REJECT, or RESOLVE");
             }
-            JobPost job = r.getJob();
-            if (job != null) {
-                job.setGigCoinRefunded(true);
-                job.setRefundedAt(ManilaTime.now());
-                jobRepo.save(job);
+
+            if (req.getNote() != null && !req.getNote().isBlank()) {
+                r.setAdminNote(req.getNote());
             }
-        } else if ("REJECT".equals(action)) {
-            r.setStatus(ReportStatus.REJECTED);
-        } else {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "action must be REFUND or REJECT");
+
+            // Close the appeal window and settle any linked appeal.
+            if (r.getAppealDeadline() != null && r.getAppealDeadline().isAfter(ManilaTime.now())) {
+                r.setAppealDeadline(ManilaTime.now());
+            }
+            appealRepo.findByReportId(r.getId()).ifPresent(appeal -> {
+                // The reported party files the appeal: rejecting the report upholds the appeal,
+                // while resolving/refunding the report denies it.
+                appeal.setStatus("REJECT".equals(action) ? AppealStatus.APPROVED : AppealStatus.REJECTED);
+                appeal.setReviewedAt(ManilaTime.now());
+                appealRepo.save(appeal);
+            });
+
+            reportRepo.save(r);
+            chatNotificationService.postReportOutcome(r);
         }
 
-        if (req.getNote() != null && !req.getNote().isBlank()) {
-            r.setNote(req.getNote());
-        }
-        reportRepo.save(r);
         return toAdminReportDto(r, true);
     }
 
@@ -661,8 +697,12 @@ public class AdminController {
             .jobId(r.getJob() != null ? r.getJob().getId() : null)
             .jobTitle(r.getJob() != null ? r.getJob().getTitle() : null)
             .applicationId(r.getApplication() != null ? r.getApplication().getId() : null)
+            .type(r.getType() != null ? r.getType() : ReportType.GIG_REPORT)
+            .chatThreadId(r.getChatThreadId())
+            .chatSnapshot(r.getChatSnapshot())
             .reason(r.getReason())
             .note(r.getNote())
+            .adminNote(r.getAdminNote())
             .status(r.getStatus())
             .reportedAt(r.getReportedAt())
             .appealDeadline(r.getAppealDeadline())
@@ -675,6 +715,20 @@ public class AdminController {
             appealRepo.findByReportId(r.getId()).ifPresent(a -> {
                 d.setAppealReason(a.getReason());
                 d.setAppealStatus(a.getStatus());
+                List<AppealEvidence> evidence = a.getEvidence();
+                if (evidence != null && !evidence.isEmpty()) {
+                    d.setAppealEvidences(evidence.stream()
+                        .sorted(Comparator.comparing(AppealEvidence::getId,
+                                Comparator.nullsLast(Comparator.naturalOrder())))
+                        .map(e -> AppealEvidenceDTO.builder()
+                            .id(e.getId())
+                            .name(e.getName())
+                            .type(e.getType())
+                            .size(e.getSize())
+                            .dataUrl(e.getDataUrl())
+                            .build())
+                        .collect(Collectors.toList()));
+                }
             });
         }
         return d;

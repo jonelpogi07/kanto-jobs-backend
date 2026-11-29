@@ -2,9 +2,11 @@ package com.kanto_jobs.kanto_jobs.dto;
 
 import com.kanto_jobs.kanto_jobs.domain.AppealStatus;
 import com.kanto_jobs.kanto_jobs.domain.ReportStatus;
+import com.kanto_jobs.kanto_jobs.domain.ReportType;
 import lombok.*;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class AdminReportDTO {
@@ -16,14 +18,19 @@ public class AdminReportDTO {
     private Long jobId;
     private String jobTitle;
     private Long applicationId;
+    private ReportType type;
+    private Long chatThreadId;
+    private String chatSnapshot;
     private String reason;
     private String note;
+    private String adminNote;
     private ReportStatus status;
     private LocalDateTime reportedAt;
     private LocalDateTime appealDeadline;
     private LocalDateTime appealedAt;
     private String appealReason;
     private AppealStatus appealStatus;
+    private List<AppealEvidenceDTO> appealEvidences;
     private Boolean refunded;
     private LocalDateTime refundedAt;
 }

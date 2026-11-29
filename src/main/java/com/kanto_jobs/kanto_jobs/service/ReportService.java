@@ -2,20 +2,39 @@ package com.kanto_jobs.kanto_jobs.service;
 
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.dto.CreateChatReportRequest;
 import com.kanto_jobs.kanto_jobs.dto.CreateReportRequest;
 import com.kanto_jobs.kanto_jobs.dto.ReportDTO;
 import com.kanto_jobs.kanto_jobs.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.CONFLICT;
+import static org.springframework.http.HttpStatus.FORBIDDEN;
 
 @Service
 @RequiredArgsConstructor
 public class ReportService {
+    private static final Set<String> CHAT_REPORT_REASONS = Set.of(
+        "Data farming / Asking for personal info",
+        "Off-platform contact or payment request",
+        "Scam / Fake gig",
+        "Harassment / Abusive behavior",
+        "Other"
+    );
+
     private final ReportRepository reportRepo;
     private final JobPostRepository jobRepo;
     private final ApplicationRepository applicationRepo;
+    private final ChatMessageRepository chatMessageRepo;
     private final ChatNotificationService chatNotificationService;
 
     @Transactional
@@ -78,5 +97,59 @@ public class ReportService {
         d.setRefunded(r.getRefunded());
         d.setRefundedAt(r.getRefundedAt());
         return d;
+    }
+
+    @Transactional
+    public ReportDTO createChatReport(User reporter, Long threadId, CreateChatReportRequest req) {
+        if (threadId == null || threadId <= 0) {
+            throw new ResponseStatusException(BAD_REQUEST, "Only gig conversation threads can be reported here");
+        }
+        if (!CHAT_REPORT_REASONS.contains(req.getReason())) {
+            throw new ResponseStatusException(BAD_REQUEST, "Choose a valid report reason");
+        }
+
+        Application application = applicationRepo.findByIdForUpdate(threadId).orElseThrow();
+        JobPost job = application.getJob();
+        User applicant = application.getApplicant();
+        Long reporterId = reporter.getId();
+        Long applicantId = applicant.getId();
+        Long posterId = job.getPoster().getId();
+        if (!reporterId.equals(applicantId) && !reporterId.equals(posterId)) {
+            throw new ResponseStatusException(FORBIDDEN, "Only participants in this chat can report it");
+        }
+
+        User target = reporterId.equals(applicantId) ? job.getPoster() : applicant;
+        if (reporterId.equals(target.getId())) {
+            throw new ResponseStatusException(BAD_REQUEST, "You cannot report yourself");
+        }
+        if (reportRepo.existsByTypeAndReporterIdAndChatThreadIdAndTargetUserIdAndStatusIn(
+                ReportType.CHAT_REPORT,
+                reporterId,
+                threadId,
+                target.getId(),
+                List.of(ReportStatus.PENDING, ReportStatus.APPEALED))) {
+            throw new ResponseStatusException(CONFLICT, "You already have an active report for this conversation");
+        }
+
+        List<ChatMessage> recentMessages =
+            new ArrayList<>(chatMessageRepo.findTop10ByThreadIdOrderByCreatedAtDescIdDesc(threadId));
+        Collections.reverse(recentMessages);
+        String note = req.getNote() == null || req.getNote().isBlank()
+            ? null
+            : ChatSnapshotBuilder.cleanText(req.getNote().trim());
+        Report report = Report.builder()
+            .reporter(reporter)
+            .targetUser(target)
+            .job(job)
+            .application(application)
+            .type(ReportType.CHAT_REPORT)
+            .chatThreadId(threadId)
+            .chatSnapshot(ChatSnapshotBuilder.build(recentMessages))
+            .reason(req.getReason())
+            .note(note)
+            .status(ReportStatus.PENDING)
+            .reportedAt(ManilaTime.now())
+            .build();
+        return toDto(reportRepo.save(report));
     }
 }

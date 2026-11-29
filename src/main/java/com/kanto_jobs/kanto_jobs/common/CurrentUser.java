@@ -1,6 +1,7 @@
 package com.kanto_jobs.kanto_jobs.common;
 
 import com.kanto_jobs.kanto_jobs.domain.User;
+import com.kanto_jobs.kanto_jobs.domain.Role;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,5 +28,15 @@ public class CurrentUser {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         }
         return u;
+    }
+
+    public User requireNonAdmin() {
+        User user = get();
+        if (user.getRole() == Role.ADMIN) {
+            throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN,
+                "Admin accounts are not allowed to post gigs, apply to gigs, or manage gig applications");
+        }
+        return user;
     }
 }

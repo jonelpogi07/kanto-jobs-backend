@@ -4,6 +4,7 @@ import com.kanto_jobs.kanto_jobs.domain.JobPost;
 import com.kanto_jobs.kanto_jobs.domain.JobStatus;
 import com.kanto_jobs.kanto_jobs.domain.JobTiming;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -11,8 +12,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
+import jakarta.persistence.LockModeType;
 
 public interface JobPostRepository extends JpaRepository<JobPost, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT j FROM JobPost j WHERE j.id = :jobId")
+    Optional<JobPost> findByIdForUpdate(@Param("jobId") Long jobId);
+
     List<JobPost> findByPosterId(Long posterId);
 
     @EntityGraph(attributePaths = {"poster"})

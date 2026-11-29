@@ -11,7 +11,8 @@ import java.time.LocalDateTime;
         @Index(name = "idx_report_target", columnList = "target_user_id"),
         @Index(name = "idx_report_job", columnList = "job_id"),
         @Index(name = "idx_report_app", columnList = "application_id"),
-        @Index(name = "idx_report_status", columnList = "status")
+        @Index(name = "idx_report_status", columnList = "status"),
+        @Index(name = "idx_report_chat_thread", columnList = "type,reporter_id,chat_thread_id,target_user_id,status")
 })
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class Report {
@@ -25,8 +26,15 @@ public class Report {
     private JobPost job;
     @ManyToOne
     private Application application;
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    private ReportType type = ReportType.GIG_REPORT;
+    private Long chatThreadId;
+    @Column(columnDefinition = "text")
+    private String chatSnapshot;
     private String reason;
     private String note;
+    private String adminNote;
     @Enumerated(EnumType.STRING)
     @Builder.Default
     private ReportStatus status = ReportStatus.PENDING;

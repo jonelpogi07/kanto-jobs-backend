@@ -21,8 +21,17 @@ public class ApplicationAccessService {
     private final CurrentUser currentUser;
 
     public Application getApplicationForApplicant(Long applicationId) {
+        User u = currentUser.requireNonAdmin();
         Application a = appRepo.findById(applicationId).orElseThrow();
-        User u = currentUser.get();
+        if (!a.getApplicant().getId().equals(u.getId())) {
+            throw new ResponseStatusException(FORBIDDEN, "Only the applicant can access this application");
+        }
+        return a;
+    }
+
+    public Application getApplicationForApplicantForUpdate(Long applicationId) {
+        User u = currentUser.requireNonAdmin();
+        Application a = appRepo.findByIdForUpdate(applicationId).orElseThrow();
         if (!a.getApplicant().getId().equals(u.getId())) {
             throw new ResponseStatusException(FORBIDDEN, "Only the applicant can access this application");
         }
@@ -30,8 +39,8 @@ public class ApplicationAccessService {
     }
 
     public Application getApplicationForPoster(Long applicationId) {
+        User u = currentUser.requireNonAdmin();
         Application a = appRepo.findById(applicationId).orElseThrow();
-        User u = currentUser.get();
         if (!a.getJob().getPoster().getId().equals(u.getId())) {
             throw new ResponseStatusException(FORBIDDEN, "Only the poster can access this application");
         }

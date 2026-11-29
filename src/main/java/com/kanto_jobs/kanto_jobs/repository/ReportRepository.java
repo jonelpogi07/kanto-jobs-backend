@@ -2,6 +2,7 @@ package com.kanto_jobs.kanto_jobs.repository;
 
 import com.kanto_jobs.kanto_jobs.domain.Report;
 import com.kanto_jobs.kanto_jobs.domain.ReportStatus;
+import com.kanto_jobs.kanto_jobs.domain.ReportType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -9,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.repository.query.Param;
 import java.util.List;
+import java.util.Collection;
 
 public interface ReportRepository extends JpaRepository<Report, Long>, JpaSpecificationExecutor<Report> {
     List<Report> findByJobId(Long jobId);
@@ -16,6 +18,8 @@ public interface ReportRepository extends JpaRepository<Report, Long>, JpaSpecif
     @Query("SELECT r FROM Report r WHERE r.reporter.id = :userId OR r.targetUser.id = :userId")
     Page<Report> findPageForUser(@Param("userId") Long userId, Pageable pageable);
     List<Report> findByReporterIdOrTargetUserId(Long reporterId, Long targetUserId);
+    boolean existsByTypeAndReporterIdAndChatThreadIdAndTargetUserIdAndStatusIn(
+            ReportType type, Long reporterId, Long chatThreadId, Long targetUserId, Collection<ReportStatus> statuses);
 
     long countByStatus(ReportStatus status);
 

@@ -6,13 +6,24 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import java.util.List;
+import java.util.Collection;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
 public interface ApplicationRepository extends JpaRepository<Application, Long>, JpaSpecificationExecutor<Application> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM Application a WHERE a.id = :applicationId")
+    Optional<Application> findByIdForUpdate(@Param("applicationId") Long applicationId);
+
     List<Application> findByJobId(Long jobId);
+    Optional<Application> findFirstByJobIdAndApplicantIdAndStatusInOrderByCreatedAtDesc(
+            Long jobId, Long applicantId, Collection<ApplicationStatus> statuses);
     List<Application> findByApplicantId(Long applicantId);
     List<Application> findByApplicantIdOrJobPosterId(Long applicantId, Long posterId);
 

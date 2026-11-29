@@ -5,6 +5,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> {
-    List<ChatMessage> findByThreadIdOrderByCreatedAtAsc(Long threadId);
+    List<ChatMessage> findByThreadIdOrderByCreatedAtAscIdAsc(Long threadId);
+    List<ChatMessage> findTop10ByThreadIdOrderByCreatedAtDescIdDesc(Long threadId);
+    boolean existsByThreadIdAndTypeAndDataContaining(Long threadId, String type, String data);
     List<ChatMessage> findByThreadIdAndIdGreaterThan(Long threadId, Long afterId);
 }

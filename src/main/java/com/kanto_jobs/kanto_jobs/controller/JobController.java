@@ -61,7 +61,7 @@ public class JobController {
 
     @PostMapping
     public JobPostDTO create(@RequestBody CreateJobPostRequest req) {
-        User u = currentUser.get();
+        User u = currentUser.requireNonAdmin();
         JobPost j = JobPost.builder()
             .title(req.getTitle()).description(req.getDescription()).category(req.getCategory())
             .compensationType(req.getCompensationType()).amount(req.getAmount()).paymentMethods(req.getPaymentMethods())
@@ -116,12 +116,22 @@ public class JobController {
 @Transactional
     @PostMapping("/{id}/apply")
     public ApplicationDTO apply(@PathVariable Long id, @RequestBody(required = false) java.util.Map<String,String> body) {
-        JobPost j = jobRepo.findById(id).orElseThrow();
-        User u = currentUser.get();
+    User u = currentUser.requireNonAdmin();
+    JobPost j = jobRepo.findByIdForUpdate(id).orElseThrow();
+    Application existing = applicationRepo.findFirstByJobIdAndApplicantIdAndStatusInOrderByCreatedAtDesc(
+            id,
+            u.getId(),
+            List.of(ApplicationStatus.PENDING, ApplicationStatus.INVITED,
+                ApplicationStatus.SCREENING, ApplicationStatus.ACCEPTED))
+        .orElse(null);
+    if (existing != null) {
+        return ApplicationMapper.toDto(existing);
+    }
         Application a = Application.builder().job(j).applicant(u).pitch(body != null ? body.getOrDefault("pitch","") : "").build();
         applicationRepo.save(a);
         j.setApplicantCount((j.getApplicantCount()==null?0:j.getApplicantCount())+1);
         jobRepo.save(j);
+        chatNotificationService.postApplicationNotice(a);
         return ApplicationMapper.toDto(a);
     }
 
@@ -163,8 +173,8 @@ public class JobController {
     @Transactional
     @PostMapping("/{jobId}/invite-gigster")
     public ApplicationDTO inviteGigster(@PathVariable Long jobId, @RequestBody java.util.Map<String, Object> body) {
+        User poster = currentUser.requireNonAdmin();
         JobPost j = jobRepo.findById(jobId).orElseThrow();
-        User poster = currentUser.get();
         if (!j.getPoster().getId().equals(poster.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can invite gigsters to this gig");

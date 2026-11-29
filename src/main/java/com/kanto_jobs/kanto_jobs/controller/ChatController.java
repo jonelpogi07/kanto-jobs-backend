@@ -5,11 +5,16 @@ import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
 import com.kanto_jobs.kanto_jobs.repository.*;
+import com.kanto_jobs.kanto_jobs.service.ReportService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @RestController
@@ -22,6 +27,8 @@ public class ChatController {
     private final ReportRepository reportRepo;
     private final AppealRepository appealRepo;
     private final CurrentUser currentUser;
+    private final ReportService reportService;
+    private final ObjectMapper objectMapper;
 
     @GetMapping("/threads")
     public List<ChatThreadDTO> threads() {
@@ -36,7 +43,7 @@ public class ChatController {
             if (!isParticipant) continue;
             
             User other = a.getApplicant().getId().equals(u.getId()) ? j.getPoster() : a.getApplicant();
-            List<ChatMessage> msgs = msgRepo.findByThreadIdOrderByCreatedAtAsc(a.getId());
+            List<ChatMessage> msgs = msgRepo.findByThreadIdOrderByCreatedAtAscIdAsc(a.getId());
             ChatMessage last = msgs.isEmpty() ? null : msgs.get(msgs.size()-1);
             ChatThreadDTO t = new ChatThreadDTO();
             t.setId(a.getId()); 
@@ -60,7 +67,7 @@ public class ChatController {
             t.setLastMessage(last != null ? last.getBody() : null);
             t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
             t.setUnreadCount((int) msgs.stream().filter(m -> m.getReadAt() == null && (m.getSender() == null || !m.getSender().getId().equals(u.getId()))).count());
-            t.setUpdatedAt(a.getCreatedAt());
+            t.setUpdatedAt(last != null ? last.getCreatedAt() : a.getCreatedAt());
             t.setHasReportNotice(a.getReportId() != null);
             threads.add(t);
         }
@@ -70,14 +77,14 @@ public class ChatController {
         List<Report> userReports = reportRepo.findByReporterIdOrTargetUserId(u.getId(), u.getId());
         
         for (Report r : userReports) {
-            if (r.getApplication() != null) {
+            if (r.getType() != ReportType.CHAT_REPORT && r.getApplication() != null) {
                 // Check if we already have this thread
                 boolean exists = threads.stream().anyMatch(t -> t.getId() != null && t.getId().equals(-r.getId()));
                 if (!exists) {
                     Application a = r.getApplication();
                     JobPost j = a.getJob();
                     User other = r.getReporter().getId().equals(u.getId()) ? r.getTargetUser() : r.getReporter();
-                    List<ChatMessage> msgs = msgRepo.findByThreadIdOrderByCreatedAtAsc(-r.getId());
+                    List<ChatMessage> msgs = msgRepo.findByThreadIdOrderByCreatedAtAscIdAsc(-r.getId());
                     ChatMessage last = msgs.isEmpty() ? null : msgs.get(msgs.size()-1);
                     ChatThreadDTO t = new ChatThreadDTO();
                     t.setId(-r.getId()); // Negative ID for report threads
@@ -113,9 +120,18 @@ public class ChatController {
 
     @GetMapping("/threads/{threadId}/messages")
     public List<ChatMessageDTO> messages(@PathVariable Long threadId, @RequestParam(required = false) Long afterId) {
+        requireParticipant(threadId, currentUser.get());
         List<ChatMessage> list = afterId != null
             ? msgRepo.findByThreadIdAndIdGreaterThan(threadId, afterId)
-            : msgRepo.findByThreadIdOrderByCreatedAtAsc(threadId);
+            : msgRepo.findByThreadIdOrderByCreatedAtAscIdAsc(threadId);
+
+        // For report/appeal system threads (negative id), overlay the live dispute/appeal
+        // status onto each notification card so the UI reflects the latest admin decision.
+        Report liveReport = threadId < 0 ? reportRepo.findById(-threadId).orElse(null) : null;
+        Appeal liveAppeal = liveReport != null
+            ? appealRepo.findByReportId(liveReport.getId()).orElse(null)
+            : null;
+
         return list.stream().map(m -> {
             ChatMessageDTO d = new ChatMessageDTO();
             d.setId(m.getId()); 
@@ -125,38 +141,42 @@ public class ChatController {
             d.setCreatedAt(m.getCreatedAt()); 
             d.setReadAt(m.getReadAt()); 
             d.setType(m.getType() != null ? m.getType() : "text");
-            d.setData(m.getData());
+            d.setData(overlayLiveStatus(m, liveReport, liveAppeal));
             return d;
         }).collect(Collectors.toList());
     }
 
+    private String overlayLiveStatus(ChatMessage m, Report report, Appeal appeal) {
+        String type = m.getType() != null ? m.getType() : "text";
+        if (report == null || m.getData() == null
+                || (!"report".equals(type) && !"appeal".equals(type))) {
+            return m.getData();
+        }
+        try {
+            Map<String, Object> data = new LinkedHashMap<>(objectMapper.readValue(m.getData(), MAP_TYPE));
+            data.put("status", report.getStatus() != null ? report.getStatus().name() : "PENDING");
+            data.put("appealDeadline", report.getAppealDeadline() != null ? report.getAppealDeadline().toString() : null);
+            data.put("appealedAt", report.getAppealedAt() != null ? report.getAppealedAt().toString() : null);
+            data.put("refunded", report.getRefunded());
+            data.put("appealStatus", appeal != null && appeal.getStatus() != null ? appeal.getStatus().name() : null);
+            return objectMapper.writeValueAsString(data);
+        } catch (Exception ignored) {
+            return m.getData();
+        }
+    }
+
+    private static final com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>> MAP_TYPE =
+        new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {};
+
     @PostMapping("/threads/{threadId}/messages")
     public ChatMessageDTO send(@PathVariable Long threadId, @RequestBody java.util.Map<String,String> body) {
         User u = currentUser.get();
-        
-        // Check if user is participant in this thread
-        boolean isParticipant = false;
-        if (threadId > 0) {
-            // Application thread
-            Application a = appRepo.findById(threadId).orElseThrow();
-            JobPost j = a.getJob();
-            isParticipant = a.getApplicant().getId().equals(u.getId()) || j.getPoster().getId().equals(u.getId());
-            
-            // Check gating: only allow if application is SCREENING or ACCEPTED
-            if (isParticipant && a.getStatus() != ApplicationStatus.SCREENING && a.getStatus() != ApplicationStatus.ACCEPTED) {
-                throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.FORBIDDEN, "Chat only available when application is SCREENING or ACCEPTED");
-            }
-        } else {
-            // Report/Appeal thread (negative ID)
-            Long reportId = -threadId;
-            Report r = reportRepo.findById(reportId).orElseThrow();
-            isParticipant = r.getReporter().getId().equals(u.getId()) || r.getTargetUser().getId().equals(u.getId());
-        }
-        
-        if (!isParticipant) {
+        Application application = requireParticipant(threadId, u);
+        if (application != null
+                && application.getStatus() != ApplicationStatus.SCREENING
+                && application.getStatus() != ApplicationStatus.ACCEPTED) {
             throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.FORBIDDEN, "Not a participant in this thread");
+                org.springframework.http.HttpStatus.FORBIDDEN, "Chat only available when application is SCREENING or ACCEPTED");
         }
         
         ChatMessage m = ChatMessage.builder().threadId(threadId).sender(u).body(body.get("body")).build();
@@ -174,6 +194,7 @@ public class ChatController {
     @PostMapping("/threads/{threadId}/read")
     public void markAsRead(@PathVariable Long threadId, @RequestBody(required = false) java.util.Map<String, Long> body) {
         User u = currentUser.get();
+        requireParticipant(threadId, u);
         Long lastReadId = body != null ? body.get("lastReadId") : null;
         
         if (lastReadId != null) {
@@ -187,5 +208,37 @@ public class ChatController {
             }
             msgRepo.saveAll(unreadMessages);
         }
+    }
+
+    @PostMapping("/threads/{threadId}/report")
+    public ReportDTO reportThread(
+            @PathVariable Long threadId,
+            @Valid @RequestBody CreateChatReportRequest request) {
+        return reportService.createChatReport(currentUser.get(), threadId, request);
+    }
+
+    private Application requireParticipant(Long threadId, User user) {
+        if (threadId == 0) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.NOT_FOUND, "Conversation not found");
+        }
+        if (threadId > 0) {
+            Application application = appRepo.findById(threadId).orElseThrow();
+            boolean participant = application.getApplicant().getId().equals(user.getId())
+                || application.getJob().getPoster().getId().equals(user.getId());
+            if (!participant) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Not a participant in this thread");
+            }
+            return application;
+        }
+        Report report = reportRepo.findById(-threadId).orElseThrow();
+        boolean participant = report.getReporter().getId().equals(user.getId())
+            || (report.getTargetUser() != null && report.getTargetUser().getId().equals(user.getId()));
+        if (!participant) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN, "Not a participant in this thread");
+        }
+        return null;
     }
 }

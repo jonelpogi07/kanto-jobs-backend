@@ -4,7 +4,7 @@ import lombok.*;
 
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class ResolveReportRequest {
-    /** Resolution action: REFUND (refund the client's GigCoin) or REJECT (dismiss the report). */
+    /** Resolution action: REFUND, REJECT, or RESOLVE for a chat report. */
     private String action;
     private String note;
 }

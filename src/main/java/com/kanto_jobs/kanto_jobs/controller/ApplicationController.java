@@ -93,6 +93,7 @@ public class ApplicationController {
         return ApplicationMapper.toDto(a);
     }
 
+    @Transactional
     @PostMapping("/{id}/invite")
     public ApplicationDTO invite(@PathVariable Long id) {
         Application a = accessService.getApplicationForPoster(id);
@@ -102,30 +103,42 @@ public class ApplicationController {
         }
         a.setStatus(ApplicationStatus.INVITED);
         appRepo.save(a);
+        chatNotificationService.postInvitationNotice(
+            a.getId(), accessService.currentUser(), a.getApplicant(), a.getJob().getTitle());
         return ApplicationMapper.toDto(a);
     }
 
+    @Transactional
     @PostMapping("/{id}/respond-invitation")
     public ApplicationDTO respondInvitation(@PathVariable Long id, @RequestBody java.util.Map<String, String> body) {
-        Application a = accessService.getApplicationForApplicant(id);
+        Application a = accessService.getApplicationForApplicantForUpdate(id);
         if (a.getStatus() != ApplicationStatus.INVITED) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "Only a pending invitation can be answered");
         }
-        String response = body.get("response"); // "accept" or "decline"
+        String response = body != null ? body.get("response") : null;
         if ("accept".equalsIgnoreCase(response)) {
-            // Accepting an invite only moves the gigster into the normal applicant pool
-            // (PENDING). The client must still screen/accept them via /applications/{id}/accept,
-            // which is the step that moves the gig to IN_PROGRESS. This mirrors the standard
-            // apply -> PENDING -> client accepts -> IN_PROGRESS lifecycle.
-            a.setStatus(ApplicationStatus.PENDING);
+            JobPost job = a.getJob();
+            if (job.getStatus() != JobStatus.OPEN
+                    || (job.getAcceptedApplicationId() != null
+                        && !job.getAcceptedApplicationId().equals(a.getId()))) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "This gig is no longer available");
+            }
+            a.setStatus(ApplicationStatus.ACCEPTED);
+            appRepo.save(a);
+            job.setAcceptedApplicationId(a.getId());
+            job.setStatus(JobStatus.IN_PROGRESS);
+            job.setUpdatedAt(ManilaTime.now());
+            jobRepo.save(job);
+            chatNotificationService.postInvitationAcceptedNotice(a);
         } else if ("decline".equalsIgnoreCase(response)) {
             a.setStatus(ApplicationStatus.REJECTED);
+            appRepo.save(a);
         } else {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "response must be 'accept' or 'decline'");
         }
-        appRepo.save(a);
         return ApplicationMapper.toDto(a);
     }
 
