@@ -204,14 +204,20 @@ public class JobController {
     public SearchNearbyGigstersResponse searchNearbyGigsters(@RequestBody SearchNearbyGigstersRequest req) {
         User current = currentUser.getOrNull();
         Long currentUserId = current != null ? current.getId() : -1L;
-        String barangay = req.getBarangay() != null ? req.getBarangay()
+        boolean anyLocation = Boolean.TRUE.equals(req.getAnyLocation());
+        String barangay = anyLocation ? "" : req.getBarangay() != null ? req.getBarangay()
             : (current != null ? current.getBarangay() : null);
-        String city = req.getCity() != null ? req.getCity()
+        String city = anyLocation ? "" : req.getCity() != null ? req.getCity()
             : (current != null ? current.getCity() : null);
-        if (barangay == null || barangay.isBlank() || city == null || city.isBlank()) {
+        if (!anyLocation && (barangay == null || barangay.isBlank() || city == null || city.isBlank())) {
             return new SearchNearbyGigstersResponse(List.of(), 0);
         }
-        List<NearbyGigsterDTO> gigsters = userRepo.findNearbyByBarangayAndCity(barangay, city, currentUserId)
+        List<NearbyGigsterDTO> gigsters = userRepo.findNearbyByBarangayAndCity(
+                barangay != null ? barangay : "",
+                city != null ? city : "",
+                currentUserId,
+                anyLocation
+            )
             .stream()
             .filter(u -> req.getCategory() == null || (u.getSkills() != null && u.getSkills().stream()
                 .anyMatch(skill -> skill.equalsIgnoreCase(req.getCategory().name())

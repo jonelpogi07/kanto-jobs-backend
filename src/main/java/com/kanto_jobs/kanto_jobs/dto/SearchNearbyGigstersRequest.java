@@ -8,4 +8,5 @@ public class SearchNearbyGigstersRequest {
     private JobCategory category;
     private String barangay;
     private String city;
+    private Boolean anyLocation;
 }

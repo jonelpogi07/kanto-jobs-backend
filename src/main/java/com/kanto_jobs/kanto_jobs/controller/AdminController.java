@@ -131,6 +131,9 @@ public class AdminController {
                                                    @RequestParam(required = false) String q,
                                                    @RequestParam(required = false) String startDate,
                                                    @RequestParam(required = false) String endDate,
+                                                   @RequestParam(required = false) Integer timeStartSeconds,
+                                                   @RequestParam(required = false) Integer timeEndSeconds,
+                                                   @RequestParam(defaultValue = "false") boolean timeEndInclusive,
                                                    @RequestParam(defaultValue = "0") int page,
                                                    @RequestParam(defaultValue = "20") int size) {
         ApplicationStatus applicationStatus = parseApplicationStatus(status);
@@ -138,6 +141,7 @@ public class AdminController {
         LocalDateTime start = parseDate(startDate);
         LocalDateTime end = parseDate(endDate);
         validateDateRange(start, end);
+        validateTimeRange(timeStartSeconds, timeEndSeconds);
         PageRequest pageable = PageRequest.of(
             page,
             size,
@@ -153,6 +157,14 @@ public class AdminController {
             if (end != null) {
                 predicates.add(cb.lessThan(root.get("createdAt"), end));
             }
+            addTimeRangePredicates(
+                predicates,
+                cb,
+                root.<LocalDateTime>get("createdAt"),
+                timeStartSeconds,
+                timeEndSeconds,
+                timeEndInclusive
+            );
             if (!keyword.isBlank()) {
                 Join<Application, JobPost> job = root.join("job", JoinType.LEFT);
                 Join<Application, User> applicant = root.join("applicant", JoinType.LEFT);
@@ -196,14 +208,19 @@ public class AdminController {
                                   @RequestParam(defaultValue = "false") boolean flexible,
                                   @RequestParam(required = false) String startDate,
                                   @RequestParam(required = false) String endDate,
+                                  @RequestParam(required = false) Integer timeStartSeconds,
+                                  @RequestParam(required = false) Integer timeEndSeconds,
+                                  @RequestParam(defaultValue = "false") boolean timeEndInclusive,
                                   @RequestParam(defaultValue = "0") int page,
                                   @RequestParam(defaultValue = "20") int size) {
         LocalDateTime start = parseDate(startDate);
         LocalDateTime end = parseDate(endDate);
         validateDateRange(start, end);
+        validateTimeRange(timeStartSeconds, timeEndSeconds);
         PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt")));
         return jobRepo.searchAllForAdmin(
-                status,
+                status != null,
+                status != null ? status : JobStatus.OPEN,
                 blankToEmpty(q),
                 blankToEmpty(barangay),
                 blankToEmpty(city),
@@ -215,6 +232,11 @@ public class AdminController {
                 start != null ? start : ManilaTime.now(),
                 end != null,
                 end != null ? end : ManilaTime.now(),
+                timeStartSeconds != null,
+                timeKey(timeStartSeconds),
+                timeEndSeconds != null,
+                timeKey(timeEndSeconds),
+                timeEndInclusive,
                 pageable)
             .map(this::toAdminGigDto);
     }
@@ -251,19 +273,25 @@ public class AdminController {
                                     @RequestParam(name = "zeroGigCoins", defaultValue = "false") boolean zeroGigCoins,
                                     @RequestParam(required = false) String startDate,
                                     @RequestParam(required = false) String endDate,
+                                    @RequestParam(required = false) Integer timeStartSeconds,
+                                    @RequestParam(required = false) Integer timeEndSeconds,
+                                    @RequestParam(defaultValue = "false") boolean timeEndInclusive,
                                     @RequestParam(defaultValue = "0") int page,
                                     @RequestParam(defaultValue = "20") int size) {
         LocalDateTime start = parseDate(startDate);
         LocalDateTime end = parseDate(endDate);
         validateDateRange(start, end);
+        validateTimeRange(timeStartSeconds, timeEndSeconds);
         Sort sort = hasGigCoins
             ? Sort.by(Sort.Order.desc("gigCoins"), Sort.Order.desc("createdAt"))
             : Sort.by(Sort.Order.desc("createdAt"));
         PageRequest pageable = PageRequest.of(page, size, sort);
         return userRepo.searchAllForAdmin(
                 blankToEmpty(q),
-                role,
-                enabled,
+                role != null,
+                role != null ? role : Role.USER,
+                enabled != null,
+                enabled != null ? enabled : Boolean.TRUE,
                 activity,
                 hasGigCoins,
                 zeroGigCoins,
@@ -271,6 +299,11 @@ public class AdminController {
                 start != null ? start : ManilaTime.now(),
                 end != null,
                 end != null ? end : ManilaTime.now(),
+                timeStartSeconds != null,
+                timeKey(timeStartSeconds),
+                timeEndSeconds != null,
+                timeKey(timeEndSeconds),
+                timeEndInclusive,
                 pageable)
             .map(this::toAdminUserDto);
     }
@@ -307,12 +340,16 @@ public class AdminController {
                                         @RequestParam(required = false) String startDate,
                                         @RequestParam(required = false) String endDate,
                                         @RequestParam(required = false) String q,
+                                        @RequestParam(required = false) Integer timeStartSeconds,
+                                        @RequestParam(required = false) Integer timeEndSeconds,
+                                        @RequestParam(defaultValue = "false") boolean timeEndInclusive,
                                         @RequestParam(defaultValue = "0") int page,
                                         @RequestParam(defaultValue = "20") int size) {
         PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("reportedAt")));
         LocalDateTime start = parseDate(startDate);
         LocalDateTime end = parseDate(endDate);
         validateDateRange(start, end);
+        validateTimeRange(timeStartSeconds, timeEndSeconds);
         String search = normalizeReportSearch(q);
         Page<Report> reports = reportRepo.findAll((root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -325,6 +362,14 @@ public class AdminController {
             if (end != null) {
                 predicates.add(cb.lessThan(root.get("reportedAt"), end));
             }
+            addTimeRangePredicates(
+                predicates,
+                cb,
+                root.<LocalDateTime>get("reportedAt"),
+                timeStartSeconds,
+                timeEndSeconds,
+                timeEndInclusive
+            );
             if (!search.isEmpty()) {
                 predicates.add(adminReportSearchPredicate(root, query, cb, search));
             }
@@ -681,6 +726,51 @@ public class AdminController {
     private static void validateDateRange(LocalDateTime start, LocalDateTime end) {
         if (start != null && end != null && !start.isBefore(end)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Start date must be before end date");
+        }
+    }
+
+    private static void validateTimeRange(Integer startSeconds, Integer endSeconds) {
+        if (startSeconds != null && (startSeconds < 0 || startSeconds >= 24 * 60 * 60)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid start time filter");
+        }
+        if (endSeconds != null && (endSeconds < 0 || endSeconds > 24 * 60 * 60)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid end time filter");
+        }
+        if (startSeconds != null && endSeconds != null && startSeconds > endSeconds) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Start time must be before end time");
+        }
+    }
+
+    private static String timeKey(Integer seconds) {
+        if (seconds == null) seconds = 0;
+        int hour = seconds / 3600;
+        int minute = seconds % 3600 / 60;
+        int second = seconds % 60;
+        return String.format(Locale.ROOT, "%02d%02d%02d.000000", hour, minute, second);
+    }
+
+    private static void addTimeRangePredicates(
+        List<Predicate> predicates,
+        CriteriaBuilder cb,
+        Expression<LocalDateTime> timestamp,
+        Integer startSeconds,
+        Integer endSeconds,
+        boolean endInclusive
+    ) {
+        if (startSeconds == null && endSeconds == null) return;
+        Expression<String> timeOfDay = cb.function(
+            "to_char",
+            String.class,
+            timestamp,
+            cb.literal("HH24MISS.US")
+        );
+        if (startSeconds != null) {
+            predicates.add(cb.greaterThanOrEqualTo(timeOfDay, timeKey(startSeconds)));
+        }
+        if (endSeconds != null) {
+            predicates.add(endInclusive
+                ? cb.lessThanOrEqualTo(timeOfDay, timeKey(endSeconds))
+                : cb.lessThan(timeOfDay, timeKey(endSeconds)));
         }
     }
 }

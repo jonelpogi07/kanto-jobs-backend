@@ -38,8 +38,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
            "  OR LOWER(u.lastName) LIKE LOWER(CONCAT('%', :q, '%')) " +
            "  OR LOWER(TRIM(u.barangay)) LIKE LOWER(CONCAT('%', :q, '%')) " +
            "  OR LOWER(TRIM(u.city)) LIKE LOWER(CONCAT('%', :q, '%'))) " +
-           "AND (:role IS NULL OR u.role = :role) " +
-           "AND (:enabled IS NULL OR u.enabled = :enabled) " +
+           "AND (:hasRole = false OR u.role = :role) " +
+           "AND (:hasEnabled = false OR u.enabled = :enabled) " +
            "AND (:activity = 'ALL' " +
            "  OR (:activity = 'CLIENTS' AND u.role = com.kanto_jobs.kanto_jobs.domain.Role.USER " +
            "      AND EXISTS (SELECT j.id FROM JobPost j WHERE j.poster.id = u.id)) " +
@@ -49,9 +49,15 @@ public interface UserRepository extends JpaRepository<User, Long> {
            "AND (:hasGigCoins = false OR u.gigCoins > 0) " +
            "AND (:zeroGigCoins = false OR COALESCE(u.gigCoins, 0) = 0) " +
            "AND (:hasStartDate = false OR u.createdAt >= :startDate) " +
-           "AND (:hasEndDate = false OR u.createdAt < :endDate)")
+           "AND (:hasEndDate = false OR u.createdAt < :endDate) " +
+           "AND (:hasTimeStart = false OR function('to_char', u.createdAt, 'HH24MISS.US') >= :timeStartKey) " +
+           "AND (:hasTimeEnd = false OR " +
+           "  (:timeEndInclusive = true AND function('to_char', u.createdAt, 'HH24MISS.US') <= :timeEndKey) " +
+           "  OR (:timeEndInclusive = false AND function('to_char', u.createdAt, 'HH24MISS.US') < :timeEndKey))")
     Page<User> searchAllForAdmin(@Param("q") String q,
+                                 @Param("hasRole") boolean hasRole,
                                  @Param("role") Role role,
+                                 @Param("hasEnabled") boolean hasEnabled,
                                  @Param("enabled") Boolean enabled,
                                  @Param("activity") String activity,
                                  @Param("hasGigCoins") boolean hasGigCoins,
@@ -60,14 +66,21 @@ public interface UserRepository extends JpaRepository<User, Long> {
                                  @Param("startDate") LocalDateTime startDate,
                                  @Param("hasEndDate") boolean hasEndDate,
                                  @Param("endDate") LocalDateTime endDate,
+                                 @Param("hasTimeStart") boolean hasTimeStart,
+                                 @Param("timeStartKey") String timeStartKey,
+                                 @Param("hasTimeEnd") boolean hasTimeEnd,
+                                 @Param("timeEndKey") String timeEndKey,
+                                 @Param("timeEndInclusive") boolean timeEndInclusive,
                                  Pageable pageable);
 
-    @Query("SELECT u FROM User u WHERE LOWER(TRIM(u.barangay)) = LOWER(TRIM(:barangay)) " +
+    @Query("SELECT u FROM User u WHERE (:anyLocation = true OR (" +
+           "LOWER(TRIM(u.barangay)) = LOWER(TRIM(:barangay)) " +
            "AND (LOWER(TRIM(u.city)) = LOWER(TRIM(:city)) " +
            "     OR LOWER(TRIM(u.city)) LIKE CONCAT(LOWER(TRIM(:city)), '%') " +
-           "     OR LOWER(TRIM(:city)) LIKE CONCAT(LOWER(TRIM(u.city)), '%')) " +
+           "     OR LOWER(TRIM(:city)) LIKE CONCAT(LOWER(TRIM(u.city)), '%')))) " +
            "AND u.id <> :currentUserId")
     List<User> findNearbyByBarangayAndCity(@Param("barangay") String barangay,
                                            @Param("city") String city,
-                                           @Param("currentUserId") Long currentUserId);
+                                           @Param("currentUserId") Long currentUserId,
+                                           @Param("anyLocation") boolean anyLocation);
 }

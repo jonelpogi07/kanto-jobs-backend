@@ -1,6 +1,7 @@
 package com.kanto_jobs.kanto_jobs;
 
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
+import com.kanto_jobs.kanto_jobs.domain.Role;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -9,8 +10,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,8 +32,10 @@ class KantoJobsApplicationTests {
 	void adminGigCoinFilterReturnsOnlyPositiveBalancesInDescendingOrder() {
 		Page<User> holders = userRepository.searchAllForAdmin(
 			"",
-			null,
-			null,
+			false,
+			Role.USER,
+			false,
+			true,
 			"ALL",
 			true,
 			false,
@@ -38,6 +43,11 @@ class KantoJobsApplicationTests {
 			ManilaTime.now(),
 			false,
 			ManilaTime.now(),
+			false,
+			"000000.000000",
+			false,
+			"000000.000000",
+			false,
 			PageRequest.of(0, 100, Sort.by(Sort.Order.desc("gigCoins")))
 		);
 
@@ -49,8 +59,10 @@ class KantoJobsApplicationTests {
 
 		Page<User> zeroBalanceUsers = userRepository.searchAllForAdmin(
 			"",
-			null,
-			null,
+			false,
+			Role.USER,
+			false,
+			true,
 			"ALL",
 			false,
 			true,
@@ -58,10 +70,45 @@ class KantoJobsApplicationTests {
 			ManilaTime.now(),
 			false,
 			ManilaTime.now(),
+			false,
+			"000000.000000",
+			false,
+			"000000.000000",
+			false,
 			PageRequest.of(0, 100)
 		);
 
 		assertEquals(userRepository.countUsersWithZeroGigCoins(), zeroBalanceUsers.getTotalElements());
 		assertTrue(zeroBalanceUsers.getContent().stream().allMatch(user -> user.getGigCoins() == null || user.getGigCoins() == 0));
+	}
+
+	@Test
+	@Transactional
+	void nearbyGigsterSearchSupportsAnyAndSpecificLocations() {
+		String suffix = UUID.randomUUID().toString();
+		User anupulGigster = userRepository.save(User.builder()
+			.email("nearby-anupul-" + suffix + "@test.invalid")
+			.password("test")
+			.firstName("Anupul")
+			.lastName("Gigster")
+			.barangay("Anupul")
+			.city("Bamban, Tarlac")
+			.build());
+		User sanNicolasGigster = userRepository.save(User.builder()
+			.email("nearby-san-nicolas-" + suffix + "@test.invalid")
+			.password("test")
+			.firstName("San Nicolas")
+			.lastName("Gigster")
+			.barangay("San Nicolas")
+			.city("Bamban, Tarlac")
+			.build());
+
+		var allLocations = userRepository.findNearbyByBarangayAndCity("", "", -1L, true);
+		var anupulOnly = userRepository.findNearbyByBarangayAndCity("Anupul", "Bamban, Tarlac", -1L, false);
+
+		assertTrue(allLocations.stream().anyMatch(user -> user.getId().equals(anupulGigster.getId())));
+		assertTrue(allLocations.stream().anyMatch(user -> user.getId().equals(sanNicolasGigster.getId())));
+		assertTrue(anupulOnly.stream().anyMatch(user -> user.getId().equals(anupulGigster.getId())));
+		assertTrue(anupulOnly.stream().noneMatch(user -> user.getId().equals(sanNicolasGigster.getId())));
 	}
 }

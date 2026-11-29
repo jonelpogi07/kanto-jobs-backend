@@ -42,7 +42,7 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
     List<Object[]> topBarangayCompletedCounts();
 
     @Query("SELECT j FROM JobPost j WHERE " +
-           "(:status IS NULL OR j.status = :status) " +
+           "(:hasStatus = false OR j.status = :status) " +
            "AND (:q = '' OR LOWER(j.title) LIKE LOWER(CONCAT('%', :q, '%')) " +
            "  OR LOWER(j.description) LIKE LOWER(CONCAT('%', :q, '%')) " +
            "  OR LOWER(j.poster.email) LIKE LOWER(CONCAT('%', :q, '%')) " +
@@ -58,8 +58,13 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
            "AND (:scheduled = false OR j.timing = com.kanto_jobs.kanto_jobs.domain.JobTiming.SCHEDULED) " +
            "AND (:flexible = false OR j.timing = com.kanto_jobs.kanto_jobs.domain.JobTiming.FLEXIBLE) " +
            "AND (:hasStartDate = false OR j.createdAt >= :startDate) " +
-           "AND (:hasEndDate = false OR j.createdAt < :endDate)")
-    Page<JobPost> searchAllForAdmin(@Param("status") JobStatus status,
+           "AND (:hasEndDate = false OR j.createdAt < :endDate) " +
+           "AND (:hasTimeStart = false OR function('to_char', j.createdAt, 'HH24MISS.US') >= :timeStartKey) " +
+           "AND (:hasTimeEnd = false OR " +
+           "  (:timeEndInclusive = true AND function('to_char', j.createdAt, 'HH24MISS.US') <= :timeEndKey) " +
+           "  OR (:timeEndInclusive = false AND function('to_char', j.createdAt, 'HH24MISS.US') < :timeEndKey))")
+    Page<JobPost> searchAllForAdmin(@Param("hasStatus") boolean hasStatus,
+                                    @Param("status") JobStatus status,
                                     @Param("q") String q,
                                     @Param("barangay") String barangay,
                                     @Param("city") String city,
@@ -71,6 +76,11 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
                                     @Param("startDate") LocalDateTime startDate,
                                     @Param("hasEndDate") boolean hasEndDate,
                                     @Param("endDate") LocalDateTime endDate,
+                                    @Param("hasTimeStart") boolean hasTimeStart,
+                                    @Param("timeStartKey") String timeStartKey,
+                                    @Param("hasTimeEnd") boolean hasTimeEnd,
+                                    @Param("timeEndKey") String timeEndKey,
+                                    @Param("timeEndInclusive") boolean timeEndInclusive,
                                     Pageable pageable);
 
     @Query("SELECT j FROM JobPost j WHERE j.status = 'OPEN'")
