@@ -21,9 +21,27 @@ public class AppealController {
     private final CurrentUser currentUser;
     private final com.kanto_jobs.kanto_jobs.service.ChatNotificationService chatNotificationService;
 
+    private static final int MAX_EVIDENCE_FILES = 5;
+    private static final long MAX_EVIDENCE_SIZE = 8L * 1024 * 1024;
+
 @Transactional
     @PostMapping("/reports/{reportId}/appeal")
     public AppealDTO appeal(@PathVariable Long reportId, @RequestBody CreateAppealRequest req) {
+        List<AppealEvidenceDTO> evidenceInput = req.getEvidence();
+        if (evidenceInput != null) {
+            if (evidenceInput.size() > MAX_EVIDENCE_FILES) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Too many evidence files (max " + MAX_EVIDENCE_FILES + ")");
+            }
+            for (AppealEvidenceDTO dto : evidenceInput) {
+                if (dto.getSize() != null && dto.getSize() > MAX_EVIDENCE_SIZE) {
+                    throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST,
+                        "Evidence file too large (max 8 MB)");
+                }
+            }
+        }
         Report r = reportRepo.findById(reportId).orElseThrow();
         User u = currentUser.get();
         if (r.getAppealDeadline() != null && r.getAppealDeadline().isBefore(ManilaTime.now())) {

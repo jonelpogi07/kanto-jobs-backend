@@ -16,14 +16,14 @@ public class CloudinaryService {
     private static final Logger log = LoggerFactory.getLogger(CloudinaryService.class);
     private final Cloudinary cloudinary;
 
-    private static final long MAX_SIZE = 10L * 1024 * 1024;
+    private static final long MAX_SIZE = 8L * 1024 * 1024;
     private static final Set<String> ALLOWED = Set.of("image/jpeg","image/png","image/webp","image/gif");
 
     public record UploadResult(String secureUrl, String publicId) {}
 
     public UploadResult upload(MultipartFile file, String folder) {
         if (file == null || file.isEmpty()) throw new IllegalArgumentException("File must not be empty");
-        if (file.getSize() > MAX_SIZE) throw new IllegalArgumentException("File too large");
+        if (file.getSize() > MAX_SIZE) throw new IllegalArgumentException("File too large (max 8 MB)");
         String ct = file.getContentType();
         if (ct == null || !ALLOWED.contains(ct.toLowerCase())) throw new IllegalArgumentException("Unsupported image type");
         try {
