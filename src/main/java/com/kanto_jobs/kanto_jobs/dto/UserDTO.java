@@ -1,6 +1,7 @@
 package com.kanto_jobs.kanto_jobs.dto;
 
 import com.kanto_jobs.kanto_jobs.domain.GigsterRateType;
+import com.kanto_jobs.kanto_jobs.domain.Role;
 import lombok.*;
 
 import java.time.LocalDateTime;
@@ -17,6 +18,8 @@ public class UserDTO {
     private String city;
     private String profileImage;
     private String bio;
+    private Role role;
+    private Boolean enabled;
     private Integer gigCoins;
     private LocalDateTime createdAt;
     private String viberNumber;

@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.domain;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDateTime;
@@ -30,7 +31,7 @@ public class Report {
     @Builder.Default
     private ReportStatus status = ReportStatus.PENDING;
     @Builder.Default
-    private LocalDateTime reportedAt = LocalDateTime.now();
+    private LocalDateTime reportedAt = ManilaTime.now();
     private LocalDateTime appealDeadline;
     private LocalDateTime appealedAt;
     @Builder.Default

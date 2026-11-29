@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.domain;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDateTime;
@@ -20,7 +21,7 @@ public class ChatMessage {
     @Column(length = 2000)
     private String body;
     @Builder.Default
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = ManilaTime.now();
     private LocalDateTime readAt;
     /** "text" for normal messages, or "report" / "appeal" / "system" for notification cards. */
     private String type;

@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
@@ -8,7 +9,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -26,12 +26,12 @@ public class AppealController {
     public AppealDTO appeal(@PathVariable Long reportId, @RequestBody CreateAppealRequest req) {
         Report r = reportRepo.findById(reportId).orElseThrow();
         User u = currentUser.get();
-        if (r.getAppealDeadline() != null && r.getAppealDeadline().isBefore(LocalDateTime.now())) {
+        if (r.getAppealDeadline() != null && r.getAppealDeadline().isBefore(ManilaTime.now())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "Appeal deadline has passed");
         }
         r.setStatus(ReportStatus.APPEALED);
-        r.setAppealedAt(LocalDateTime.now());
+        r.setAppealedAt(ManilaTime.now());
         reportRepo.save(r);
         List<AppealEvidence> evidence = req.getEvidence() != null ? req.getEvidence().stream().map(dto -> {
             AppealEvidence e = new AppealEvidence();

@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.service;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kanto_jobs.kanto_jobs.domain.*;
@@ -9,7 +10,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -104,7 +104,7 @@ public class ChatNotificationService {
             .body(body)
             .type(type.name().toLowerCase())
             .data(jsonData)
-            .createdAt(LocalDateTime.now())
+            .createdAt(ManilaTime.now())
             .build();
         msgRepo.save(msg);
     }

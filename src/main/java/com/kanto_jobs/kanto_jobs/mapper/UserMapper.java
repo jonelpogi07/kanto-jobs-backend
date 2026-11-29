@@ -18,7 +18,9 @@ public final class UserMapper {
         d.setCity(u.getCity());
         d.setProfileImage(u.getProfileImage());
         d.setBio(u.getBio());
-        d.setGigCoins(u.getGigCoins());
+        d.setRole(u.getRole());
+        d.setEnabled(u.getEnabled() != null ? u.getEnabled() : Boolean.TRUE);
+        d.setGigCoins(u.getGigCoins() != null ? u.getGigCoins() : 0);
         d.setCreatedAt(u.getCreatedAt());
         d.setViberNumber(u.getViberNumber());
         d.setMessengerUsername(u.getMessengerUsername());

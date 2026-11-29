@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.service;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.repository.*;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +27,7 @@ public class GigCoinRefundService {
     @Transactional
     public void evaluateGigCoinRefunds() {
         log.info("Evaluating GigCoin refunds for expired appeals...");
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = ManilaTime.now();
         
         // Find reports where appeal deadline has passed and no appeal was filed, or appeal was rejected
         List<Report> pendingReports = reportRepo.findAll().stream()
@@ -67,7 +68,7 @@ public class GigCoinRefundService {
         }
         
         report.setRefunded(true);
-        report.setRefundedAt(LocalDateTime.now());
+        report.setRefundedAt(ManilaTime.now());
         report.setStatus(ReportStatus.REFUNDED);
         reportRepo.save(report);
         
@@ -75,7 +76,7 @@ public class GigCoinRefundService {
         if (report.getJob() != null) {
             JobPost job = report.getJob();
             job.setGigCoinRefunded(true);
-            job.setRefundedAt(LocalDateTime.now());
+            job.setRefundedAt(ManilaTime.now());
             jobRepo.save(job);
         }
         

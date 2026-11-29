@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
@@ -14,7 +15,6 @@ import org.springframework.data.domain.*;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -46,10 +46,10 @@ public class JobController {
                 org.springframework.data.domain.Sort.Order.asc("timing"),
                 org.springframework.data.domain.Sort.Order.desc("createdAt")));
         return jobRepo.searchOpenJobs(
-                q,
+                q != null && !q.isBlank() ? q : "",
                 category,
-                barangay != null && !barangay.isBlank() ? barangay : null,
-                city != null && !city.isBlank() ? city : null,
+                barangay != null && !barangay.isBlank() ? barangay : "",
+                city != null && !city.isBlank() ? city : "",
                 pageable)
             .map(this::toDto);
     }
@@ -83,21 +83,24 @@ public class JobController {
         j.setTiming(req.getTiming());
         j.setScheduledAt(req.getScheduledAt()); j.setEstimatedDuration(req.getEstimatedDuration());
         j.setImages(req.getImages()); j.setIsNegotiable(req.getIsNegotiable());
-        j.setUpdatedAt(LocalDateTime.now());
+        j.setUpdatedAt(ManilaTime.now());
         jobRepo.save(j);
         return toDto(j);
     }
 
     @GetMapping("/mine")
-    public List<JobPostDTO> mine() {
+    public Page<JobPostDTO> mine(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
         Long uid = currentUser.get().getId();
-        return jobRepo.findByPosterId(uid).stream().map(j -> toDto(j)).collect(Collectors.toList());
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt")));
+        return jobRepo.findByPosterId(uid, pageable).map(this::toDto);
     }
 
     @PostMapping("/{id}/complete")
     public JobPostDTO complete(@PathVariable Long id) {
         JobPost j = jobRepo.findById(id).orElseThrow();
-        j.setStatus(JobStatus.COMPLETED); j.setUpdatedAt(LocalDateTime.now());
+        j.setStatus(JobStatus.COMPLETED); j.setUpdatedAt(ManilaTime.now());
         jobRepo.save(j);
         return toDto(j);
     }
@@ -105,7 +108,7 @@ public class JobController {
     @PostMapping("/{id}/cancel")
     public JobPostDTO cancel(@PathVariable Long id) {
         JobPost j = jobRepo.findById(id).orElseThrow();
-        j.setStatus(JobStatus.CANCELLED); j.setUpdatedAt(LocalDateTime.now());
+        j.setStatus(JobStatus.CANCELLED); j.setUpdatedAt(ManilaTime.now());
         jobRepo.save(j);
         return toDto(j);
     }
@@ -144,14 +147,14 @@ public class JobController {
                 : null)
             .reason("No-show reported by client")
             .status(ReportStatus.PENDING)
-            .reportedAt(LocalDateTime.now())
-            .appealDeadline(LocalDateTime.now().plusHours(24))
+            .reportedAt(ManilaTime.now())
+            .appealDeadline(ManilaTime.now().plusHours(24))
             .build();
         reportRepo.save(r);
         // Update job with report info
         j.setReportId(r.getId());
-        j.setReportedAt(LocalDateTime.now());
-        j.setAppealDeadline(LocalDateTime.now().plusHours(24));
+        j.setReportedAt(ManilaTime.now());
+        j.setAppealDeadline(ManilaTime.now().plusHours(24));
         jobRepo.save(j);
         chatNotificationService.postReportNotice(r, "Client");
         return toDto(j);

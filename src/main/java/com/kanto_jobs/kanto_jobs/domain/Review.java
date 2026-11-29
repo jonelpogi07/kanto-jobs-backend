@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.domain;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDateTime;
@@ -20,5 +21,6 @@ public class Review {
     private Integer rating;
     @Column(length = 2000)
     private String comment;
-    private LocalDateTime createdAt = LocalDateTime.now();
+    @Builder.Default
+    private LocalDateTime createdAt = ManilaTime.now();
 }

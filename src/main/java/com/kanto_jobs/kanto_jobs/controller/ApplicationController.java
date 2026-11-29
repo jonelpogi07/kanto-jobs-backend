@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
 import com.kanto_jobs.kanto_jobs.mapper.ApplicationMapper;
@@ -7,10 +8,13 @@ import com.kanto_jobs.kanto_jobs.repository.*;
 import com.kanto_jobs.kanto_jobs.service.ApplicationAccessService;
 import com.kanto_jobs.kanto_jobs.service.ChatNotificationService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 @RestController
@@ -26,15 +30,21 @@ public class ApplicationController {
     private final ChatNotificationService chatNotificationService;
 
     @GetMapping("/mine")
-    public List<ApplicationDTO> mine() {
+    public Page<ApplicationDTO> mine(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
         Long uid = accessService.currentUser().getId();
-        return appRepo.findByApplicantId(uid).stream().map(ApplicationMapper::toDto).toList();
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt")));
+        return appRepo.findByApplicantId(uid, pageable).map(ApplicationMapper::toDto);
     }
 
     @GetMapping("/job/{jobId}")
-    public List<ApplicationDTO> byJob(@PathVariable Long jobId) {
+    public Page<ApplicationDTO> byJob(@PathVariable Long jobId,
+                                      @RequestParam(defaultValue = "0") int page,
+                                      @RequestParam(defaultValue = "20") int size) {
         accessService.getJobForPoster(jobId);
-        return appRepo.findByJobId(jobId).stream().map(ApplicationMapper::toDto).toList();
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt")));
+        return appRepo.findByJobId(jobId, pageable).map(ApplicationMapper::toDto);
     }
 
     @PostMapping("/{id}/screen")
@@ -75,7 +85,7 @@ public class ApplicationController {
             // the GigCoin is refunded via GigCoinRefundService. Keep acceptedApplicationId so the
             // client's report targets this gigster.
             job.setStatus(JobStatus.CANCELLED);
-            job.setUpdatedAt(LocalDateTime.now());
+            job.setUpdatedAt(ManilaTime.now());
             jobRepo.save(job);
             // Notify the client via a system message in the application's chat thread.
             chatNotificationService.postWithdrawalNotice(a.getId(), accessService.currentUser(), job.getTitle());
@@ -132,8 +142,8 @@ public class ApplicationController {
             .application(a)
             .reason("No-show reported by gigster")
             .status(ReportStatus.PENDING)
-            .reportedAt(LocalDateTime.now())
-            .appealDeadline(LocalDateTime.now().plusHours(24))
+            .reportedAt(ManilaTime.now())
+            .appealDeadline(ManilaTime.now().plusHours(24))
             .build();
         reportRepo.save(r);
         // Update application with report info

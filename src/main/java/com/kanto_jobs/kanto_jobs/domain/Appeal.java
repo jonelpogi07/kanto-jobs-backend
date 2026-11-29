@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.domain;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDateTime;
@@ -28,6 +29,6 @@ public class Appeal {
     @Builder.Default
     private AppealStatus status = AppealStatus.PENDING;
     @Builder.Default
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = ManilaTime.now();
     private LocalDateTime reviewedAt;
 }

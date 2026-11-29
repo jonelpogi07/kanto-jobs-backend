@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.domain;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -31,11 +32,13 @@ public class User {
     @Builder.Default
     private Role role = Role.USER;
     @Builder.Default
+    private Boolean enabled = true;
+    @Builder.Default
     private Integer gigCoins = 0;
     @Builder.Default
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = ManilaTime.now();
     @Builder.Default
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    private LocalDateTime updatedAt = ManilaTime.now();
 
     private String viberNumber;
     private String messengerUsername;

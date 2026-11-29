@@ -1,0 +1,686 @@
+package com.kanto_jobs.kanto_jobs.controller;
+
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
+import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.dto.*;
+import com.kanto_jobs.kanto_jobs.mapper.UserMapper;
+import com.kanto_jobs.kanto_jobs.repository.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
+
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@RestController
+@RequestMapping("/api/v1/admin")
+@RequiredArgsConstructor
+public class AdminController {
+    private static final ZoneId ADMIN_DATE_ZONE = ManilaTime.ZONE_ID;
+
+    private final UserRepository userRepo;
+    private final JobPostRepository jobRepo;
+    private final ApplicationRepository applicationRepo;
+    private final ReportRepository reportRepo;
+    private final AppealRepository appealRepo;
+
+    // ---------- Overview ----------
+
+    @GetMapping("/overview")
+    @PreAuthorize("hasRole('ADMIN')")
+    public AdminOverviewDTO overview() {
+        Map<ApplicationStatus, Long> appsByStatus = new EnumMap<>(ApplicationStatus.class);
+        for (Object[] row : applicationRepo.countGroupedByStatus()) {
+            appsByStatus.put((ApplicationStatus) row[0], ((Number) row[1]).longValue());
+        }
+
+        Double completedValue = jobRepo.sumCompletedGigValue();
+
+        return AdminOverviewDTO.builder()
+            .totalUsers(userRepo.count())
+            .activeUsers(userRepo.countByEnabledTrue())
+            .suspendedUsers(userRepo.countByEnabledFalse())
+            .totalClients(jobRepo.countDistinctClients())
+            .totalGigsters(applicationRepo.countDistinctGigsters())
+            .totalGigs(jobRepo.count())
+            .openGigs(jobRepo.countByStatus(JobStatus.OPEN))
+            .inProgressGigs(jobRepo.countByStatus(JobStatus.IN_PROGRESS))
+            .completedGigs(jobRepo.countByStatus(JobStatus.COMPLETED))
+            .cancelledGigs(jobRepo.countByStatus(JobStatus.CANCELLED))
+            .urgentGigsToday(jobRepo.countUrgentOpenSince(ManilaTime.today().atStartOfDay()))
+            .totalApplications(applicationRepo.count())
+            .applicationsByStatus(appsByStatus)
+            .totalGigCoinsInCirculation(userRepo.sumGigCoins() != null ? userRepo.sumGigCoins() : 0L)
+            .totalCompletedGigValuePhp(completedValue != null ? completedValue : 0.0)
+            .openReportsCount(reportRepo.countByStatus(ReportStatus.PENDING))
+            .pendingAppealsCount(appealRepo.countByStatus(AppealStatus.PENDING))
+            .topBarangays(buildTopBarangays())
+            .build();
+    }
+
+    private List<BarangayStatsDTO> buildTopBarangays() {
+        Map<String, BarangayStatsDTO> byKey = new LinkedHashMap<>();
+
+        for (Object[] row : userRepo.topBarangayUserCounts()) {
+            BarangayStatsDTO d = byKey.computeIfAbsent(key((String) row[0], (String) row[1]),
+                k -> newBarangay((String) row[0], (String) row[1]));
+            d.setUserCount(((Number) row[2]).longValue());
+        }
+        for (Object[] row : jobRepo.topBarangayGigCounts()) {
+            BarangayStatsDTO d = byKey.computeIfAbsent(key((String) row[0], (String) row[1]),
+                k -> newBarangay((String) row[0], (String) row[1]));
+            d.setGigCount(((Number) row[2]).longValue());
+        }
+        for (Object[] row : jobRepo.topBarangayCompletedCounts()) {
+            BarangayStatsDTO d = byKey.computeIfAbsent(key((String) row[0], (String) row[1]),
+                k -> newBarangay((String) row[0], (String) row[1]));
+            d.setCompletedGigCount(((Number) row[2]).longValue());
+        }
+
+        return byKey.values().stream()
+            .sorted(Comparator
+                .comparing(BarangayStatsDTO::getUserCount, Comparator.nullsFirst(Comparator.reverseOrder()))
+                .thenComparing(BarangayStatsDTO::getGigCount, Comparator.nullsFirst(Comparator.reverseOrder())))
+            .limit(10)
+            .collect(Collectors.toList());
+    }
+
+    private static BarangayStatsDTO newBarangay(String barangay, String city) {
+        return BarangayStatsDTO.builder()
+            .barangay(barangay).city(city)
+            .userCount(0L).gigCount(0L).completedGigCount(0L)
+            .build();
+    }
+
+    private static String key(String barangay, String city) {
+        String b = barangay != null ? barangay.trim().toLowerCase() : "";
+        String c = city != null ? city.trim().toLowerCase() : "";
+        return b + "|" + c;
+    }
+
+    // ---------- Gigs ----------
+
+    @GetMapping("/applications")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Page<AdminApplicationDTO> applications(@RequestParam(required = false) String status,
+                                                   @RequestParam(required = false) String q,
+                                                   @RequestParam(required = false) String startDate,
+                                                   @RequestParam(required = false) String endDate,
+                                                   @RequestParam(defaultValue = "0") int page,
+                                                   @RequestParam(defaultValue = "20") int size) {
+        ApplicationStatus applicationStatus = parseApplicationStatus(status);
+        String keyword = blankToEmpty(q);
+        LocalDateTime start = parseDate(startDate);
+        LocalDateTime end = parseDate(endDate);
+        validateDateRange(start, end);
+        PageRequest pageable = PageRequest.of(
+            page,
+            size,
+            Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+        Page<Application> applications = applicationRepo.findAll((root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (applicationStatus != null) {
+                predicates.add(cb.equal(root.get("status"), applicationStatus));
+            }
+            if (start != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), start));
+            }
+            if (end != null) {
+                predicates.add(cb.lessThan(root.get("createdAt"), end));
+            }
+            if (!keyword.isBlank()) {
+                Join<Application, JobPost> job = root.join("job", JoinType.LEFT);
+                Join<Application, User> applicant = root.join("applicant", JoinType.LEFT);
+                Join<JobPost, User> poster = job.join("poster", JoinType.LEFT);
+                String pattern = "%" + keyword.toLowerCase(Locale.ROOT) + "%";
+                predicates.add(cb.or(
+                    cb.like(cb.lower(job.<String>get("title")), pattern),
+                    cb.like(cb.lower(applicant.<String>get("firstName")), pattern),
+                    cb.like(cb.lower(applicant.<String>get("lastName")), pattern),
+                    cb.like(cb.lower(cb.concat(
+                        cb.concat(
+                            cb.coalesce(applicant.<String>get("firstName"), ""),
+                            " "),
+                        cb.coalesce(applicant.<String>get("lastName"), ""))), pattern),
+                    cb.like(cb.lower(applicant.<String>get("email")), pattern),
+                    cb.like(cb.lower(poster.<String>get("firstName")), pattern),
+                    cb.like(cb.lower(poster.<String>get("lastName")), pattern),
+                    cb.like(cb.lower(cb.concat(
+                        cb.concat(
+                            cb.coalesce(poster.<String>get("firstName"), ""),
+                            " "),
+                        cb.coalesce(poster.<String>get("lastName"), ""))), pattern),
+                    cb.like(cb.lower(poster.<String>get("email")), pattern),
+                    cb.like(cb.lower(job.<String>get("barangay")), pattern),
+                    cb.like(cb.lower(job.<String>get("city")), pattern)
+                ));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        }, pageable);
+        return applications.map(this::toAdminApplicationDto);
+    }
+
+    @GetMapping("/gigs")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Page<AdminGigDTO> gigs(@RequestParam(required = false) JobStatus status,
+                                  @RequestParam(required = false) String q,
+                                  @RequestParam(required = false) String barangay,
+                                  @RequestParam(required = false) String city,
+                                  @RequestParam(defaultValue = "false") boolean urgentToday,
+                                  @RequestParam(defaultValue = "false") boolean scheduled,
+                                  @RequestParam(defaultValue = "false") boolean flexible,
+                                  @RequestParam(required = false) String startDate,
+                                  @RequestParam(required = false) String endDate,
+                                  @RequestParam(defaultValue = "0") int page,
+                                  @RequestParam(defaultValue = "20") int size) {
+        LocalDateTime start = parseDate(startDate);
+        LocalDateTime end = parseDate(endDate);
+        validateDateRange(start, end);
+        PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt")));
+        return jobRepo.searchAllForAdmin(
+                status,
+                blankToEmpty(q),
+                blankToEmpty(barangay),
+                blankToEmpty(city),
+                urgentToday,
+                scheduled,
+                flexible,
+                ManilaTime.today().atStartOfDay(),
+                start != null,
+                start != null ? start : ManilaTime.now(),
+                end != null,
+                end != null ? end : ManilaTime.now(),
+                pageable)
+            .map(this::toAdminGigDto);
+    }
+
+    @GetMapping("/gigs/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
+    public AdminGigDTO gig(@PathVariable Long id) {
+        JobPost job = jobRepo.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Gig not found"));
+        return toAdminGigDetailDto(job);
+    }
+
+    @PatchMapping("/gigs/{id}/cancel")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminGigDTO cancelGig(@PathVariable Long id) {
+        JobPost j = jobRepo.findById(id).orElseThrow();
+        j.setStatus(JobStatus.CANCELLED);
+        j.setUpdatedAt(ManilaTime.now());
+        jobRepo.save(j);
+        return toAdminGigDetailDto(j);
+    }
+
+    // ---------- Users ----------
+
+    @GetMapping("/users")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Page<AdminUserDTO> users(@RequestParam(required = false) String q,
+                                    @RequestParam(required = false) Role role,
+                                    @RequestParam(required = false) Boolean enabled,
+                                    @RequestParam(defaultValue = "ALL") String activity,
+                                    @RequestParam(name = "hasGigCoins", defaultValue = "false") boolean hasGigCoins,
+                                    @RequestParam(name = "zeroGigCoins", defaultValue = "false") boolean zeroGigCoins,
+                                    @RequestParam(required = false) String startDate,
+                                    @RequestParam(required = false) String endDate,
+                                    @RequestParam(defaultValue = "0") int page,
+                                    @RequestParam(defaultValue = "20") int size) {
+        LocalDateTime start = parseDate(startDate);
+        LocalDateTime end = parseDate(endDate);
+        validateDateRange(start, end);
+        Sort sort = hasGigCoins
+            ? Sort.by(Sort.Order.desc("gigCoins"), Sort.Order.desc("createdAt"))
+            : Sort.by(Sort.Order.desc("createdAt"));
+        PageRequest pageable = PageRequest.of(page, size, sort);
+        return userRepo.searchAllForAdmin(
+                blankToEmpty(q),
+                role,
+                enabled,
+                activity,
+                hasGigCoins,
+                zeroGigCoins,
+                start != null,
+                start != null ? start : ManilaTime.now(),
+                end != null,
+                end != null ? end : ManilaTime.now(),
+                pageable)
+            .map(this::toAdminUserDto);
+    }
+
+    @PatchMapping("/users/{id}/status")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminUserDTO setUserStatus(@PathVariable Long id, @RequestBody UpdateUserStatusRequest req) {
+        User u = userRepo.findById(id).orElseThrow();
+        u.setEnabled(req.getEnabled() != null ? req.getEnabled() : Boolean.TRUE);
+        u.setUpdatedAt(ManilaTime.now());
+        userRepo.save(u);
+        return toAdminUserDto(u);
+    }
+
+    @PostMapping("/users/{id}/gigcoins")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminUserDTO adjustGigCoins(@PathVariable Long id, @RequestBody AdjustGigCoinsRequest req) {
+        User u = userRepo.findById(id).orElseThrow();
+        int amount = req.getAmount() != null ? req.getAmount() : 0;
+        int current = u.getGigCoins() != null ? u.getGigCoins() : 0;
+        u.setGigCoins(Math.max(0, current + amount));
+        u.setUpdatedAt(ManilaTime.now());
+        userRepo.save(u);
+        return toAdminUserDto(u);
+    }
+
+    // ---------- Reports ----------
+
+    @GetMapping("/reports")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Page<AdminReportDTO> reports(@RequestParam(required = false) ReportStatus status,
+                                        @RequestParam(required = false) String startDate,
+                                        @RequestParam(required = false) String endDate,
+                                        @RequestParam(required = false) String q,
+                                        @RequestParam(defaultValue = "0") int page,
+                                        @RequestParam(defaultValue = "20") int size) {
+        PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("reportedAt")));
+        LocalDateTime start = parseDate(startDate);
+        LocalDateTime end = parseDate(endDate);
+        validateDateRange(start, end);
+        String search = normalizeReportSearch(q);
+        Page<Report> reports = reportRepo.findAll((root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (start != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("reportedAt"), start));
+            }
+            if (end != null) {
+                predicates.add(cb.lessThan(root.get("reportedAt"), end));
+            }
+            if (!search.isEmpty()) {
+                predicates.add(adminReportSearchPredicate(root, query, cb, search));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        }, pageable);
+        return reports.map(r -> toAdminReportDto(r, false));
+    }
+
+    private Predicate adminReportSearchPredicate(Root<Report> root, CriteriaQuery<?> query,
+                                                CriteriaBuilder cb, String search) {
+        Join<Report, User> reporter = root.join("reporter", JoinType.LEFT);
+        Join<Report, User> target = root.join("targetUser", JoinType.LEFT);
+        Join<Report, JobPost> job = root.join("job", JoinType.LEFT);
+        Join<JobPost, User> client = job.join("poster", JoinType.LEFT);
+        Join<Report, Application> application = root.join("application", JoinType.LEFT);
+        Join<Application, User> gigster = application.join("applicant", JoinType.LEFT);
+        String pattern = "%" + escapeLike(search) + "%";
+
+        List<Predicate> matches = new ArrayList<>();
+        matches.add(containsText(cb, root.<String>get("reason"), pattern));
+        matches.add(containsText(cb, root.<String>get("note"), pattern));
+        matches.add(containsText(cb, job.<String>get("title"), pattern));
+        matches.add(containsText(cb, job.<String>get("barangay"), pattern));
+        matches.add(containsText(cb, job.<String>get("city"), pattern));
+        matches.add(containsText(cb, cb.concat(
+            cb.concat(cb.coalesce(job.<String>get("barangay"), ""), ", "),
+            cb.coalesce(job.<String>get("city"), "")
+        ), pattern));
+        matches.add(containsText(cb, root.get("status").as(String.class), pattern));
+
+        addUserTextMatches(matches, cb, reporter, pattern);
+        addUserTextMatches(matches, cb, target, pattern);
+        addUserTextMatches(matches, cb, client, pattern);
+        addUserTextMatches(matches, cb, gigster, pattern);
+
+        Subquery<Long> appealMatch = query.subquery(Long.class);
+        Root<Appeal> appeal = appealMatch.from(Appeal.class);
+        Join<Appeal, User> appellant = appeal.join("appellant", JoinType.LEFT);
+        List<Predicate> appealMatches = new ArrayList<>();
+        appealMatches.add(containsText(cb, appeal.<String>get("reason"), pattern));
+        addUserTextMatches(appealMatches, cb, appellant, pattern);
+        appealMatch.select(appeal.<Long>get("id")).where(cb.and(
+            cb.equal(appeal.get("report").get("id"), root.get("id")),
+            cb.or(appealMatches.toArray(new Predicate[0]))
+        ));
+        matches.add(cb.exists(appealMatch));
+
+        Subquery<Long> assignedGigsterMatch = query.subquery(Long.class);
+        Root<Application> acceptedApplication = assignedGigsterMatch.from(Application.class);
+        Join<Application, User> assignedGigster = acceptedApplication.join("applicant", JoinType.LEFT);
+        List<Predicate> assignedMatches = new ArrayList<>();
+        addUserTextMatches(assignedMatches, cb, assignedGigster, pattern);
+        assignedGigsterMatch.select(acceptedApplication.<Long>get("id")).where(cb.and(
+            cb.equal(acceptedApplication.get("id"), job.get("acceptedApplicationId")),
+            cb.or(assignedMatches.toArray(new Predicate[0]))
+        ));
+        matches.add(cb.exists(assignedGigsterMatch));
+
+        Long numericId = parseNumericReportSearch(search);
+        if (numericId != null) {
+            matches.add(cb.equal(root.get("id"), numericId));
+            matches.add(cb.equal(job.get("id"), numericId));
+            matches.add(cb.equal(application.get("id"), numericId));
+            matches.add(cb.equal(reporter.get("id"), numericId));
+            matches.add(cb.equal(target.get("id"), numericId));
+            matches.add(cb.equal(client.get("id"), numericId));
+            matches.add(cb.equal(gigster.get("id"), numericId));
+            matches.add(cb.equal(job.get("acceptedApplicationId"), numericId));
+
+            Subquery<Long> appellantIdMatch = query.subquery(Long.class);
+            Root<Appeal> appealById = appellantIdMatch.from(Appeal.class);
+            Join<Appeal, User> appellantById = appealById.join("appellant", JoinType.LEFT);
+            appellantIdMatch.select(appealById.<Long>get("id")).where(cb.and(
+                cb.equal(appealById.get("report").get("id"), root.get("id")),
+                cb.equal(appellantById.get("id"), numericId)
+            ));
+            matches.add(cb.exists(appellantIdMatch));
+
+            Subquery<Long> assignedGigsterIdMatch = query.subquery(Long.class);
+            Root<Application> acceptedApplicationById = assignedGigsterIdMatch.from(Application.class);
+            Join<Application, User> assignedGigsterById =
+                acceptedApplicationById.join("applicant", JoinType.LEFT);
+            assignedGigsterIdMatch.select(acceptedApplicationById.<Long>get("id")).where(cb.and(
+                cb.equal(acceptedApplicationById.get("id"), job.get("acceptedApplicationId")),
+                cb.equal(assignedGigsterById.get("id"), numericId)
+            ));
+            matches.add(cb.exists(assignedGigsterIdMatch));
+        }
+
+        return cb.or(matches.toArray(new Predicate[0]));
+    }
+
+    private void addUserTextMatches(List<Predicate> matches, CriteriaBuilder cb,
+                                    Join<?, User> user, String pattern) {
+        matches.add(containsText(cb, user.<String>get("email"), pattern));
+        matches.add(containsText(cb, user.<String>get("firstName"), pattern));
+        matches.add(containsText(cb, user.<String>get("lastName"), pattern));
+        matches.add(containsText(cb, cb.concat(
+            cb.concat(cb.coalesce(user.<String>get("firstName"), ""), " "),
+            cb.coalesce(user.<String>get("lastName"), "")
+        ), pattern));
+        matches.add(containsText(cb, user.<String>get("barangay"), pattern));
+        matches.add(containsText(cb, user.<String>get("city"), pattern));
+    }
+
+    private Predicate containsText(CriteriaBuilder cb, Expression<String> value, String pattern) {
+        return cb.like(cb.lower(cb.coalesce(value, "")), pattern, '\\');
+    }
+
+    private String normalizeReportSearch(String value) {
+        if (value == null) {
+            return "";
+        }
+        String normalized = value.trim().replaceAll("\\s+", " ");
+        if (normalized.matches("#\\s*\\d+")) {
+            normalized = normalized.replaceFirst("^#\\s*", "");
+        }
+        return normalized.toLowerCase(Locale.ROOT);
+    }
+
+    private Long parseNumericReportSearch(String search) {
+        if (!search.matches("\\d+")) {
+            return null;
+        }
+        try {
+            return Long.valueOf(search);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private String escapeLike(String value) {
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    @GetMapping("/reports/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public AdminReportDTO report(@PathVariable Long id) {
+        Report r = reportRepo.findById(id).orElseThrow();
+        return toAdminReportDto(r, true);
+    }
+
+    @PostMapping("/reports/{reportId}/resolve")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminReportDTO resolveReport(@PathVariable Long reportId, @RequestBody ResolveReportRequest req) {
+        Report r = reportRepo.findById(reportId).orElseThrow();
+        String action = req.getAction() != null ? req.getAction().trim().toUpperCase() : "";
+
+        if ("REFUND".equals(action)) {
+            r.setStatus(ReportStatus.REFUNDED);
+            r.setRefunded(true);
+            r.setRefundedAt(ManilaTime.now());
+
+            User reporter = r.getReporter();
+            if (reporter != null) {
+                reporter.setGigCoins((reporter.getGigCoins() != null ? reporter.getGigCoins() : 0) + 1);
+                userRepo.save(reporter);
+            }
+            JobPost job = r.getJob();
+            if (job != null) {
+                job.setGigCoinRefunded(true);
+                job.setRefundedAt(ManilaTime.now());
+                jobRepo.save(job);
+            }
+        } else if ("REJECT".equals(action)) {
+            r.setStatus(ReportStatus.REJECTED);
+        } else {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "action must be REFUND or REJECT");
+        }
+
+        if (req.getNote() != null && !req.getNote().isBlank()) {
+            r.setNote(req.getNote());
+        }
+        reportRepo.save(r);
+        return toAdminReportDto(r, true);
+    }
+
+    // ---------- Mappers ----------
+
+    private AdminUserDTO toAdminUserDto(User u) {
+        return AdminUserDTO.builder()
+            .id(u.getId())
+            .email(u.getEmail())
+            .firstName(u.getFirstName())
+            .lastName(u.getLastName())
+            .fullName(fullName(u))
+            .role(u.getRole())
+            .barangay(u.getBarangay())
+            .city(u.getCity())
+            .profileImage(u.getProfileImage())
+            .gigCoins(u.getGigCoins() != null ? u.getGigCoins() : 0)
+            .completedGigs(u.getCompletedGigs() != null ? u.getCompletedGigs() : 0)
+            .ratingAverage(u.getRatingAverage() != null ? u.getRatingAverage() : 0.0)
+            .enabled(u.getEnabled() != null ? u.getEnabled() : Boolean.TRUE)
+            .createdAt(u.getCreatedAt())
+            .build();
+    }
+
+    private AdminApplicationDTO toAdminApplicationDto(Application a) {
+        JobPost job = a.getJob();
+        User applicant = a.getApplicant();
+        User poster = job != null ? job.getPoster() : null;
+        return AdminApplicationDTO.builder()
+            .id(a.getId())
+            .gigId(job != null ? job.getId() : null)
+            .gigTitle(job != null ? job.getTitle() : null)
+            .barangay(job != null ? job.getBarangay() : null)
+            .city(job != null ? job.getCity() : null)
+            .gigAmount(job != null ? job.getAmount() : null)
+            .compensationType(job != null ? job.getCompensationType() : null)
+            .gigStatus(job != null ? job.getStatus() : null)
+            .applicantId(applicant != null ? applicant.getId() : null)
+            .applicantName(fullName(applicant))
+            .applicantEmail(applicant != null ? applicant.getEmail() : null)
+            .posterId(poster != null ? poster.getId() : null)
+            .posterName(fullName(poster))
+            .posterEmail(poster != null ? poster.getEmail() : null)
+            .status(a.getStatus() != null ? a.getStatus() : ApplicationStatus.PENDING)
+            .createdAt(a.getCreatedAt())
+            .build();
+    }
+
+    private AdminGigDTO toAdminGigDto(JobPost j) {
+        User poster = j.getPoster();
+        UserSummaryDTO posterSummary = poster != null ? UserMapper.toSummary(poster) : null;
+
+        AdminGigDTO d = new AdminGigDTO();
+        d.setId(j.getId());
+        d.setTitle(j.getTitle());
+        d.setDescription(j.getDescription());
+        d.setCategory(j.getCategory());
+        d.setCompensationType(j.getCompensationType());
+        d.setAmount(j.getAmount());
+        d.setPaymentMethods(j.getPaymentMethods());
+        d.setBarangay(j.getBarangay());
+        d.setCity(j.getCity());
+        d.setLandmark(j.getLandmark());
+        d.setTiming(j.getTiming());
+        d.setScheduledAt(j.getScheduledAt());
+        d.setEstimatedDuration(j.getEstimatedDuration());
+        d.setStatus(j.getStatus());
+        d.setPoster(posterSummary);
+        d.setApplicantCount(j.getApplicantCount());
+        d.setAcceptedApplicationId(j.getAcceptedApplicationId());
+        d.setImages(j.getImages());
+        d.setCreatedAt(j.getCreatedAt());
+        d.setUpdatedAt(j.getUpdatedAt());
+        d.setIsNegotiable(j.getIsNegotiable());
+        d.setReportedByMe(false);
+        d.setPosterName(posterSummary != null ? posterSummary.getFullName() : null);
+        d.setPosterEmail(poster != null ? poster.getEmail() : null);
+        return d;
+    }
+
+    private AdminGigDTO toAdminGigDetailDto(JobPost job) {
+        AdminGigDTO dto = toAdminGigDto(job);
+        User poster = job.getPoster();
+        if (poster != null) {
+            dto.setPosterPhone(poster.getPhone());
+            dto.setPosterEnabled(poster.getEnabled());
+        }
+
+        Long acceptedApplicationId = job.getAcceptedApplicationId();
+        if (acceptedApplicationId != null) {
+            applicationRepo.findById(acceptedApplicationId)
+                .filter(application -> application.getJob() != null
+                    && job.getId().equals(application.getJob().getId()))
+                .ifPresent(application -> {
+                    User gigster = application.getApplicant();
+                    if (gigster != null) {
+                        dto.setAssignedGigsterName(fullName(gigster));
+                        dto.setAssignedGigsterEmail(gigster.getEmail());
+                        dto.setAssignedGigsterPhone(gigster.getPhone());
+                    }
+                    dto.setAssignedApplicationStatus(application.getStatus());
+                });
+        }
+        return dto;
+    }
+
+    private AdminReportDTO toAdminReportDto(Report r, boolean includeAppeal) {
+        AdminReportDTO d = AdminReportDTO.builder()
+            .id(r.getId())
+            .reporterId(r.getReporter() != null ? r.getReporter().getId() : null)
+            .reporterName(fullName(r.getReporter()))
+            .targetUserId(r.getTargetUser() != null ? r.getTargetUser().getId() : null)
+            .targetName(fullName(r.getTargetUser()))
+            .jobId(r.getJob() != null ? r.getJob().getId() : null)
+            .jobTitle(r.getJob() != null ? r.getJob().getTitle() : null)
+            .applicationId(r.getApplication() != null ? r.getApplication().getId() : null)
+            .reason(r.getReason())
+            .note(r.getNote())
+            .status(r.getStatus())
+            .reportedAt(r.getReportedAt())
+            .appealDeadline(r.getAppealDeadline())
+            .appealedAt(r.getAppealedAt())
+            .refunded(r.getRefunded())
+            .refundedAt(r.getRefundedAt())
+            .build();
+
+        if (includeAppeal) {
+            appealRepo.findByReportId(r.getId()).ifPresent(a -> {
+                d.setAppealReason(a.getReason());
+                d.setAppealStatus(a.getStatus());
+            });
+        }
+        return d;
+    }
+
+    private static String fullName(User u) {
+        if (u == null) return null;
+        String first = u.getFirstName() != null ? u.getFirstName() : "";
+        String last = u.getLastName() != null ? u.getLastName() : "";
+        return (first + " " + last).trim();
+    }
+
+    private static String blankToEmpty(String s) {
+        return s != null && !s.isBlank() ? s : "";
+    }
+
+    private static ApplicationStatus parseApplicationStatus(String value) {
+        if (value == null || value.isBlank() || "ALL".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        String normalized = value.trim().toUpperCase(Locale.ROOT);
+        if ("DECLINED".equals(normalized)) {
+            return ApplicationStatus.REJECTED;
+        }
+        try {
+            return ApplicationStatus.valueOf(normalized);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid application status");
+        }
+    }
+
+    private static LocalDateTime parseDate(String s) {
+        if (s == null || s.isBlank()) return null;
+        try {
+            return LocalDateTime.parse(s);
+        } catch (DateTimeParseException ignored) {
+        }
+        try {
+            return OffsetDateTime.parse(s).atZoneSameInstant(ADMIN_DATE_ZONE).toLocalDateTime();
+        } catch (DateTimeParseException ignored) {
+        }
+        try {
+            return Instant.parse(s).atZone(ADMIN_DATE_ZONE).toLocalDateTime();
+        } catch (DateTimeParseException ignored) {
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid date/time filter");
+    }
+
+    private static void validateDateRange(LocalDateTime start, LocalDateTime end) {
+        if (start != null && end != null && !start.isBefore(end)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Start date must be before end date");
+        }
+    }
+}

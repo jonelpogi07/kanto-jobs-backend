@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.service;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.CreateReportRequest;
 import com.kanto_jobs.kanto_jobs.dto.ReportDTO;
@@ -8,7 +9,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 
 @Service
 @RequiredArgsConstructor
@@ -39,15 +39,15 @@ public class ReportService {
             .reason(req.getReason())
             .note(req.getNote())
             .status(ReportStatus.PENDING)
-            .reportedAt(LocalDateTime.now())
-            .appealDeadline(LocalDateTime.now().plusHours(24))
+            .reportedAt(ManilaTime.now())
+            .appealDeadline(ManilaTime.now().plusHours(24))
             .build();
         reportRepo.save(r);
 
         // Update job/application with report info
         job.setReportId(r.getId());
-        job.setReportedAt(LocalDateTime.now());
-        job.setAppealDeadline(LocalDateTime.now().plusHours(24));
+        job.setReportedAt(ManilaTime.now());
+        job.setAppealDeadline(ManilaTime.now().plusHours(24));
         jobRepo.save(job);
 
         if (application != null) {

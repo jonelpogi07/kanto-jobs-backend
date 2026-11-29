@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
@@ -7,7 +8,6 @@ import com.kanto_jobs.kanto_jobs.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -183,7 +183,7 @@ public class ChatController {
                     && (m.getSender() == null || !m.getSender().getId().equals(u.getId())))
                 .toList();
             for (ChatMessage m : unreadMessages) {
-                m.setReadAt(LocalDateTime.now());
+                m.setReadAt(ManilaTime.now());
             }
             msgRepo.saveAll(unreadMessages);
         }
