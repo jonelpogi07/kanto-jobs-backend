@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.Arrays;
 
 @RestController
 @RequestMapping("/api/v1/jobs")
@@ -37,6 +38,8 @@ public class JobController {
             @RequestParam(required = false) JobCategory category,
             @RequestParam(required = false) String barangay,
             @RequestParam(required = false) String city,
+            @RequestParam(required = false) Double minPay,
+            @RequestParam(required = false) List<CompensationType> compensationTypes,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = PageRequest.of(
@@ -50,6 +53,8 @@ public class JobController {
                 category,
                 barangay != null && !barangay.isBlank() ? barangay : "",
                 city != null && !city.isBlank() ? city : "",
+                minPay,
+                compensationTypes,
                 pageable)
             .map(this::toDto);
     }
@@ -62,6 +67,15 @@ public class JobController {
     @PostMapping
     public JobPostDTO create(@RequestBody CreateJobPostRequest req) {
         User u = currentUser.requireNonAdmin();
+        // Deduct 1 GigCoin for posting a gig
+        int currentCoins = u.getGigCoins() != null ? u.getGigCoins() : 0;
+        if (currentCoins < 1) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN, "Insufficient GigCoins to post a gig (1 GigCoin required)");
+        }
+        u.setGigCoins(currentCoins - 1);
+        userRepo.save(u);
+        
         JobPost j = JobPost.builder()
             .title(req.getTitle()).description(req.getDescription()).category(req.getCategory())
             .compensationType(req.getCompensationType()).amount(req.getAmount()).paymentMethods(req.getPaymentMethods())
@@ -77,6 +91,11 @@ public class JobController {
     @PutMapping("/{id}")
     public JobPostDTO update(@PathVariable Long id, @RequestBody UpdateJobPostRequest req) {
         JobPost j = jobRepo.findById(id).orElseThrow();
+        User currentUserObj = currentUser.get();
+        if (!j.getPoster().getId().equals(currentUserObj.getId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN, "Only the owner can edit this gig");
+        }
         j.setTitle(req.getTitle()); j.setDescription(req.getDescription()); j.setCategory(req.getCategory());
         j.setCompensationType(req.getCompensationType()); j.setAmount(req.getAmount()); j.setPaymentMethods(req.getPaymentMethods());
         j.setBarangay(req.getBarangay()); j.setCity(req.getCity()); j.setLandmark(req.getLandmark());
@@ -108,7 +127,21 @@ public class JobController {
     @PostMapping("/{id}/cancel")
     public JobPostDTO cancel(@PathVariable Long id) {
         JobPost j = jobRepo.findById(id).orElseThrow();
-        j.setStatus(JobStatus.CANCELLED); j.setUpdatedAt(ManilaTime.now());
+        // Only the poster can cancel
+        User poster = currentUser.get();
+        if (!j.getPoster().getId().equals(poster.getId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can cancel this gig");
+        }
+        
+        // Refund 1 GigCoin if no applicants have applied
+        if ((j.getApplicantCount() == null || j.getApplicantCount() == 0) && j.getStatus() == JobStatus.OPEN) {
+            poster.setGigCoins((poster.getGigCoins() == null ? 0 : poster.getGigCoins()) + 1);
+            userRepo.save(poster);
+        }
+        
+        j.setStatus(JobStatus.CANCELLED); 
+        j.setUpdatedAt(ManilaTime.now());
         jobRepo.save(j);
         return toDto(j);
     }
@@ -257,8 +290,10 @@ public class JobController {
     }
 
     private JobPostDTO toDto(JobPost j) {
+        String first = j.getPoster().getFirstName() != null ? j.getPoster().getFirstName() : "";
+        String last = j.getPoster().getLastName() != null ? j.getPoster().getLastName() : "";
         UserSummaryDTO poster = UserSummaryDTO.builder().id(j.getPoster().getId())
-            .fullName(j.getPoster().getFirstName() + " " + j.getPoster().getLastName())
+            .fullName((first + " " + last).trim())
             .avatarUrl(j.getPoster().getProfileImage()).barangay(j.getPoster().getBarangay()).city(j.getPoster().getCity())
             .phoneVerified(false).ratingAverage(0.0).ratingCount(0).completedGigs(0).build();
         

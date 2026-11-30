@@ -2,6 +2,7 @@ package com.kanto_jobs.kanto_jobs.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.*;
 
@@ -11,6 +12,7 @@ public class RegisterRequest {
     @NotBlank @Size(min = 8, max = 100) private String password;
     @NotBlank @Size(max = 50) private String firstName;
     @NotBlank @Size(max = 50) private String lastName;
+    @Pattern(regexp = "^(09\\d{9}|\\+639\\d{9})$", message = "Phone number must be in format 09XXXXXXXXX or +639XXXXXXXXX")
     private String phone;
     @Size(max = 100) private String barangay;
     @Size(max = 100) private String city;

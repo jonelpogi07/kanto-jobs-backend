@@ -99,15 +99,19 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
     List<JobPost> findOpenJobsByBarangayAndCity(@Param("barangay") String barangay,
                                                 @Param("city") String city);
 
-    @Query("SELECT j FROM JobPost j WHERE j.status = com.kanto_jobs.kanto_jobs.domain.JobStatus.OPEN " +
-           "AND (:q = '' OR LOWER(j.title) LIKE LOWER(CONCAT('%', :q, '%')) " +
-           "OR LOWER(j.description) LIKE LOWER(CONCAT('%', :q, '%'))) " +
-           "AND (:category IS NULL OR j.category = :category) " +
-           "AND (:barangay = '' OR LOWER(TRIM(j.barangay)) = LOWER(TRIM(:barangay))) " +
-           "AND (:city = '' OR LOWER(TRIM(j.city)) = LOWER(TRIM(:city)))")
+@Query("SELECT j FROM JobPost j WHERE j.status = com.kanto_jobs.kanto_jobs.domain.JobStatus.OPEN " +
+            "AND (:q = '' OR LOWER(j.title) LIKE LOWER(CONCAT('%', :q, '%')) " +
+            "OR LOWER(j.description) LIKE LOWER(CONCAT('%', :q, '%'))) " +
+            "AND (:category IS NULL OR j.category = :category) " +
+            "AND (:barangay = '' OR LOWER(TRIM(j.barangay)) = LOWER(TRIM(:barangay))) " +
+            "AND (:city = '' OR LOWER(TRIM(j.city)) = LOWER(TRIM(:city))) " +
+            "AND (:minPay IS NULL OR j.amount >= :minPay) " +
+            "AND (:compensationTypes IS NULL OR j.compensationType IN :compensationTypes)")
     Page<JobPost> searchOpenJobs(@Param("q") String q,
                                  @Param("category") com.kanto_jobs.kanto_jobs.domain.JobCategory category,
                                  @Param("barangay") String barangay,
                                  @Param("city") String city,
+                                 @Param("minPay") Double minPay,
+                                 @Param("compensationTypes") List<com.kanto_jobs.kanto_jobs.domain.CompensationType> compensationTypes,
                                  Pageable pageable);
 }

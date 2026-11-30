@@ -38,6 +38,16 @@ public class AuthController {
         return build(u);
     }
 
+    @PostMapping("/forgot-password")
+    public void forgotPassword(@Valid @RequestBody ForgotPasswordRequest req) {
+        // For security, always return 200 even if email doesn't exist to prevent enumeration
+        User user = userRepository.findByEmail(req.getEmail()).orElse(null);
+        if (user != null) {
+            // TODO: Send password reset email with token
+            // For now, we just acknowledge the request
+        }
+    }
+
     private AuthResponse build(User u) {
         return AuthResponse.builder().accessToken(jwtService.issue(u)).tokenType("Bearer")
             .expiresIn(jwtService.getExpiryMs()).user(UserMapper.toDto(u)).build();

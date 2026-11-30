@@ -28,8 +28,15 @@ public class UserController {
     @PutMapping("/me")
     public UserDTO update(@RequestBody UpdateUserRequest req) {
         User u = currentUser.get();
-        if (req.getFirstName() != null) u.setFirstName(req.getFirstName());
-        if (req.getLastName() != null) u.setLastName(req.getLastName());
+        if (req.getFirstName() != null) {
+            String trimmed = req.getFirstName().trim();
+            if (trimmed.isEmpty()) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "First name is required");
+            }
+            u.setFirstName(trimmed);
+        }
+        if (req.getLastName() != null) u.setLastName(req.getLastName().trim());
         // phone is immutable after registration
         if (req.getBarangay() != null) u.setBarangay(req.getBarangay());
         if (req.getCity() != null) u.setCity(req.getCity());

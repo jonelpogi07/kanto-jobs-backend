@@ -79,6 +79,12 @@ public class ApplicationController {
         a.setStatus(ApplicationStatus.CANCELLED);
         appRepo.save(a);
 
+        // Decrement applicant count on the job when applicant cancels
+        if (job.getApplicantCount() != null && job.getApplicantCount() > 0) {
+            job.setApplicantCount(job.getApplicantCount() - 1);
+            jobRepo.save(job);
+        }
+
         if (wasAccepted) {
             // Mark the gig as cancelled (by the gigster). Do NOT reopen for other applicants.
             // The client can report the gigster; after the 24-hour appeal window with no appeal,

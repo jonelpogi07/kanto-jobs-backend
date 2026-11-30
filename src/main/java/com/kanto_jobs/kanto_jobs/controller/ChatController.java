@@ -38,11 +38,18 @@ public class ChatController {
         // Application-based threads
         List<Application> applications = appRepo.findByApplicantIdOrJobPosterId(u.getId(), u.getId());
         for (Application a : applications) {
+            // Defensive null checks to prevent NPE
+            if (a.getJob() == null || a.getApplicant() == null || a.getJob().getPoster() == null) {
+                continue;
+            }
             JobPost j = a.getJob();
             boolean isParticipant = a.getApplicant().getId().equals(u.getId()) || j.getPoster().getId().equals(u.getId());
             if (!isParticipant) continue;
             
             User other = a.getApplicant().getId().equals(u.getId()) ? j.getPoster() : a.getApplicant();
+            if (other == null) {
+                continue;
+            }
             List<ChatMessage> msgs = msgRepo.findByThreadIdOrderByCreatedAtAscIdAsc(a.getId());
             ChatMessage last = msgs.isEmpty() ? null : msgs.get(msgs.size()-1);
             ChatThreadDTO t = new ChatThreadDTO();
@@ -55,7 +62,9 @@ public class ChatController {
             t.setPosterId(j.getPoster().getId());
             UserSummaryDTO ou = new UserSummaryDTO();
             ou.setId(other.getId()); 
-            ou.setFullName(other.getFirstName()+" "+other.getLastName());
+            String firstName = other.getFirstName() != null ? other.getFirstName() : "";
+            String lastName = other.getLastName() != null ? other.getLastName() : "";
+            ou.setFullName((firstName + " " + lastName).trim());
             ou.setAvatarUrl(other.getProfileImage()); 
             ou.setBarangay(other.getBarangay());
             ou.setCity(other.getCity());
@@ -82,8 +91,15 @@ public class ChatController {
                 boolean exists = threads.stream().anyMatch(t -> t.getId() != null && t.getId().equals(-r.getId()));
                 if (!exists) {
                     Application a = r.getApplication();
+                    // Defensive null checks
+                    if (a.getJob() == null || r.getReporter() == null || r.getTargetUser() == null || a.getJob().getPoster() == null) {
+                        continue;
+                    }
                     JobPost j = a.getJob();
                     User other = r.getReporter().getId().equals(u.getId()) ? r.getTargetUser() : r.getReporter();
+                    if (other == null) {
+                        continue;
+                    }
                     List<ChatMessage> msgs = msgRepo.findByThreadIdOrderByCreatedAtAscIdAsc(-r.getId());
                     ChatMessage last = msgs.isEmpty() ? null : msgs.get(msgs.size()-1);
                     ChatThreadDTO t = new ChatThreadDTO();
@@ -96,7 +112,9 @@ public class ChatController {
                     t.setPosterId(j.getPoster().getId());
                     UserSummaryDTO ou = new UserSummaryDTO();
                     ou.setId(other.getId()); 
-                    ou.setFullName(other.getFirstName()+" "+other.getLastName());
+                    String firstName = other.getFirstName() != null ? other.getFirstName() : "";
+                    String lastName = other.getLastName() != null ? other.getLastName() : "";
+                    ou.setFullName((firstName + " " + lastName).trim());
                     ou.setAvatarUrl(other.getProfileImage()); 
                     ou.setBarangay(other.getBarangay());
                     ou.setCity(other.getCity());
