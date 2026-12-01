@@ -12,10 +12,14 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
 public class AppealController {
+    private static final Logger log = LoggerFactory.getLogger(AppealController.class);
     private final ReportRepository reportRepo;
     private final AppealRepository appealRepo;
     private final CurrentUser currentUser;
@@ -40,6 +44,11 @@ public class AppealController {
                         org.springframework.http.HttpStatus.BAD_REQUEST,
                         "Evidence file too large (max 8 MB)");
                 }
+                if (dto.getUrl() != null && dto.getUrl().startsWith("data:image/")) {
+                    throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST,
+                        "Base64 evidence data URLs are not allowed. Upload evidence via POST /api/v1/uploads/appeal and submit the returned Cloudinary URL instead.");
+                }
             }
         }
         Report r = reportRepo.findById(reportId).orElseThrow();
@@ -57,7 +66,7 @@ public class AppealController {
             e.setName(dto.getName());
             e.setType(dto.getType());
             e.setSize(dto.getSize());
-            e.setDataUrl(dto.getDataUrl());
+            e.setUrl(dto.getUrl());
             return e;
         }).collect(Collectors.toList()) : null;
         
@@ -67,6 +76,7 @@ public class AppealController {
             .reason(req.getReason())
             .evidence(evidence)
             .build();
+        log.info("Creating appeal for reportId={} with {} evidence file(s)", reportId, evidence != null ? evidence.size() : 0);
         appealRepo.save(a);
         chatNotificationService.postAppealNotice(a, r);
         return toDto(a);
@@ -88,7 +98,7 @@ public class AppealController {
                 dto.setName(e.getName());
                 dto.setType(e.getType());
                 dto.setSize(e.getSize());
-                dto.setDataUrl(e.getDataUrl());
+                dto.setUrl(e.getUrl());
                 return dto;
             }).collect(Collectors.toList()));
         }

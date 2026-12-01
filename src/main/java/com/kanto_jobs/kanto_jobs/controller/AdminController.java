@@ -725,7 +725,7 @@ public class AdminController {
                             .name(e.getName())
                             .type(e.getType())
                             .size(e.getSize())
-                            .dataUrl(e.getDataUrl())
+                            .url(e.getUrl())
                             .build())
                         .collect(Collectors.toList()));
                 }

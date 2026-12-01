@@ -15,15 +15,17 @@ import org.springframework.data.domain.*;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
-import java.util.Arrays;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @RestController
 @RequestMapping("/api/v1/jobs")
 @RequiredArgsConstructor
 public class JobController {
+    private static final Logger log = LoggerFactory.getLogger(JobController.class);
     private final JobPostRepository jobRepo;
     private final UserRepository userRepo;
     private final ApplicationRepository applicationRepo;
@@ -76,6 +78,9 @@ public class JobController {
         u.setGigCoins(currentCoins - 1);
         userRepo.save(u);
         
+        validateImages(req.getImages());
+        log.info("Creating gig with {} image(s)", req.getImages() != null ? req.getImages().size() : 0);
+        
         JobPost j = JobPost.builder()
             .title(req.getTitle()).description(req.getDescription()).category(req.getCategory())
             .compensationType(req.getCompensationType()).amount(req.getAmount()).paymentMethods(req.getPaymentMethods())
@@ -101,6 +106,8 @@ public class JobController {
         j.setBarangay(req.getBarangay()); j.setCity(req.getCity()); j.setLandmark(req.getLandmark());
         j.setTiming(req.getTiming());
         j.setScheduledAt(req.getScheduledAt()); j.setEstimatedDuration(req.getEstimatedDuration());
+        validateImages(req.getImages());
+        log.info("Updating gig id={} with {} image(s)", id, req.getImages() != null ? req.getImages().size() : 0);
         j.setImages(req.getImages()); j.setIsNegotiable(req.getIsNegotiable());
         j.setUpdatedAt(ManilaTime.now());
         jobRepo.save(j);
@@ -287,6 +294,17 @@ public class JobController {
             .skills(u.getSkills() != null ? u.getSkills() : List.of())
             .isNegotiable(Boolean.TRUE.equals(u.getIsNegotiable()))
             .build();
+    }
+
+    private void validateImages(List<String> images) {
+        if (images == null) return;
+        for (String image : images) {
+            if (image != null && image.startsWith("data:image/")) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Base64 image data URLs are not allowed. Upload images via POST /api/v1/uploads/gig and submit the returned Cloudinary URL instead.");
+            }
+        }
     }
 
     private JobPostDTO toDto(JobPost j) {

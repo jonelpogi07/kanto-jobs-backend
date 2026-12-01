@@ -27,9 +27,13 @@ public class CloudinaryService {
         String ct = file.getContentType();
         if (ct == null || !ALLOWED.contains(ct.toLowerCase())) throw new IllegalArgumentException("Unsupported image type");
         try {
+            log.info("Cloudinary upload starting folder={} contentType={} sizeBytes={}", folder, ct, file.getSize());
             @SuppressWarnings("unchecked")
             Map<String,Object> res = cloudinary.uploader().upload(file.getBytes(), Map.of("folder", folder));
-            return new UploadResult((String) res.get("secure_url"), (String) res.get("public_id"));
+            String secureUrl = (String) res.get("secure_url");
+            String publicId = (String) res.get("public_id");
+            log.info("Cloudinary upload succeeded publicId={} folder={}", publicId, folder);
+            return new UploadResult(secureUrl, publicId);
         } catch (Exception e) {
             log.error("Cloudinary upload failed", e);
             throw new RuntimeException("Upload failed");

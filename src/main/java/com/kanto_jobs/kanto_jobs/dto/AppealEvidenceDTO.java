@@ -8,5 +8,5 @@ public class AppealEvidenceDTO {
     private String name;
     private String type;
     private Long size;
-    private String dataUrl;
+    private String url;
 }
