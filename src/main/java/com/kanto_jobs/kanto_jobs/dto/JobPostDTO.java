@@ -30,4 +30,10 @@ public class JobPostDTO {
     private LocalDateTime updatedAt;
     private Boolean isNegotiable;
     private Boolean reportedByMe;
+    private GigSourceType sourceType;
+    private GigVisibility visibility;
+    private Long targetProviderId;
+    private List<OrderItem> orderItems;
+    private Double itemSubtotal;
+    private Double serviceFee;
 }

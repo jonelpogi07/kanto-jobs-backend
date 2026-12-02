@@ -1,0 +1,31 @@
+package com.kanto_jobs.kanto_jobs.dto;
+
+import com.kanto_jobs.kanto_jobs.domain.MerchantCategory;
+import lombok.Builder;
+import lombok.Getter;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Getter
+@Builder
+public class MerchantDTO {
+    private Long id;
+    private Long ownerId;
+    private String name;
+    private String tagline;
+    private String bannerImage;
+    private MerchantCategory category;
+    private String barangay;
+    private String city;
+    private Boolean isOpen;
+    private Boolean isVerified;
+    private Boolean isActive;
+    private Double ratingAverage;
+    private Integer ratingCount;
+    private Integer prepTimeMin;
+    private Integer prepTimeMax;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+    private List<MerchantProductDTO> products;
+}

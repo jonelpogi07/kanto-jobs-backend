@@ -1,0 +1,57 @@
+package com.kanto_jobs.kanto_jobs.mapper;
+
+import com.kanto_jobs.kanto_jobs.domain.ServicePackage;
+import com.kanto_jobs.kanto_jobs.domain.ServiceProvider;
+import com.kanto_jobs.kanto_jobs.dto.ServicePackageDTO;
+import com.kanto_jobs.kanto_jobs.dto.ServiceProviderDTO;
+
+import java.util.Comparator;
+import java.util.List;
+
+public final class ServiceProviderMapper {
+    private ServiceProviderMapper() {}
+
+    public static ServiceProviderDTO toDto(ServiceProvider provider, boolean includePackages) {
+        List<ServicePackageDTO> packages = includePackages
+                ? provider.getPackages().stream()
+                    .sorted(Comparator.comparing(ServicePackage::getSortOrder, Comparator.nullsLast(Integer::compareTo))
+                            .thenComparing(ServicePackage::getId))
+                    .map(ServiceProviderMapper::toPackageDto)
+                    .toList()
+                : List.of();
+        return ServiceProviderDTO.builder()
+                .id(provider.getId())
+                .ownerId(provider.getOwner().getId())
+                .name(provider.getName())
+                .bio(provider.getBio())
+                .thumbnailImage(provider.getThumbnailImage())
+                .category(provider.getCategory())
+                .barangay(provider.getBarangay())
+                .city(provider.getCity())
+                .isAvailable(provider.getIsAvailable())
+                .isVerified(provider.getIsVerified())
+                .isActive(provider.getIsActive())
+                .ratingAverage(provider.getRatingAverage())
+                .ratingCount(provider.getRatingCount())
+                .responseTimeEstimate(provider.getResponseTimeEstimate())
+                .startingRate(provider.getStartingRate())
+                .createdAt(provider.getCreatedAt())
+                .updatedAt(provider.getUpdatedAt())
+                .packages(packages)
+                .build();
+    }
+
+    public static ServicePackageDTO toPackageDto(ServicePackage item) {
+        return ServicePackageDTO.builder()
+                .id(item.getId())
+                .providerId(item.getProvider().getId())
+                .name(item.getName())
+                .description(item.getDescription())
+                .image(item.getImage())
+                .rate(item.getRate())
+                .estimatedDuration(item.getEstimatedDuration())
+                .isActive(item.getIsActive())
+                .sortOrder(item.getSortOrder())
+                .build();
+    }
+}

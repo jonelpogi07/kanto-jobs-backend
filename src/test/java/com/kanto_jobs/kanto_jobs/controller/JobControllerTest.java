@@ -2,11 +2,29 @@ package com.kanto_jobs.kanto_jobs.controller;
 
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.Application;
+import com.kanto_jobs.kanto_jobs.domain.ApplicationStatus;
+import com.kanto_jobs.kanto_jobs.domain.CompensationType;
+import com.kanto_jobs.kanto_jobs.domain.GigSourceType;
+import com.kanto_jobs.kanto_jobs.domain.GigVisibility;
+import com.kanto_jobs.kanto_jobs.domain.JobCategory;
 import com.kanto_jobs.kanto_jobs.domain.JobPost;
+import com.kanto_jobs.kanto_jobs.domain.JobStatus;
+import com.kanto_jobs.kanto_jobs.domain.JobTiming;
+import com.kanto_jobs.kanto_jobs.domain.Merchant;
+import com.kanto_jobs.kanto_jobs.domain.MerchantCategory;
+import com.kanto_jobs.kanto_jobs.domain.MerchantProduct;
+import com.kanto_jobs.kanto_jobs.domain.PaymentMethod;
+import com.kanto_jobs.kanto_jobs.domain.ServiceCategory;
+import com.kanto_jobs.kanto_jobs.domain.ServicePackage;
+import com.kanto_jobs.kanto_jobs.domain.ServiceProvider;
 import com.kanto_jobs.kanto_jobs.domain.User;
+import com.kanto_jobs.kanto_jobs.dto.CreateMerchantGigRequest;
+import com.kanto_jobs.kanto_jobs.dto.CreateOrderItemRequest;
+import com.kanto_jobs.kanto_jobs.dto.CreateServiceGigRequest;
 import com.kanto_jobs.kanto_jobs.repository.*;
 import com.kanto_jobs.kanto_jobs.service.ChatNotificationService;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 import java.util.Optional;
@@ -16,6 +34,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class JobControllerTest {
     @Test
@@ -27,9 +48,14 @@ class JobControllerTest {
         ReviewRepository reviewRepository = mock(ReviewRepository.class);
         CurrentUser currentUser = mock(CurrentUser.class);
         ChatNotificationService notifications = mock(ChatNotificationService.class);
+        MerchantRepository merchantRepository = mock(MerchantRepository.class);
+        MerchantProductRepository merchantProductRepository = mock(MerchantProductRepository.class);
+        ServiceProviderRepository serviceProviderRepository = mock(ServiceProviderRepository.class);
+        ServicePackageRepository servicePackageRepository = mock(ServicePackageRepository.class);
         JobController controller = new JobController(
             jobRepository, userRepository, applicationRepository, reportRepository, reviewRepository,
-            currentUser, notifications);
+            currentUser, notifications, merchantRepository, merchantProductRepository,
+            serviceProviderRepository, servicePackageRepository);
         User gigster = User.builder().id(15L).firstName("Kai").lastName("Santos").build();
         JobPost job = JobPost.builder().id(8L).title("Garden cleanup").build();
         when(currentUser.requireNonAdmin()).thenReturn(gigster);
@@ -53,5 +79,149 @@ class JobControllerTest {
             application.getId().equals(45L)
                 && application.getApplicant().equals(gigster)
                 && application.getJob().equals(job)));
+    }
+
+    @Test
+    void directJobIsHiddenFromUnrelatedViewers() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        ServiceProviderRepository serviceProviderRepository = mock(ServiceProviderRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        JobController controller = controller(jobRepository, serviceProviderRepository, currentUser);
+        User viewer = User.builder().id(21L).build();
+        JobPost directJob = JobPost.builder()
+            .id(9L)
+            .poster(User.builder().id(22L).build())
+            .visibility(com.kanto_jobs.kanto_jobs.domain.GigVisibility.DIRECT)
+            .targetProviderId(11L)
+            .build();
+        when(jobRepository.findById(9L)).thenReturn(Optional.of(directJob));
+        when(currentUser.getOrNull()).thenReturn(viewer);
+        when(serviceProviderRepository.existsByIdAndOwnerId(11L, 21L)).thenReturn(false);
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class, () -> controller.get(9L));
+
+        assertEquals(404, error.getStatusCode().value());
+    }
+
+    @Test
+    void merchantGigUsesCatalogPriceAndDeliveryFeeAndChargesOneCoin() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        MerchantRepository merchantRepository = mock(MerchantRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        User poster = User.builder().id(31L).gigCoins(3).firstName("Kai").build();
+        when(currentUser.requireNonAdmin()).thenReturn(poster);
+        when(currentUser.getOrNull()).thenReturn(poster);
+        when(userRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(poster));
+        when(userRepository.save(poster)).thenReturn(poster);
+        MerchantProduct product = MerchantProduct.builder()
+            .id(55L).name("Rice bowl").price(10.55).inStock(true).build();
+        Merchant merchant = Merchant.builder()
+            .id(7L).name("Kai's Kitchen").owner(User.builder().id(32L).build())
+            .category(MerchantCategory.FOOD).isOpen(true).isVerified(true).isActive(true)
+            .products(java.util.List.of(product)).build();
+        when(merchantRepository.findWithProductsById(7L)).thenReturn(Optional.of(merchant));
+        when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        JobController controller = new JobController(
+            jobRepository, userRepository, mock(ApplicationRepository.class), mock(ReportRepository.class),
+            mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
+            merchantRepository, mock(MerchantProductRepository.class), mock(ServiceProviderRepository.class),
+            mock(ServicePackageRepository.class));
+        CreateOrderItemRequest selectedItem = new CreateOrderItemRequest();
+        selectedItem.setProductId(55L);
+        selectedItem.setQuantity(2);
+        CreateMerchantGigRequest request = new CreateMerchantGigRequest();
+        request.setMerchantId(7L);
+        request.setItems(java.util.List.of(selectedItem));
+        request.setAmount(42.50);
+        request.setPaymentMethods(java.util.List.of(PaymentMethod.CASH));
+        request.setBarangay("Bamban");
+        request.setCity("Tarlac");
+        request.setTiming(JobTiming.FLEXIBLE);
+        request.setIsNegotiable(true);
+
+        controller.createFromMerchant(request);
+
+        org.mockito.ArgumentCaptor<JobPost> saved = org.mockito.ArgumentCaptor.forClass(JobPost.class);
+        verify(jobRepository).save(saved.capture());
+        JobPost job = saved.getValue();
+        assertEquals(GigSourceType.MERCHANT, job.getSourceType());
+        assertEquals(GigVisibility.PUBLIC, job.getVisibility());
+        assertEquals(21.10, job.getItemSubtotal());
+        assertEquals(42.50, job.getAmount());
+        assertEquals(42.50, job.getServiceFee());
+        assertEquals(true, job.getIsNegotiable());
+        assertEquals(2, poster.getGigCoins());
+        assertEquals(2, job.getOrderItems().get(0).getQuantity());
+        assertEquals(10.55, job.getOrderItems().get(0).getUnitPrice());
+    }
+
+    @Test
+    void serviceGigTargetsProviderAndCreatesInvitationAtPackageRate() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
+        ServiceProviderRepository serviceProviderRepository = mock(ServiceProviderRepository.class);
+        ChatNotificationService notifications = mock(ChatNotificationService.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        User poster = User.builder().id(31L).gigCoins(2).firstName("Kai").build();
+        User providerOwner = User.builder().id(41L).firstName("Sam").build();
+        when(currentUser.requireNonAdmin()).thenReturn(poster);
+        when(currentUser.getOrNull()).thenReturn(poster);
+        when(userRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(poster));
+        when(userRepository.save(poster)).thenReturn(poster);
+        ServicePackage servicePackage = ServicePackage.builder()
+            .id(75L).name("Deep cleaning").rate(450.0).isActive(true).build();
+        ServiceProvider provider = ServiceProvider.builder()
+            .id(12L).owner(providerOwner).name("Sam's Cleaning").category(ServiceCategory.CLEANING)
+            .isAvailable(true).isVerified(true).isActive(true).packages(java.util.List.of(servicePackage)).build();
+        when(serviceProviderRepository.findWithPackagesById(12L)).thenReturn(Optional.of(provider));
+        when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        JobController controller = new JobController(
+            jobRepository, userRepository, applicationRepository, mock(ReportRepository.class),
+            mock(ReviewRepository.class), currentUser, notifications, mock(MerchantRepository.class),
+            mock(MerchantProductRepository.class), serviceProviderRepository, mock(ServicePackageRepository.class));
+        CreateServiceGigRequest request = new CreateServiceGigRequest();
+        request.setProviderId(12L);
+        request.setPackageIds(java.util.List.of(75L));
+        request.setPaymentMethods(java.util.List.of(PaymentMethod.CASH));
+        request.setBarangay("Bamban");
+        request.setCity("Tarlac");
+        request.setTiming(JobTiming.FLEXIBLE);
+
+        controller.createFromService(request);
+
+        org.mockito.ArgumentCaptor<JobPost> savedJob = org.mockito.ArgumentCaptor.forClass(JobPost.class);
+        verify(jobRepository).save(savedJob.capture());
+        JobPost job = savedJob.getValue();
+        assertEquals(GigSourceType.SERVICE, job.getSourceType());
+        assertEquals(GigVisibility.DIRECT, job.getVisibility());
+        assertEquals(12L, job.getTargetProviderId());
+        assertEquals(450.0, job.getAmount());
+        assertEquals(1, poster.getGigCoins());
+        org.mockito.ArgumentCaptor<Application> savedApplication = org.mockito.ArgumentCaptor.forClass(Application.class);
+        verify(applicationRepository).save(savedApplication.capture());
+        assertEquals(providerOwner, savedApplication.getValue().getApplicant());
+        assertEquals(ApplicationStatus.INVITED, savedApplication.getValue().getStatus());
+        verify(notifications).postDirectServiceRequestNotice(savedApplication.getValue());
+        assertFalse(job.getOrderItems().isEmpty());
+        assertEquals(JobCategory.CLEANING, job.getCategory());
+        assertEquals(JobStatus.OPEN, job.getStatus());
+    }
+
+    private JobController controller(JobPostRepository jobRepository, ServiceProviderRepository serviceProviderRepository,
+                                     CurrentUser currentUser) {
+        return new JobController(
+            jobRepository,
+            mock(UserRepository.class),
+            mock(ApplicationRepository.class),
+            mock(ReportRepository.class),
+            mock(ReviewRepository.class),
+            currentUser,
+            mock(ChatNotificationService.class),
+            mock(MerchantRepository.class),
+            mock(MerchantProductRepository.class),
+            serviceProviderRepository,
+            mock(ServicePackageRepository.class));
     }
 }

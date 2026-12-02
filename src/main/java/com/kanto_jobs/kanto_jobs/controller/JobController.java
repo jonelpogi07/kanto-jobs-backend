@@ -10,12 +10,24 @@ import com.kanto_jobs.kanto_jobs.repository.ApplicationRepository;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
 import com.kanto_jobs.kanto_jobs.repository.ReportRepository;
 import com.kanto_jobs.kanto_jobs.repository.ReviewRepository;
+import com.kanto_jobs.kanto_jobs.repository.MerchantRepository;
+import com.kanto_jobs.kanto_jobs.repository.MerchantProductRepository;
+import com.kanto_jobs.kanto_jobs.repository.ServiceProviderRepository;
+import com.kanto_jobs.kanto_jobs.repository.ServicePackageRepository;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.*;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -33,6 +45,10 @@ public class JobController {
     private final ReviewRepository reviewRepo;
     private final CurrentUser currentUser;
     private final com.kanto_jobs.kanto_jobs.service.ChatNotificationService chatNotificationService;
+    private final MerchantRepository merchantRepo;
+    private final MerchantProductRepository merchantProductRepo;
+    private final ServiceProviderRepository serviceProviderRepo;
+    private final ServicePackageRepository servicePackageRepo;
 
     @GetMapping
     public Page<JobPostDTO> search(
@@ -50,6 +66,10 @@ public class JobController {
             org.springframework.data.domain.Sort.by(
                 org.springframework.data.domain.Sort.Order.asc("timing"),
                 org.springframework.data.domain.Sort.Order.desc("createdAt")));
+        User viewer = currentUser.getOrNull();
+        boolean isAdmin = viewer != null && viewer.getRole() == Role.ADMIN;
+        Long providerId = viewer == null ? null : serviceProviderRepo.findByOwnerId(viewer.getId())
+            .map(ServiceProvider::getId).orElse(null);
         return jobRepo.searchOpenJobs(
                 q != null && !q.isBlank() ? q : "",
                 category,
@@ -57,13 +77,20 @@ public class JobController {
                 city != null && !city.isBlank() ? city : "",
                 minPay,
                 compensationTypes,
+                viewer != null ? viewer.getId() : null,
+                providerId,
+                isAdmin,
                 pageable)
             .map(this::toDto);
     }
 
     @GetMapping("/{id}")
     public JobPostDTO get(@PathVariable Long id) {
-        return toDto(jobRepo.findById(id).orElseThrow());
+        JobPost job = jobRepo.findById(id).orElseThrow();
+        if (!canView(job)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return toDto(job);
     }
 
     @PostMapping
@@ -91,6 +118,138 @@ public class JobController {
             .poster(u).status(JobStatus.OPEN).build();
         jobRepo.save(j);
         return toDto(j);
+    }
+
+    @Transactional
+    @PostMapping("/from-merchant")
+    public JobPostDTO createFromMerchant(@Valid @RequestBody CreateMerchantGigRequest req) {
+        User poster = lockPosterForGig();
+        Merchant merchant = merchantRepo.findWithProductsById(req.getMerchantId()).orElseThrow();
+        if (!Boolean.TRUE.equals(merchant.getIsVerified()) || !Boolean.TRUE.equals(merchant.getIsActive())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This merchant is not currently approved for orders");
+        }
+        if (!Boolean.TRUE.equals(merchant.getIsOpen())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This merchant is currently closed");
+        }
+        Map<Long, MerchantProduct> productsById = merchant.getProducts().stream()
+            .collect(Collectors.toMap(MerchantProduct::getId, product -> product));
+        Set<Long> selectedIds = new java.util.HashSet<>();
+        BigDecimal subtotal = BigDecimal.ZERO;
+        List<OrderItem> orderItems = new java.util.ArrayList<>();
+        for (CreateOrderItemRequest item : req.getItems()) {
+            if (!selectedIds.add(item.getProductId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each product may only appear once");
+            }
+            MerchantProduct product = productsById.get(item.getProductId());
+            if (product == null || !Boolean.TRUE.equals(product.getInStock())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "A selected product is unavailable");
+            }
+            subtotal = subtotal.add(BigDecimal.valueOf(product.getPrice())
+                .multiply(BigDecimal.valueOf(item.getQuantity())));
+            orderItems.add(new OrderItem(product.getId(), product.getName(), item.getQuantity(),
+                product.getPrice(), item.getNotes()));
+        }
+        double itemSubtotal = subtotal.setScale(2, RoundingMode.HALF_UP).doubleValue();
+        double runnerFee = req.getAmount();
+        String title = truncateTitle("Order from " + merchant.getName());
+        JobPost job = JobPost.builder()
+            .title(title)
+            .description("Pick up and deliver the selected items from " + merchant.getName() + ".")
+            .category(JobCategory.ERRANDS_DELIVERY)
+            .compensationType(CompensationType.FIXED)
+            .amount(runnerFee)
+            .paymentMethods(req.getPaymentMethods())
+            .barangay(req.getBarangay().trim())
+            .city(req.getCity().trim())
+            .landmark(req.getLandmark())
+            .timing(req.getTiming())
+            .scheduledAt(req.getScheduledAt())
+            .estimatedDuration(req.getEstimatedDuration())
+            .isNegotiable(Boolean.TRUE.equals(req.getIsNegotiable()))
+            .poster(poster)
+            .status(JobStatus.OPEN)
+            .sourceType(GigSourceType.MERCHANT)
+            .visibility(GigVisibility.PUBLIC)
+            .orderItems(orderItems)
+            .itemSubtotal(itemSubtotal)
+            .serviceFee(runnerFee)
+            .build();
+        jobRepo.save(job);
+        return toDto(job);
+    }
+
+    @Transactional
+    @PostMapping("/from-service")
+    public JobPostDTO createFromService(@Valid @RequestBody CreateServiceGigRequest req) {
+        User poster = lockPosterForGig();
+        ServiceProvider provider = serviceProviderRepo.findWithPackagesById(req.getProviderId()).orElseThrow();
+        if (!Boolean.TRUE.equals(provider.getIsVerified()) || !Boolean.TRUE.equals(provider.getIsActive())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This service provider is not currently approved for bookings");
+        }
+        if (!Boolean.TRUE.equals(provider.getIsAvailable())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This service provider is currently unavailable");
+        }
+        if (provider.getOwner().getId().equals(poster.getId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot book your own service profile");
+        }
+        Map<Long, ServicePackage> packagesById = provider.getPackages().stream()
+            .collect(Collectors.toMap(ServicePackage::getId, item -> item));
+        Set<Long> selectedIds = new java.util.HashSet<>();
+        BigDecimal total = BigDecimal.ZERO;
+        List<OrderItem> selectedPackages = new java.util.ArrayList<>();
+        for (Long packageId : req.getPackageIds()) {
+            if (!selectedIds.add(packageId)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each service package may only be selected once");
+            }
+            ServicePackage item = packagesById.get(packageId);
+            if (item == null || !Boolean.TRUE.equals(item.getIsActive())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "A selected service package is unavailable");
+            }
+            total = total.add(BigDecimal.valueOf(item.getRate()));
+            selectedPackages.add(new OrderItem(item.getId(), item.getName(), 1, item.getRate(), null));
+        }
+        double serviceFee = total.setScale(2, RoundingMode.HALF_UP).doubleValue();
+        if (serviceFee <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected service packages must have a positive rate");
+        }
+        JobCategory category = provider.getCategory() == ServiceCategory.CLEANING
+            ? JobCategory.CLEANING : JobCategory.HOME_REPAIR;
+        String packageNames = selectedPackages.stream().map(OrderItem::getProductName).collect(Collectors.joining(", "));
+        String title = truncateTitle(provider.getName() + ": " + packageNames);
+        JobPost job = JobPost.builder()
+            .title(title)
+            .description("Direct service booking with " + provider.getName() + ".")
+            .category(category)
+            .compensationType(CompensationType.FIXED)
+            .amount(serviceFee)
+            .paymentMethods(req.getPaymentMethods())
+            .barangay(req.getBarangay().trim())
+            .city(req.getCity().trim())
+            .landmark(req.getLandmark())
+            .timing(req.getTiming())
+            .scheduledAt(req.getScheduledAt())
+            .estimatedDuration(req.getEstimatedDuration())
+            .isNegotiable(Boolean.TRUE.equals(req.getIsNegotiable()))
+            .poster(poster)
+            .status(JobStatus.OPEN)
+            .sourceType(GigSourceType.SERVICE)
+            .visibility(GigVisibility.DIRECT)
+            .targetProviderId(provider.getId())
+            .orderItems(selectedPackages)
+            .itemSubtotal(0.0)
+            .serviceFee(serviceFee)
+            .applicantCount(1)
+            .build();
+        jobRepo.save(job);
+        Application request = Application.builder()
+            .job(job)
+            .applicant(provider.getOwner())
+            .pitch("Direct service booking request.")
+            .status(ApplicationStatus.INVITED)
+            .build();
+        applicationRepo.save(request);
+        chatNotificationService.postDirectServiceRequestNotice(request);
+        return toDto(job);
     }
 
     @PutMapping("/{id}")
@@ -158,6 +317,9 @@ public class JobController {
     public ApplicationDTO apply(@PathVariable Long id, @RequestBody(required = false) java.util.Map<String,String> body) {
     User u = currentUser.requireNonAdmin();
     JobPost j = jobRepo.findByIdForUpdate(id).orElseThrow();
+    if (!canView(j)) {
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
     Application existing = applicationRepo.findFirstByJobIdAndApplicantIdAndStatusInOrderByCreatedAtDesc(
             id,
             u.getId(),
@@ -307,6 +469,31 @@ public class JobController {
         }
     }
 
+    private User lockPosterForGig() {
+        User authenticated = currentUser.requireNonAdmin();
+        User poster = userRepo.findByIdForUpdate(authenticated.getId()).orElseThrow();
+        int coins = poster.getGigCoins() != null ? poster.getGigCoins() : 0;
+        if (coins < 1) {
+            throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN, "Insufficient GigCoins to post a gig (1 GigCoin required)");
+        }
+        poster.setGigCoins(coins - 1);
+        return userRepo.save(poster);
+    }
+
+    private boolean canView(JobPost job) {
+        if (job.getVisibility() == null || job.getVisibility() == GigVisibility.PUBLIC) return true;
+        User viewer = currentUser.getOrNull();
+        if (viewer == null) return false;
+        if (viewer.getRole() == Role.ADMIN || job.getPoster().getId().equals(viewer.getId())) return true;
+        return job.getTargetProviderId() != null
+            && serviceProviderRepo.existsByIdAndOwnerId(job.getTargetProviderId(), viewer.getId());
+    }
+
+    private static String truncateTitle(String title) {
+        return title.length() <= 200 ? title : title.substring(0, 200);
+    }
+
     private JobPostDTO toDto(JobPost j) {
         String first = j.getPoster().getFirstName() != null ? j.getPoster().getFirstName() : "";
         String last = j.getPoster().getLastName() != null ? j.getPoster().getLastName() : "";
@@ -330,6 +517,13 @@ public class JobController {
             .scheduledAt(j.getScheduledAt()).estimatedDuration(j.getEstimatedDuration()).status(j.getStatus())
             .poster(poster).applicantCount(j.getApplicantCount()).acceptedApplicationId(j.getAcceptedApplicationId())
             .images(j.getImages()).createdAt(j.getCreatedAt()).updatedAt(j.getUpdatedAt())
-            .isNegotiable(j.getIsNegotiable()).reportedByMe(reportedByMe).build();
+            .isNegotiable(j.getIsNegotiable()).reportedByMe(reportedByMe)
+            .sourceType(j.getSourceType() != null ? j.getSourceType() : GigSourceType.STANDARD)
+            .visibility(j.getVisibility() != null ? j.getVisibility() : GigVisibility.PUBLIC)
+            .targetProviderId(j.getTargetProviderId())
+            .orderItems(j.getOrderItems() != null ? j.getOrderItems() : List.of())
+            .itemSubtotal(j.getItemSubtotal() != null ? j.getItemSubtotal() : 0.0)
+            .serviceFee(j.getServiceFee() != null ? j.getServiceFee() : 0.0)
+            .build();
     }
 }

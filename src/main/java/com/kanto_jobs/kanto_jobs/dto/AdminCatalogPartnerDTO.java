@@ -1,0 +1,26 @@
+package com.kanto_jobs.kanto_jobs.dto;
+
+import lombok.Builder;
+import lombok.Getter;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Getter
+@Builder
+public class AdminCatalogPartnerDTO {
+    private Long id;
+    private Long ownerId;
+    private String ownerName;
+    private String ownerEmail;
+    private String name;
+    private String category;
+    private String barangay;
+    private String city;
+    private Boolean isVerified;
+    private Boolean isActive;
+    private Boolean isAvailable;
+    private Long catalogItemCount;
+    private LocalDateTime createdAt;
+    private List<AdminCatalogItemDTO> catalogItems;
+}

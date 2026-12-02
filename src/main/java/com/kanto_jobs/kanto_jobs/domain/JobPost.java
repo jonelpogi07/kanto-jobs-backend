@@ -50,9 +50,35 @@ public class JobPost {
     @Builder.Default
     private LocalDateTime updatedAt = ManilaTime.now();
     private Boolean isNegotiable;
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    private GigSourceType sourceType = GigSourceType.STANDARD;
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    private GigVisibility visibility = GigVisibility.PUBLIC;
+    private Long targetProviderId;
+    @ElementCollection
+    @CollectionTable(name = "job_order_items", joinColumns = @JoinColumn(name = "job_id"))
+    @Builder.Default
+    private List<OrderItem> orderItems = new java.util.ArrayList<>();
+    @Builder.Default
+    private Double itemSubtotal = 0.0;
+    @Builder.Default
+    private Double serviceFee = 0.0;
     private Long reportId;
     private LocalDateTime reportedAt;
     private LocalDateTime appealDeadline;
     private Boolean gigCoinRefunded;
     private LocalDateTime refundedAt;
+
+    @PostLoad
+    @PrePersist
+    @PreUpdate
+    private void applyCatalogDefaults() {
+        if (sourceType == null) sourceType = GigSourceType.STANDARD;
+        if (visibility == null) visibility = GigVisibility.PUBLIC;
+        if (orderItems == null) orderItems = new java.util.ArrayList<>();
+        if (itemSubtotal == null) itemSubtotal = 0.0;
+        if (serviceFee == null) serviceFee = 0.0;
+    }
 }

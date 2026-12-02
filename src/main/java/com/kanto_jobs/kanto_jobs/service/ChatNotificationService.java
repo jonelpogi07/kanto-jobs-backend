@@ -109,6 +109,24 @@ public class ChatNotificationService {
     }
 
     @Transactional
+    public void postDirectServiceRequestNotice(Application application) {
+        Long threadId = application.getId();
+        User client = application.getJob().getPoster();
+        User provider = application.getApplicant();
+        String clientName = fullName(client);
+        String jobTitle = application.getJob().getTitle();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventKey", "direct-service-request:" + threadId);
+        data.put("applicationId", threadId);
+        data.put("jobId", application.getJob().getId());
+        data.put("jobTitle", jobTitle);
+        data.put("providerId", provider.getId());
+        data.put("clientId", client.getId());
+        saveSystemEvent(threadId, clientName + " requested your service for \"" + jobTitle
+            + "\". Open My Gigs to accept or decline.", data);
+    }
+
+    @Transactional
     public void postApplicationNotice(Application application) {
         Long threadId = application.getId();
         User gigster = application.getApplicant();

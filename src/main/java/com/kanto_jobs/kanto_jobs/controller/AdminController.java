@@ -14,6 +14,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import jakarta.validation.Valid;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
@@ -49,6 +50,10 @@ public class AdminController {
     private final ReportRepository reportRepo;
     private final AppealRepository appealRepo;
     private final com.kanto_jobs.kanto_jobs.service.ChatNotificationService chatNotificationService;
+    private final MerchantRepository merchantRepo;
+    private final MerchantProductRepository merchantProductRepo;
+    private final ServiceProviderRepository serviceProviderRepo;
+    private final ServicePackageRepository servicePackageRepo;
 
     // ---------- Overview ----------
 
@@ -73,6 +78,16 @@ public class AdminController {
             .inProgressGigs(jobRepo.countByStatus(JobStatus.IN_PROGRESS))
             .completedGigs(jobRepo.countByStatus(JobStatus.COMPLETED))
             .cancelledGigs(jobRepo.countByStatus(JobStatus.CANCELLED))
+            .merchantGigs(jobRepo.countBySourceType(GigSourceType.MERCHANT))
+            .serviceGigs(jobRepo.countBySourceType(GigSourceType.SERVICE))
+            .totalMerchants(merchantRepo.count())
+            .activeMerchants(merchantRepo.countByIsActiveTrue())
+            .openMerchants(merchantRepo.countByIsOpenTrue())
+            .pendingMerchants(merchantRepo.countByIsVerifiedFalse())
+            .totalServiceProviders(serviceProviderRepo.count())
+            .activeServiceProviders(serviceProviderRepo.countByIsActiveTrue())
+            .verifiedServiceProviders(serviceProviderRepo.countByIsVerifiedTrue())
+            .pendingServiceProviders(serviceProviderRepo.countByIsVerifiedFalse())
             .urgentGigsToday(jobRepo.countUrgentOpenSince(ManilaTime.today().atStartOfDay()))
             .totalApplications(applicationRepo.count())
             .applicationsByStatus(appsByStatus)
@@ -81,6 +96,131 @@ public class AdminController {
             .openReportsCount(reportRepo.countByStatus(ReportStatus.PENDING))
             .pendingAppealsCount(appealRepo.countByStatus(AppealStatus.PENDING))
             .topBarangays(buildTopBarangays())
+            .build();
+    }
+
+    @GetMapping("/merchants")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Page<AdminCatalogPartnerDTO> merchants(@RequestParam(required = false) String q,
+                                                   @RequestParam(required = false) Boolean verified,
+                                                   @RequestParam(required = false) Boolean active,
+                                                   @RequestParam(defaultValue = "0") int page,
+                                                   @RequestParam(defaultValue = "20") int size) {
+        PageRequest pageable = PageRequest.of(page, Math.min(size, 50), Sort.by(Sort.Order.desc("createdAt")));
+        return merchantRepo.adminSearch(q == null ? "" : q.trim(), verified, active, pageable)
+            .map(merchant -> toAdminMerchantDto(merchant, false));
+    }
+
+    @GetMapping("/merchants/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public AdminCatalogPartnerDTO merchant(@PathVariable Long id) {
+        Merchant merchant = merchantRepo.findWithProductsById(id).orElseThrow();
+        return toAdminMerchantDto(merchant, true);
+    }
+
+    @PatchMapping("/merchants/{id}/moderation")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminCatalogPartnerDTO moderateMerchant(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateCatalogPartnerModerationRequest request) {
+        Merchant merchant = merchantRepo.findById(id).orElseThrow();
+        merchant.setIsVerified(request.getIsVerified());
+        merchant.setIsActive(request.getIsActive());
+        merchant.setUpdatedAt(ManilaTime.now());
+        return toAdminMerchantDto(merchantRepo.save(merchant), false);
+    }
+
+    @GetMapping("/service-providers")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Page<AdminCatalogPartnerDTO> serviceProviders(@RequestParam(required = false) String q,
+                                                          @RequestParam(required = false) Boolean verified,
+                                                          @RequestParam(required = false) Boolean active,
+                                                          @RequestParam(defaultValue = "0") int page,
+                                                          @RequestParam(defaultValue = "20") int size) {
+        PageRequest pageable = PageRequest.of(page, Math.min(size, 50), Sort.by(Sort.Order.desc("createdAt")));
+        return serviceProviderRepo.adminSearch(q == null ? "" : q.trim(), verified, active, pageable)
+            .map(provider -> toAdminServiceProviderDto(provider, false));
+    }
+
+    @GetMapping("/service-providers/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public AdminCatalogPartnerDTO serviceProvider(@PathVariable Long id) {
+        ServiceProvider provider = serviceProviderRepo.findWithPackagesById(id).orElseThrow();
+        return toAdminServiceProviderDto(provider, true);
+    }
+
+    @PatchMapping("/service-providers/{id}/moderation")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminCatalogPartnerDTO moderateServiceProvider(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateCatalogPartnerModerationRequest request) {
+        ServiceProvider provider = serviceProviderRepo.findById(id).orElseThrow();
+        provider.setIsVerified(request.getIsVerified());
+        provider.setIsActive(request.getIsActive());
+        provider.setUpdatedAt(ManilaTime.now());
+        return toAdminServiceProviderDto(serviceProviderRepo.save(provider), false);
+    }
+
+    private AdminCatalogPartnerDTO toAdminMerchantDto(Merchant merchant, boolean includeCatalogItems) {
+        List<AdminCatalogItemDTO> items = includeCatalogItems
+            ? merchant.getProducts().stream().map(product -> AdminCatalogItemDTO.builder()
+                .id(product.getId())
+                .name(product.getName())
+                .description(product.getDescription())
+                .image(product.getImage())
+                .price(product.getPrice())
+                .available(product.getInStock())
+                .build()).toList()
+            : List.of();
+        User owner = merchant.getOwner();
+        return AdminCatalogPartnerDTO.builder()
+            .id(merchant.getId())
+            .ownerId(owner.getId())
+            .ownerName(fullName(owner))
+            .ownerEmail(owner.getEmail())
+            .name(merchant.getName())
+            .category(merchant.getCategory().name())
+            .barangay(merchant.getBarangay())
+            .city(merchant.getCity())
+            .isVerified(merchant.getIsVerified())
+            .isActive(merchant.getIsActive())
+            .isAvailable(merchant.getIsOpen())
+            .catalogItemCount(includeCatalogItems ? (long) items.size() : merchantProductRepo.countByMerchantId(merchant.getId()))
+            .createdAt(merchant.getCreatedAt())
+            .catalogItems(items)
+            .build();
+    }
+
+    private AdminCatalogPartnerDTO toAdminServiceProviderDto(ServiceProvider provider, boolean includeCatalogItems) {
+        List<AdminCatalogItemDTO> items = includeCatalogItems
+            ? provider.getPackages().stream().map(item -> AdminCatalogItemDTO.builder()
+                .id(item.getId())
+                .name(item.getName())
+                .description(item.getDescription())
+                .image(item.getImage())
+                .price(item.getRate())
+                .available(item.getIsActive())
+                .estimatedDuration(item.getEstimatedDuration())
+                .build()).toList()
+            : List.of();
+        User owner = provider.getOwner();
+        return AdminCatalogPartnerDTO.builder()
+            .id(provider.getId())
+            .ownerId(owner.getId())
+            .ownerName(fullName(owner))
+            .ownerEmail(owner.getEmail())
+            .name(provider.getName())
+            .category(provider.getCategory().name())
+            .barangay(provider.getBarangay())
+            .city(provider.getCity())
+            .isVerified(provider.getIsVerified())
+            .isActive(provider.getIsActive())
+            .isAvailable(provider.getIsAvailable())
+            .catalogItemCount(includeCatalogItems ? (long) items.size() : servicePackageRepo.countByProviderId(provider.getId()))
+            .createdAt(provider.getCreatedAt())
+            .catalogItems(items)
             .build();
     }
 
@@ -656,6 +796,12 @@ public class AdminController {
         d.setUpdatedAt(j.getUpdatedAt());
         d.setIsNegotiable(j.getIsNegotiable());
         d.setReportedByMe(false);
+        d.setSourceType(j.getSourceType());
+        d.setVisibility(j.getVisibility());
+        d.setTargetProviderId(j.getTargetProviderId());
+        d.setOrderItems(j.getOrderItems());
+        d.setItemSubtotal(j.getItemSubtotal());
+        d.setServiceFee(j.getServiceFee());
         d.setPosterName(posterSummary != null ? posterSummary.getFullName() : null);
         d.setPosterEmail(poster != null ? poster.getEmail() : null);
         return d;

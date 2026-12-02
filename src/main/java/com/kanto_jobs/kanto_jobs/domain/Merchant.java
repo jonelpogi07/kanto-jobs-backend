@@ -1,0 +1,66 @@
+package com.kanto_jobs.kanto_jobs.domain;
+
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
+import jakarta.persistence.*;
+import lombok.*;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+@Entity
+@Table(name = "merchants", indexes = {
+        @Index(name = "idx_merchant_owner", columnList = "owner_id"),
+        @Index(name = "idx_merchant_barangay_city", columnList = "barangay,city"),
+        @Index(name = "idx_merchant_open", columnList = "is_open"),
+        @Index(name = "idx_merchant_review_status", columnList = "is_verified,is_active")
+}, uniqueConstraints = @UniqueConstraint(name = "uk_merchant_owner", columnNames = "owner_id"))
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class Merchant {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    private User owner;
+    @Column(nullable = false, length = 120)
+    private String name;
+    @Column(length = 500)
+    private String tagline;
+    @Column(length = 1000)
+    private String bannerImage;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private MerchantCategory category;
+    @Column(nullable = false, length = 120)
+    private String barangay;
+    @Column(nullable = false, length = 120)
+    private String city;
+    @Column(name = "is_open", nullable = false)
+    @Builder.Default
+    private Boolean isOpen = true;
+    @Column(name = "is_verified", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean isVerified = false;
+    @Column(name = "is_active", nullable = false, columnDefinition = "boolean default true")
+    @Builder.Default
+    private Boolean isActive = true;
+    @Builder.Default
+    private Double ratingAverage = 0.0;
+    @Builder.Default
+    private Integer ratingCount = 0;
+    @Builder.Default
+    private Integer prepTimeMin = 15;
+    @Builder.Default
+    private Integer prepTimeMax = 20;
+    @Builder.Default
+    private LocalDateTime createdAt = ManilaTime.now();
+    @Builder.Default
+    private LocalDateTime updatedAt = ManilaTime.now();
+    @OneToMany(mappedBy = "merchant", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
+    private List<MerchantProduct> products = new ArrayList<>();
+}

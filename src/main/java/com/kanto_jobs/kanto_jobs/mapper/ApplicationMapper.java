@@ -36,6 +36,12 @@ public final class ApplicationMapper {
             job.setStatus(jp.getStatus());
             job.setBarangay(jp.getBarangay());
             job.setCity(jp.getCity());
+            job.setSourceType(jp.getSourceType());
+            job.setVisibility(jp.getVisibility());
+            job.setTargetProviderId(jp.getTargetProviderId());
+            job.setOrderItems(jp.getOrderItems());
+            job.setItemSubtotal(jp.getItemSubtotal());
+            job.setServiceFee(jp.getServiceFee());
             User poster = jp.getPoster();
             if (poster != null) {
                 job.setPoster(UserMapper.toSummary(poster));

@@ -3,6 +3,7 @@ package com.kanto_jobs.kanto_jobs.repository;
 import com.kanto_jobs.kanto_jobs.domain.JobPost;
 import com.kanto_jobs.kanto_jobs.domain.JobStatus;
 import com.kanto_jobs.kanto_jobs.domain.JobTiming;
+import com.kanto_jobs.kanto_jobs.domain.GigSourceType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -26,6 +27,7 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
     Page<JobPost> findByPosterId(Long posterId, Pageable pageable);
 
     long countByStatus(JobStatus status);
+    long countBySourceType(GigSourceType sourceType);
 
     @Query("SELECT COUNT(j) FROM JobPost j WHERE j.status = com.kanto_jobs.kanto_jobs.domain.JobStatus.OPEN " +
            "AND j.timing = com.kanto_jobs.kanto_jobs.domain.JobTiming.URGENT AND j.createdAt >= :startOfDay")
@@ -106,12 +108,18 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
             "AND (:barangay = '' OR LOWER(TRIM(j.barangay)) = LOWER(TRIM(:barangay))) " +
             "AND (:city = '' OR LOWER(TRIM(j.city)) = LOWER(TRIM(:city))) " +
             "AND (:minPay IS NULL OR j.amount >= :minPay) " +
-            "AND (:compensationTypes IS NULL OR j.compensationType IN :compensationTypes)")
+            "AND (:compensationTypes IS NULL OR j.compensationType IN :compensationTypes) " +
+            "AND (j.visibility IS NULL OR j.visibility = com.kanto_jobs.kanto_jobs.domain.GigVisibility.PUBLIC " +
+            "  OR :isAdmin = true OR j.poster.id = :viewerId " +
+            "  OR (:providerId IS NOT NULL AND j.targetProviderId = :providerId))")
     Page<JobPost> searchOpenJobs(@Param("q") String q,
                                  @Param("category") com.kanto_jobs.kanto_jobs.domain.JobCategory category,
                                  @Param("barangay") String barangay,
                                  @Param("city") String city,
                                  @Param("minPay") Double minPay,
                                  @Param("compensationTypes") List<com.kanto_jobs.kanto_jobs.domain.CompensationType> compensationTypes,
+                                 @Param("viewerId") Long viewerId,
+                                 @Param("providerId") Long providerId,
+                                 @Param("isAdmin") boolean isAdmin,
                                  Pageable pageable);
 }

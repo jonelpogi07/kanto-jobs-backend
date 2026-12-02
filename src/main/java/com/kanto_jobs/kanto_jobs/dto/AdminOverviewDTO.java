@@ -23,6 +23,16 @@ public class AdminOverviewDTO {
     private Long inProgressGigs;
     private Long completedGigs;
     private Long cancelledGigs;
+    private Long merchantGigs;
+    private Long serviceGigs;
+    private Long totalMerchants;
+    private Long activeMerchants;
+    private Long openMerchants;
+    private Long pendingMerchants;
+    private Long totalServiceProviders;
+    private Long activeServiceProviders;
+    private Long verifiedServiceProviders;
+    private Long pendingServiceProviders;
     private Long urgentGigsToday;
 
     // Application counts

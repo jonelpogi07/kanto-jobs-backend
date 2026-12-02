@@ -1,0 +1,188 @@
+package com.kanto_jobs.kanto_jobs.controller;
+
+import com.kanto_jobs.kanto_jobs.common.CurrentUser;
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
+import com.kanto_jobs.kanto_jobs.domain.Merchant;
+import com.kanto_jobs.kanto_jobs.domain.MerchantCategory;
+import com.kanto_jobs.kanto_jobs.domain.MerchantProduct;
+import com.kanto_jobs.kanto_jobs.domain.Role;
+import com.kanto_jobs.kanto_jobs.domain.User;
+import com.kanto_jobs.kanto_jobs.dto.*;
+import com.kanto_jobs.kanto_jobs.mapper.MerchantMapper;
+import com.kanto_jobs.kanto_jobs.repository.MerchantProductRepository;
+import com.kanto_jobs.kanto_jobs.repository.MerchantRepository;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@RequestMapping("/api/v1/merchants")
+@RequiredArgsConstructor
+public class MerchantController {
+    private final MerchantRepository merchantRepo;
+    private final MerchantProductRepository productRepo;
+    private final CurrentUser currentUser;
+
+    @GetMapping
+    public Page<MerchantDTO> search(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) MerchantCategory category,
+            @RequestParam(required = false) String barangay,
+            @RequestParam(required = false) String city,
+            @RequestParam(required = false) Boolean isOpen,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return merchantRepo.search(
+                clean(q), category, clean(barangay), clean(city), isOpen,
+                PageRequest.of(page, Math.min(size, 50), Sort.by(Sort.Order.asc("name"))))
+            .map(merchant -> MerchantMapper.toDto(merchant, false));
+    }
+
+    @GetMapping("/me")
+    public MerchantDTO mine() {
+        Long ownerId = currentUser.get().getId();
+        return merchantRepo.findWithProductsById(merchantRepo.findByOwnerId(ownerId)
+                .map(Merchant::getId).orElse(-1L))
+            .map(merchant -> MerchantMapper.toDto(merchant, true))
+            .orElse(null);
+    }
+
+    @GetMapping("/{id}")
+    public MerchantDTO get(@PathVariable Long id) {
+        Merchant merchant = merchantRepo.findWithProductsById(id).orElseThrow();
+        if ((!Boolean.TRUE.equals(merchant.getIsVerified()) || !Boolean.TRUE.equals(merchant.getIsActive()))
+                && !canManageHiddenProfile(merchant.getOwner().getId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return MerchantMapper.toDto(merchant, true);
+    }
+
+    @PostMapping
+    @Transactional
+    public MerchantDTO create(@Valid @RequestBody CreateMerchantRequest request) {
+        User owner = currentUser.requireNonAdmin();
+        if (merchantRepo.findByOwnerId(owner.getId()).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have a merchant profile");
+        }
+        Merchant merchant = Merchant.builder()
+                .owner(owner)
+                .name(request.getName().trim())
+                .tagline(request.getTagline())
+                .bannerImage(request.getBannerImage())
+                .category(request.getCategory())
+                .barangay(request.getBarangay().trim())
+                .city(request.getCity().trim())
+                .isOpen(request.getIsOpen() != null ? request.getIsOpen() : true)
+                .prepTimeMin(request.getPrepTimeMin() != null ? request.getPrepTimeMin() : 15)
+                .prepTimeMax(request.getPrepTimeMax() != null ? request.getPrepTimeMax() : 20)
+                .build();
+        merchantRepo.save(merchant);
+        return MerchantMapper.toDto(merchant, true);
+    }
+
+    @PutMapping("/{id}")
+    @Transactional
+    public MerchantDTO update(@PathVariable Long id, @Valid @RequestBody UpdateMerchantRequest request) {
+        Merchant merchant = getOwnedMerchant(id);
+        merchant.setName(request.getName().trim());
+        merchant.setTagline(request.getTagline());
+        merchant.setBannerImage(request.getBannerImage());
+        merchant.setCategory(request.getCategory());
+        merchant.setBarangay(request.getBarangay().trim());
+        merchant.setCity(request.getCity().trim());
+        merchant.setIsOpen(request.getIsOpen());
+        merchant.setPrepTimeMin(request.getPrepTimeMin());
+        merchant.setPrepTimeMax(request.getPrepTimeMax());
+        merchant.setUpdatedAt(ManilaTime.now());
+        return MerchantMapper.toDto(merchantRepo.save(merchant), true);
+    }
+
+    @DeleteMapping("/{id}")
+    @Transactional
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable Long id) {
+        merchantRepo.delete(getOwnedMerchant(id));
+    }
+
+    @PostMapping("/{id}/products")
+    @Transactional
+    public MerchantProductDTO addProduct(@PathVariable Long id, @Valid @RequestBody MerchantProductRequest request) {
+        Merchant merchant = getOwnedMerchant(id);
+        MerchantProduct product = newProduct(merchant, request);
+        return MerchantMapper.toProductDto(productRepo.save(product));
+    }
+
+    @PutMapping("/{id}/products/{productId}")
+    @Transactional
+    public MerchantProductDTO updateProduct(@PathVariable Long id, @PathVariable Long productId,
+                                             @Valid @RequestBody MerchantProductRequest request) {
+        Merchant merchant = getOwnedMerchant(id);
+        MerchantProduct product = productRepo.findByIdAndMerchantId(productId, merchant.getId()).orElseThrow();
+        product.setName(request.getName().trim());
+        product.setDescription(request.getDescription());
+        product.setImage(request.getImage());
+        product.setPrice(request.getPrice());
+        if (request.getInStock() != null) product.setInStock(request.getInStock());
+        if (request.getSortOrder() != null) product.setSortOrder(request.getSortOrder());
+        product.setUpdatedAt(ManilaTime.now());
+        return MerchantMapper.toProductDto(productRepo.save(product));
+    }
+
+    @DeleteMapping("/{id}/products/{productId}")
+    @Transactional
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteProduct(@PathVariable Long id, @PathVariable Long productId) {
+        Merchant merchant = getOwnedMerchant(id);
+        productRepo.delete(productRepo.findByIdAndMerchantId(productId, merchant.getId()).orElseThrow());
+    }
+
+    @PutMapping("/{id}/products/{productId}/stock")
+    @Transactional
+    public MerchantProductDTO setStock(@PathVariable Long id, @PathVariable Long productId,
+                                        @RequestBody(required = false) java.util.Map<String, Boolean> body) {
+        Merchant merchant = getOwnedMerchant(id);
+        Boolean inStock = body != null ? body.get("inStock") : null;
+        if (inStock == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "inStock is required");
+        }
+        MerchantProduct product = productRepo.findByIdAndMerchantId(productId, merchant.getId()).orElseThrow();
+        product.setInStock(inStock);
+        product.setUpdatedAt(ManilaTime.now());
+        return MerchantMapper.toProductDto(productRepo.save(product));
+    }
+
+    private Merchant getOwnedMerchant(Long id) {
+        Merchant merchant = merchantRepo.findById(id).orElseThrow();
+        if (!merchant.getOwner().getId().equals(currentUser.requireNonAdmin().getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner can manage this merchant");
+        }
+        return merchant;
+    }
+
+    private boolean canManageHiddenProfile(Long ownerId) {
+        User viewer = currentUser.getOrNull();
+        return viewer != null && (viewer.getRole() == Role.ADMIN || viewer.getId().equals(ownerId));
+    }
+
+    private static MerchantProduct newProduct(Merchant merchant, MerchantProductRequest request) {
+        return MerchantProduct.builder()
+                .merchant(merchant)
+                .name(request.getName().trim())
+                .description(request.getDescription())
+                .image(request.getImage())
+                .price(request.getPrice())
+                .inStock(request.getInStock() != null ? request.getInStock() : true)
+                .sortOrder(request.getSortOrder() != null ? request.getSortOrder() : 0)
+                .build();
+    }
+
+    private static String clean(String value) {
+        return value == null ? "" : value.trim();
+    }
+}

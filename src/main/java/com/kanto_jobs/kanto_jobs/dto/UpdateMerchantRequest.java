@@ -1,0 +1,20 @@
+package com.kanto_jobs.kanto_jobs.dto;
+
+import com.kanto_jobs.kanto_jobs.domain.MerchantCategory;
+import jakarta.validation.constraints.*;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class UpdateMerchantRequest {
+    @NotBlank @Size(max = 120) private String name;
+    @Size(max = 500) private String tagline;
+    @Size(max = 1000) private String bannerImage;
+    @NotNull private MerchantCategory category;
+    @NotBlank @Size(max = 120) private String barangay;
+    @NotBlank @Size(max = 120) private String city;
+    @NotNull private Boolean isOpen;
+    @NotNull @Min(1) @Max(1440) private Integer prepTimeMin;
+    @NotNull @Min(1) @Max(1440) private Integer prepTimeMax;
+}
