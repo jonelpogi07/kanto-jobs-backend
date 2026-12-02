@@ -86,6 +86,7 @@ public class MerchantController {
                 .isOpen(request.getIsOpen() != null ? request.getIsOpen() : true)
                 .prepTimeMin(request.getPrepTimeMin() != null ? request.getPrepTimeMin() : 15)
                 .prepTimeMax(request.getPrepTimeMax() != null ? request.getPrepTimeMax() : 20)
+                .gigPostCost(request.getGigPostCost())
                 .build();
         merchantRepo.save(merchant);
         return MerchantMapper.toDto(merchant, true);
@@ -104,6 +105,7 @@ public class MerchantController {
         merchant.setIsOpen(request.getIsOpen());
         merchant.setPrepTimeMin(request.getPrepTimeMin());
         merchant.setPrepTimeMax(request.getPrepTimeMax());
+        if (request.getGigPostCost() != null) merchant.setGigPostCost(request.getGigPostCost());
         merchant.setUpdatedAt(ManilaTime.now());
         return MerchantMapper.toDto(merchantRepo.save(merchant), true);
     }

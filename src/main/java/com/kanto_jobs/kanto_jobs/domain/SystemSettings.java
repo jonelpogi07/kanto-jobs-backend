@@ -21,9 +21,6 @@ public class SystemSettings {
     private Integer standardGigPostCost = 1;
     @Column(nullable = false)
     @Builder.Default
-    private Integer merchantServiceGigPostCost = 1;
-    @Column(nullable = false)
-    @Builder.Default
     private Boolean merchantsEnabled = true;
     @Column(nullable = false)
     @Builder.Default

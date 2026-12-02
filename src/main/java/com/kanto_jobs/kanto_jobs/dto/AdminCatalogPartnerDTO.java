@@ -25,4 +25,5 @@ public class AdminCatalogPartnerDTO {
     private List<AdminCatalogItemDTO> catalogItems;
     private Integer completionGigCoinsDeduction;
     private Integer gigCoinsBalance;
+    private Integer gigPostCost;
 }

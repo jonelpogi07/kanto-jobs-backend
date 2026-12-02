@@ -17,4 +17,5 @@ public class CreateMerchantRequest {
     private Boolean isOpen;
     @Min(1) @Max(1440) private Integer prepTimeMin;
     @Min(1) @Max(1440) private Integer prepTimeMax;
+    @Min(0) @Max(100) private Integer gigPostCost;
 }

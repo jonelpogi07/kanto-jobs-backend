@@ -72,6 +72,8 @@ public class JobPost {
     private LocalDateTime refundedAt;
     @Builder.Default
     private Boolean gigCoinCompletionProcessed = false;
+    /** GigCoins actually charged to post this gig, used to refund the exact amount on cancellation. */
+    private Integer gigPostCost;
 
     @PostLoad
     @PrePersist

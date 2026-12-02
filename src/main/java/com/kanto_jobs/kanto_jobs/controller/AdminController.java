@@ -70,7 +70,6 @@ public class AdminController {
         com.kanto_jobs.kanto_jobs.domain.SystemSettings updated = systemSettingsService.update(settings -> {
             if (request.getNewAccountFreeGigCoins() != null) settings.setNewAccountFreeGigCoins(request.getNewAccountFreeGigCoins());
             if (request.getStandardGigPostCost() != null) settings.setStandardGigPostCost(request.getStandardGigPostCost());
-            if (request.getMerchantServiceGigPostCost() != null) settings.setMerchantServiceGigPostCost(request.getMerchantServiceGigPostCost());
             if (request.getMerchantsEnabled() != null) settings.setMerchantsEnabled(request.getMerchantsEnabled());
             if (request.getServicesEnabled() != null) settings.setServicesEnabled(request.getServicesEnabled());
             return settings;
@@ -99,6 +98,30 @@ public class AdminController {
             @Valid @RequestBody UpdateCompletionDeductionRequest request) {
         ServiceProvider provider = serviceProviderRepo.findById(id).orElseThrow();
         provider.setCompletionGigCoinsDeduction(request.getCompletionGigCoinsDeduction());
+        provider.setUpdatedAt(ManilaTime.now());
+        return toAdminServiceProviderDto(serviceProviderRepo.save(provider), false);
+    }
+
+    @PatchMapping("/merchants/{id}/gig-post-cost")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminCatalogPartnerDTO updateMerchantGigPostCost(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateGigPostCostRequest request) {
+        Merchant merchant = merchantRepo.findById(id).orElseThrow();
+        merchant.setGigPostCost(request.getGigPostCost());
+        merchant.setUpdatedAt(ManilaTime.now());
+        return toAdminMerchantDto(merchantRepo.save(merchant), false);
+    }
+
+    @PatchMapping("/service-providers/{id}/gig-post-cost")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminCatalogPartnerDTO updateServiceProviderGigPostCost(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateGigPostCostRequest request) {
+        ServiceProvider provider = serviceProviderRepo.findById(id).orElseThrow();
+        provider.setGigPostCost(request.getGigPostCost());
         provider.setUpdatedAt(ManilaTime.now());
         return toAdminServiceProviderDto(serviceProviderRepo.save(provider), false);
     }
@@ -215,7 +238,6 @@ public class AdminController {
         return SystemSettingsDTO.builder()
             .newAccountFreeGigCoins(settings.getNewAccountFreeGigCoins())
             .standardGigPostCost(settings.getStandardGigPostCost())
-            .merchantServiceGigPostCost(settings.getMerchantServiceGigPostCost())
             .merchantsEnabled(Boolean.TRUE.equals(settings.getMerchantsEnabled()))
             .servicesEnabled(Boolean.TRUE.equals(settings.getServicesEnabled()))
             .updatedAt(settings.getUpdatedAt())
@@ -251,7 +273,8 @@ public class AdminController {
             .createdAt(merchant.getCreatedAt())
             .catalogItems(items)
             .completionGigCoinsDeduction(merchant.getCompletionGigCoinsDeduction())
-            .gigCoinsBalance(merchant.getGigCoinsBalance())
+            .gigCoinsBalance(owner.getGigCoins() != null ? owner.getGigCoins() : 0)
+            .gigPostCost(merchant.getGigPostCost())
             .build();
     }
 
@@ -284,7 +307,8 @@ public class AdminController {
             .createdAt(provider.getCreatedAt())
             .catalogItems(items)
             .completionGigCoinsDeduction(provider.getCompletionGigCoinsDeduction())
-            .gigCoinsBalance(provider.getGigCoinsBalance())
+            .gigCoinsBalance(owner.getGigCoins() != null ? owner.getGigCoins() : 0)
+            .gigPostCost(provider.getGigPostCost())
             .build();
     }
 
@@ -805,6 +829,8 @@ public class AdminController {
             .completedGigs(u.getCompletedGigs() != null ? u.getCompletedGigs() : 0)
             .ratingAverage(u.getRatingAverage() != null ? u.getRatingAverage() : 0.0)
             .enabled(u.getEnabled() != null ? u.getEnabled() : Boolean.TRUE)
+            .isMerchant(merchantRepo.findByOwnerId(u.getId()).isPresent())
+            .isServiceProvider(serviceProviderRepo.findByOwnerId(u.getId()).isPresent())
             .createdAt(u.getCreatedAt())
             .build();
     }

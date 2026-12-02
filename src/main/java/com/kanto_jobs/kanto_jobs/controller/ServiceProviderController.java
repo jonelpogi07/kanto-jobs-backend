@@ -85,6 +85,7 @@ public class ServiceProviderController {
                 .isAvailable(request.getIsAvailable() != null ? request.getIsAvailable() : true)
                 .responseTimeEstimate(request.getResponseTimeEstimate())
                 .startingRate(request.getStartingRate() != null ? request.getStartingRate() : 350.0)
+                .gigPostCost(request.getGigPostCost())
                 .build();
         providerRepo.save(provider);
         return ServiceProviderMapper.toDto(provider, true);
@@ -103,6 +104,7 @@ public class ServiceProviderController {
         provider.setIsAvailable(request.getIsAvailable());
         provider.setResponseTimeEstimate(request.getResponseTimeEstimate());
         provider.setStartingRate(request.getStartingRate());
+        if (request.getGigPostCost() != null) provider.setGigPostCost(request.getGigPostCost());
         provider.setUpdatedAt(ManilaTime.now());
         return ServiceProviderMapper.toDto(providerRepo.save(provider), true);
     }

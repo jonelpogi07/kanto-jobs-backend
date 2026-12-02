@@ -35,6 +35,7 @@ public final class MerchantMapper {
                 .ratingCount(merchant.getRatingCount())
                 .prepTimeMin(merchant.getPrepTimeMin())
                 .prepTimeMax(merchant.getPrepTimeMax())
+                .gigPostCost(merchant.getGigPostCost())
                 .createdAt(merchant.getCreatedAt())
                 .updatedAt(merchant.getUpdatedAt())
                 .products(products)

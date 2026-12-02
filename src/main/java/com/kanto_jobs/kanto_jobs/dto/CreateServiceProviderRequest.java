@@ -17,4 +17,5 @@ public class CreateServiceProviderRequest {
     private Boolean isAvailable;
     @Size(max = 120) private String responseTimeEstimate;
     @DecimalMin("0.0") private Double startingRate;
+    @Min(0) @Max(100) private Integer gigPostCost;
 }

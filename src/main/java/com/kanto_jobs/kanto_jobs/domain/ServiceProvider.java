@@ -59,9 +59,8 @@ public class ServiceProvider {
     @Column(name = "completion_gig_coins_deduction", nullable = false, columnDefinition = "integer default 0")
     @Builder.Default
     private Integer completionGigCoinsDeduction = 0;
-    @Column(name = "gig_coins_balance", nullable = false, columnDefinition = "integer default 0")
-    @Builder.Default
-    private Integer gigCoinsBalance = 0;
+    @Column(name = "gig_post_cost", columnDefinition = "integer")
+    private Integer gigPostCost;
     @Builder.Default
     private LocalDateTime createdAt = ManilaTime.now();
     @Builder.Default
@@ -73,6 +72,5 @@ public class ServiceProvider {
     @PrePersist
     private void applyGigCoinDefaults() {
         if (completionGigCoinsDeduction == null) completionGigCoinsDeduction = 0;
-        if (gigCoinsBalance == null) gigCoinsBalance = 0;
     }
 }

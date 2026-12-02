@@ -35,6 +35,7 @@ public final class ServiceProviderMapper {
                 .ratingCount(provider.getRatingCount())
                 .responseTimeEstimate(provider.getResponseTimeEstimate())
                 .startingRate(provider.getStartingRate())
+                .gigPostCost(provider.getGigPostCost())
                 .createdAt(provider.getCreatedAt())
                 .updatedAt(provider.getUpdatedAt())
                 .packages(packages)

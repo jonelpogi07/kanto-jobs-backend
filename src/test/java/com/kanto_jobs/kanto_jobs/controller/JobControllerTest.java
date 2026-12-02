@@ -127,7 +127,7 @@ class JobControllerTest {
         when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         SystemSettingsService settings = mock(SystemSettingsService.class);
         when(settings.isMerchantsEnabled()).thenReturn(true);
-        when(settings.getMerchantServiceGigPostCost()).thenReturn(1);
+        when(settings.getStandardGigPostCost()).thenReturn(1);
         GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
         when(ledger.debitUser(eq(poster), eq(1), any(), any(), isNull(), any()))
             .thenAnswer(invocation -> {
@@ -192,7 +192,7 @@ class JobControllerTest {
         when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         SystemSettingsService settings = mock(SystemSettingsService.class);
         when(settings.isServicesEnabled()).thenReturn(true);
-        when(settings.getMerchantServiceGigPostCost()).thenReturn(1);
+        when(settings.getStandardGigPostCost()).thenReturn(1);
         GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
         when(ledger.debitUser(eq(poster), eq(1), any(), any(), isNull(), any()))
             .thenAnswer(invocation -> {

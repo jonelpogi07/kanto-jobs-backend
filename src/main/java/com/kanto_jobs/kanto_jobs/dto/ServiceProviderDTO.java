@@ -25,6 +25,7 @@ public class ServiceProviderDTO {
     private Integer ratingCount;
     private String responseTimeEstimate;
     private Double startingRate;
+    private Integer gigPostCost;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private List<ServicePackageDTO> packages;

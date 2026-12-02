@@ -20,5 +20,7 @@ public class AdminUserDTO {
     private Integer completedGigs;
     private Double ratingAverage;
     private Boolean enabled;
+    private Boolean isMerchant;
+    private Boolean isServiceProvider;
     private LocalDateTime createdAt;
 }

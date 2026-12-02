@@ -122,7 +122,7 @@ public class JobController {
             .timing(req.getTiming())
             .scheduledAt(req.getScheduledAt()).estimatedDuration(req.getEstimatedDuration())
             .images(req.getImages()).isNegotiable(req.getIsNegotiable())
-            .poster(u).status(JobStatus.OPEN).build();
+            .poster(u).status(JobStatus.OPEN).gigPostCost(cost).build();
         jobRepo.save(j);
         return toDto(j);
     }
@@ -133,7 +133,6 @@ public class JobController {
         if (!systemSettingsService.isMerchantsEnabled()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Merchant gigs are currently disabled");
         }
-        User poster = lockPosterForGig(TransactionType.MERCHANT_GIG_POST, "Merchant gig post");
         Merchant merchant = merchantRepo.findWithProductsById(req.getMerchantId()).orElseThrow();
         if (!Boolean.TRUE.equals(merchant.getIsVerified()) || !Boolean.TRUE.equals(merchant.getIsActive())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This merchant is not currently approved for orders");
@@ -141,6 +140,8 @@ public class JobController {
         if (!Boolean.TRUE.equals(merchant.getIsOpen())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This merchant is currently closed");
         }
+        int postCost = resolveGigPostCost(merchant.getGigPostCost());
+        User poster = lockPosterForGig(TransactionType.MERCHANT_GIG_POST, "Merchant gig post", postCost);
         Map<Long, MerchantProduct> productsById = merchant.getProducts().stream()
             .collect(Collectors.toMap(MerchantProduct::getId, product -> product));
         Set<Long> selectedIds = new java.util.HashSet<>();
@@ -181,6 +182,7 @@ public class JobController {
             .sourceType(GigSourceType.MERCHANT)
             .visibility(GigVisibility.PUBLIC)
             .targetProviderId(merchant.getId())
+            .gigPostCost(postCost)
             .orderItems(orderItems)
             .itemSubtotal(itemSubtotal)
             .serviceFee(runnerFee)
@@ -195,7 +197,6 @@ public class JobController {
         if (!systemSettingsService.isServicesEnabled()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Service bookings are currently disabled");
         }
-        User poster = lockPosterForGig(TransactionType.SERVICE_GIG_POST, "Service gig post");
         ServiceProvider provider = serviceProviderRepo.findWithPackagesById(req.getProviderId()).orElseThrow();
         if (!Boolean.TRUE.equals(provider.getIsVerified()) || !Boolean.TRUE.equals(provider.getIsActive())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This service provider is not currently approved for bookings");
@@ -203,6 +204,8 @@ public class JobController {
         if (!Boolean.TRUE.equals(provider.getIsAvailable())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This service provider is currently unavailable");
         }
+        int postCost = resolveGigPostCost(provider.getGigPostCost());
+        User poster = lockPosterForGig(TransactionType.SERVICE_GIG_POST, "Service gig post", postCost);
         if (provider.getOwner().getId().equals(poster.getId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot book your own service profile");
         }
@@ -249,6 +252,7 @@ public class JobController {
             .sourceType(GigSourceType.SERVICE)
             .visibility(GigVisibility.DIRECT)
             .targetProviderId(provider.getId())
+            .gigPostCost(postCost)
             .orderItems(selectedPackages)
             .itemSubtotal(0.0)
             .serviceFee(serviceFee)
@@ -329,8 +333,8 @@ public class JobController {
         
         // Refund the posting cost if no applicants have applied
         if ((j.getApplicantCount() == null || j.getApplicantCount() == 0) && j.getStatus() == JobStatus.OPEN) {
-            int refund = j.getSourceType() == GigSourceType.MERCHANT || j.getSourceType() == GigSourceType.SERVICE
-                ? systemSettingsService.getMerchantServiceGigPostCost()
+            int refund = j.getGigPostCost() != null
+                ? j.getGigPostCost()
                 : systemSettingsService.getStandardGigPostCost();
             gigCoinLedgerService.creditUser(poster, refund, TransactionType.GIG_CANCEL_REFUND,
                 "Gig cancellation refund for gig #" + j.getId(), j, poster.getEmail());
@@ -511,21 +515,24 @@ public class JobController {
                 int deduction = merchant.getCompletionGigCoinsDeduction() == null
                     ? 0 : merchant.getCompletionGigCoinsDeduction();
                 if (deduction > 0) {
-                    try {
-                        gigCoinLedgerService.debitMerchant(merchant, deduction,
-                            TransactionType.COMPLETION_DEDUCTION_MERCHANT,
-                            "Completion fee for gig #" + job.getId() + " (" + merchant.getName() + ")",
-                            job, "system");
-                    } catch (InsufficientGigCoinsException e) {
-                        int available = merchant.getGigCoinsBalance() == null ? 0 : merchant.getGigCoinsBalance();
-                        if (available > 0) {
-                            gigCoinLedgerService.debitMerchant(merchant, available,
+                    User owner = userRepo.findByIdForUpdate(merchant.getOwner().getId()).orElse(null);
+                    if (owner != null) {
+                        try {
+                            gigCoinLedgerService.debitUser(owner, deduction,
                                 TransactionType.COMPLETION_DEDUCTION_MERCHANT,
-                                "Completion fee (partial - insufficient balance) for gig #" + job.getId(),
+                                "Completion fee for gig #" + job.getId() + " (" + merchant.getName() + ")",
                                 job, "system");
+                        } catch (InsufficientGigCoinsException e) {
+                            int available = owner.getGigCoins() == null ? 0 : owner.getGigCoins();
+                            if (available > 0) {
+                                gigCoinLedgerService.debitUser(owner, available,
+                                    TransactionType.COMPLETION_DEDUCTION_MERCHANT,
+                                    "Completion fee (partial - insufficient balance) for gig #" + job.getId(),
+                                    job, "system");
+                            }
+                            log.warn("Owner {} of merchant {} had insufficient GigCoins ({}) for completion deduction of {} on gig {}",
+                                owner.getId(), merchant.getId(), available, deduction, job.getId());
                         }
-                        log.warn("Merchant {} had insufficient GigCoins ({}) for completion deduction of {} on gig {}",
-                            merchant.getId(), available, deduction, job.getId());
                     }
                 }
             }
@@ -537,21 +544,24 @@ public class JobController {
                 int deduction = provider.getCompletionGigCoinsDeduction() == null
                     ? 0 : provider.getCompletionGigCoinsDeduction();
                 if (deduction > 0) {
-                    try {
-                        gigCoinLedgerService.debitServiceProvider(provider, deduction,
-                            TransactionType.COMPLETION_DEDUCTION_SERVICE,
-                            "Completion fee for gig #" + job.getId() + " (" + provider.getName() + ")",
-                            job, "system");
-                    } catch (InsufficientGigCoinsException e) {
-                        int available = provider.getGigCoinsBalance() == null ? 0 : provider.getGigCoinsBalance();
-                        if (available > 0) {
-                            gigCoinLedgerService.debitServiceProvider(provider, available,
+                    User owner = userRepo.findByIdForUpdate(provider.getOwner().getId()).orElse(null);
+                    if (owner != null) {
+                        try {
+                            gigCoinLedgerService.debitUser(owner, deduction,
                                 TransactionType.COMPLETION_DEDUCTION_SERVICE,
-                                "Completion fee (partial - insufficient balance) for gig #" + job.getId(),
+                                "Completion fee for gig #" + job.getId() + " (" + provider.getName() + ")",
                                 job, "system");
+                        } catch (InsufficientGigCoinsException e) {
+                            int available = owner.getGigCoins() == null ? 0 : owner.getGigCoins();
+                            if (available > 0) {
+                                gigCoinLedgerService.debitUser(owner, available,
+                                    TransactionType.COMPLETION_DEDUCTION_SERVICE,
+                                    "Completion fee (partial - insufficient balance) for gig #" + job.getId(),
+                                    job, "system");
+                            }
+                            log.warn("Owner {} of service provider {} had insufficient GigCoins ({}) for completion deduction of {} on gig {}",
+                                owner.getId(), provider.getId(), available, deduction, job.getId());
                         }
-                        log.warn("Service provider {} had insufficient GigCoins ({}) for completion deduction of {} on gig {}",
-                            provider.getId(), available, deduction, job.getId());
                     }
                 }
             }
@@ -561,10 +571,9 @@ public class JobController {
         jobRepo.save(job);
     }
 
-    private User lockPosterForGig(TransactionType type, String descriptionPrefix) {
+    private User lockPosterForGig(TransactionType type, String descriptionPrefix, int cost) {
         User authenticated = currentUser.requireNonAdmin();
         User poster = userRepo.findByIdForUpdate(authenticated.getId()).orElseThrow();
-        int cost = systemSettingsService.getMerchantServiceGigPostCost();
         try {
             gigCoinLedgerService.debitUser(poster, cost, type,
                 descriptionPrefix + ": " + cost + " GigCoin" + (cost == 1 ? "" : "s"),
@@ -574,6 +583,11 @@ public class JobController {
                 HttpStatus.FORBIDDEN, "Insufficient GigCoins to post a gig (" + cost + " GigCoin" + (cost == 1 ? "" : "s") + " required)");
         }
         return userRepo.save(poster);
+    }
+
+    /** Resolve the effective gig post cost: a per-partner override when set, otherwise the standard cost. */
+    private int resolveGigPostCost(Integer perPartnerCost) {
+        return perPartnerCost != null ? perPartnerCost : systemSettingsService.getStandardGigPostCost();
     }
 
     private boolean canView(JobPost job) {
