@@ -1,0 +1,30 @@
+package com.kanto_jobs.kanto_jobs.controller;
+
+import com.kanto_jobs.kanto_jobs.domain.SystemSettings;
+import com.kanto_jobs.kanto_jobs.dto.SystemSettingsDTO;
+import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/settings")
+@RequiredArgsConstructor
+public class SettingsController {
+    private final SystemSettingsService settingsService;
+
+    @GetMapping
+    public SystemSettingsDTO get() {
+        SystemSettings s = settingsService.getOrCreate();
+        return SystemSettingsDTO.builder()
+            .newAccountFreeGigCoins(s.getNewAccountFreeGigCoins())
+            .standardGigPostCost(s.getStandardGigPostCost())
+            .merchantServiceGigPostCost(s.getMerchantServiceGigPostCost())
+            .merchantsEnabled(Boolean.TRUE.equals(s.getMerchantsEnabled()))
+            .servicesEnabled(Boolean.TRUE.equals(s.getServicesEnabled()))
+            .updatedAt(s.getUpdatedAt())
+            .updatedBy(s.getUpdatedBy())
+            .build();
+    }
+}

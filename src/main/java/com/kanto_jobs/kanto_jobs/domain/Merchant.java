@@ -56,6 +56,12 @@ public class Merchant {
     private Integer prepTimeMin = 15;
     @Builder.Default
     private Integer prepTimeMax = 20;
+    @Column(name = "completion_gig_coins_deduction", nullable = false, columnDefinition = "integer default 0")
+    @Builder.Default
+    private Integer completionGigCoinsDeduction = 0;
+    @Column(name = "gig_coins_balance", nullable = false, columnDefinition = "integer default 0")
+    @Builder.Default
+    private Integer gigCoinsBalance = 0;
     @Builder.Default
     private LocalDateTime createdAt = ManilaTime.now();
     @Builder.Default
@@ -63,4 +69,10 @@ public class Merchant {
     @OneToMany(mappedBy = "merchant", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<MerchantProduct> products = new ArrayList<>();
+
+    @PrePersist
+    private void applyGigCoinDefaults() {
+        if (completionGigCoinsDeduction == null) completionGigCoinsDeduction = 0;
+        if (gigCoinsBalance == null) gigCoinsBalance = 0;
+    }
 }

@@ -23,6 +23,8 @@ import com.kanto_jobs.kanto_jobs.dto.CreateOrderItemRequest;
 import com.kanto_jobs.kanto_jobs.dto.CreateServiceGigRequest;
 import com.kanto_jobs.kanto_jobs.repository.*;
 import com.kanto_jobs.kanto_jobs.service.ChatNotificationService;
+import com.kanto_jobs.kanto_jobs.service.GigCoinLedgerService;
+import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -55,7 +57,8 @@ class JobControllerTest {
         JobController controller = new JobController(
             jobRepository, userRepository, applicationRepository, reportRepository, reviewRepository,
             currentUser, notifications, merchantRepository, merchantProductRepository,
-            serviceProviderRepository, servicePackageRepository);
+            serviceProviderRepository, servicePackageRepository,
+            mock(SystemSettingsService.class), mock(GigCoinLedgerService.class));
         User gigster = User.builder().id(15L).firstName("Kai").lastName("Santos").build();
         JobPost job = JobPost.builder().id(8L).title("Garden cleanup").build();
         when(currentUser.requireNonAdmin()).thenReturn(gigster);
@@ -122,11 +125,21 @@ class JobControllerTest {
             .products(java.util.List.of(product)).build();
         when(merchantRepository.findWithProductsById(7L)).thenReturn(Optional.of(merchant));
         when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        SystemSettingsService settings = mock(SystemSettingsService.class);
+        when(settings.isMerchantsEnabled()).thenReturn(true);
+        when(settings.getMerchantServiceGigPostCost()).thenReturn(1);
+        GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
+        when(ledger.debitUser(eq(poster), eq(1), any(), any(), isNull(), any()))
+            .thenAnswer(invocation -> {
+                poster.setGigCoins(poster.getGigCoins() - 1);
+                return poster.getGigCoins();
+            });
         JobController controller = new JobController(
             jobRepository, userRepository, mock(ApplicationRepository.class), mock(ReportRepository.class),
             mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
             merchantRepository, mock(MerchantProductRepository.class), mock(ServiceProviderRepository.class),
-            mock(ServicePackageRepository.class));
+            mock(ServicePackageRepository.class),
+            settings, ledger);
         CreateOrderItemRequest selectedItem = new CreateOrderItemRequest();
         selectedItem.setProductId(55L);
         selectedItem.setQuantity(2);
@@ -177,10 +190,20 @@ class JobControllerTest {
             .isAvailable(true).isVerified(true).isActive(true).packages(java.util.List.of(servicePackage)).build();
         when(serviceProviderRepository.findWithPackagesById(12L)).thenReturn(Optional.of(provider));
         when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        SystemSettingsService settings = mock(SystemSettingsService.class);
+        when(settings.isServicesEnabled()).thenReturn(true);
+        when(settings.getMerchantServiceGigPostCost()).thenReturn(1);
+        GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
+        when(ledger.debitUser(eq(poster), eq(1), any(), any(), isNull(), any()))
+            .thenAnswer(invocation -> {
+                poster.setGigCoins(poster.getGigCoins() - 1);
+                return poster.getGigCoins();
+            });
         JobController controller = new JobController(
             jobRepository, userRepository, applicationRepository, mock(ReportRepository.class),
             mock(ReviewRepository.class), currentUser, notifications, mock(MerchantRepository.class),
-            mock(MerchantProductRepository.class), serviceProviderRepository, mock(ServicePackageRepository.class));
+            mock(MerchantProductRepository.class), serviceProviderRepository, mock(ServicePackageRepository.class),
+            settings, ledger);
         CreateServiceGigRequest request = new CreateServiceGigRequest();
         request.setProviderId(12L);
         request.setPackageIds(java.util.List.of(75L));
@@ -222,6 +245,8 @@ class JobControllerTest {
             mock(MerchantRepository.class),
             mock(MerchantProductRepository.class),
             serviceProviderRepository,
-            mock(ServicePackageRepository.class));
+            mock(ServicePackageRepository.class),
+            mock(SystemSettingsService.class),
+            mock(GigCoinLedgerService.class));
     }
 }

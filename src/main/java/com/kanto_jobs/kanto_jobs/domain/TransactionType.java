@@ -1,0 +1,13 @@
+package com.kanto_jobs.kanto_jobs.domain;
+
+public enum TransactionType {
+    SIGNUP_BONUS,
+    STANDARD_GIG_POST,
+    MERCHANT_GIG_POST,
+    SERVICE_GIG_POST,
+    GIG_CANCEL_REFUND,
+    COMPLETION_DEDUCTION_MERCHANT,
+    COMPLETION_DEDUCTION_SERVICE,
+    ADMIN_ADJUSTMENT,
+    REPORT_REFUND
+}

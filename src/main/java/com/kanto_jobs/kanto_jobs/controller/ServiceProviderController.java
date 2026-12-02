@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 
 @RestController
 @RequestMapping("/api/v1/service-providers")
@@ -27,6 +28,7 @@ public class ServiceProviderController {
     private final ServiceProviderRepository providerRepo;
     private final ServicePackageRepository packageRepo;
     private final CurrentUser currentUser;
+    private final SystemSettingsService systemSettingsService;
 
     @GetMapping
     public Page<ServiceProviderDTO> search(
@@ -37,6 +39,9 @@ public class ServiceProviderController {
             @RequestParam(required = false) Boolean isAvailable,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        if (!systemSettingsService.isServicesEnabled()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Services feature is disabled");
+        }
         return providerRepo.search(
                 clean(q), category, clean(barangay), clean(city), isAvailable,
                 PageRequest.of(page, Math.min(size, 50), Sort.by(Sort.Order.asc("name"))))

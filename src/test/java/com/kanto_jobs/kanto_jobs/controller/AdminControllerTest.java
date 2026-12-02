@@ -9,6 +9,8 @@ import com.kanto_jobs.kanto_jobs.dto.AdminCatalogPartnerDTO;
 import com.kanto_jobs.kanto_jobs.dto.UpdateCatalogPartnerModerationRequest;
 import com.kanto_jobs.kanto_jobs.repository.*;
 import com.kanto_jobs.kanto_jobs.service.ChatNotificationService;
+import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
+import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -94,6 +96,8 @@ class AdminControllerTest {
             merchants,
             products,
             providers,
-            packages);
+            packages,
+            mock(SystemSettingsService.class),
+            mock(CurrentUser.class));
     }
 }

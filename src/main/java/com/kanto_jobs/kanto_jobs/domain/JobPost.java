@@ -70,6 +70,8 @@ public class JobPost {
     private LocalDateTime appealDeadline;
     private Boolean gigCoinRefunded;
     private LocalDateTime refundedAt;
+    @Builder.Default
+    private Boolean gigCoinCompletionProcessed = false;
 
     @PostLoad
     @PrePersist
@@ -80,5 +82,6 @@ public class JobPost {
         if (orderItems == null) orderItems = new java.util.ArrayList<>();
         if (itemSubtotal == null) itemSubtotal = 0.0;
         if (serviceFee == null) serviceFee = 0.0;
+        if (gigCoinCompletionProcessed == null) gigCoinCompletionProcessed = false;
     }
 }

@@ -5,6 +5,9 @@ import com.kanto_jobs.kanto_jobs.dto.*;
 import com.kanto_jobs.kanto_jobs.mapper.UserMapper;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
 import com.kanto_jobs.kanto_jobs.security.JwtService;
+import com.kanto_jobs.kanto_jobs.service.GigCoinLedgerService;
+import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
+import com.kanto_jobs.kanto_jobs.domain.TransactionType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -19,6 +22,8 @@ public class AuthController {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final SystemSettingsService systemSettingsService;
+    private final GigCoinLedgerService gigCoinLedgerService;
 
     @PostMapping("/login")
     public AuthResponse login(@Valid @RequestBody LoginRequest req) {
@@ -31,10 +36,13 @@ public class AuthController {
     public AuthResponse register(@Valid @RequestBody RegisterRequest req) {
         if (userRepository.existsByEmail(req.getEmail())) throw new ResponseStatusException(HttpStatus.CONFLICT, "email exists");
         if (req.getPhone() != null && !req.getPhone().isBlank() && userRepository.existsByPhone(req.getPhone().trim())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Phone number is already registered");
+        int freeCoins = systemSettingsService.getNewAccountFreeGigCoins();
         User u = User.builder().email(req.getEmail()).password(passwordEncoder.encode(req.getPassword()))
             .firstName(req.getFirstName()).lastName(req.getLastName()).phone(req.getPhone())
-            .barangay(req.getBarangay()).city(req.getCity()).gigCoins(2).build();
+            .barangay(req.getBarangay()).city(req.getCity()).gigCoins(freeCoins).build();
         userRepository.save(u);
+        gigCoinLedgerService.creditUser(u, freeCoins, TransactionType.SIGNUP_BONUS,
+            "Welcome bonus: " + freeCoins + " free GigCoins", null, "system");
         return build(u);
     }
 

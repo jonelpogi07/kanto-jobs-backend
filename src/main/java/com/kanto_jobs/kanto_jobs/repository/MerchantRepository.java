@@ -8,11 +8,17 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 
 import java.util.Optional;
 
 public interface MerchantRepository extends JpaRepository<Merchant, Long> {
     Optional<Merchant> findByOwnerId(Long ownerId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM Merchant m WHERE m.id = :id")
+    Optional<Merchant> findByIdForUpdate(@Param("id") Long id);
 
     @EntityGraph(attributePaths = {"owner", "products"})
     Optional<Merchant> findWithProductsById(Long id);

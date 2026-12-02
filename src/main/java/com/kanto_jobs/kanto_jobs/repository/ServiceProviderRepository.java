@@ -8,12 +8,18 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 
 import java.util.Optional;
 
 public interface ServiceProviderRepository extends JpaRepository<ServiceProvider, Long> {
     Optional<ServiceProvider> findByOwnerId(Long ownerId);
     boolean existsByIdAndOwnerId(Long id, Long ownerId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM ServiceProvider p WHERE p.id = :id")
+    Optional<ServiceProvider> findByIdForUpdate(@Param("id") Long id);
 
     @EntityGraph(attributePaths = {"owner", "packages"})
     Optional<ServiceProvider> findWithPackagesById(Long id);

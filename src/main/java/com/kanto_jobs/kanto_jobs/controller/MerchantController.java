@@ -20,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 
 @RestController
 @RequestMapping("/api/v1/merchants")
@@ -28,6 +29,7 @@ public class MerchantController {
     private final MerchantRepository merchantRepo;
     private final MerchantProductRepository productRepo;
     private final CurrentUser currentUser;
+    private final SystemSettingsService systemSettingsService;
 
     @GetMapping
     public Page<MerchantDTO> search(
@@ -38,6 +40,9 @@ public class MerchantController {
             @RequestParam(required = false) Boolean isOpen,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        if (!systemSettingsService.isMerchantsEnabled()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Merchants feature is disabled");
+        }
         return merchantRepo.search(
                 clean(q), category, clean(barangay), clean(city), isOpen,
                 PageRequest.of(page, Math.min(size, 50), Sort.by(Sort.Order.asc("name"))))

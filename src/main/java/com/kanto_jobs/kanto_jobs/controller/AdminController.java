@@ -54,6 +54,54 @@ public class AdminController {
     private final MerchantProductRepository merchantProductRepo;
     private final ServiceProviderRepository serviceProviderRepo;
     private final ServicePackageRepository servicePackageRepo;
+    private final com.kanto_jobs.kanto_jobs.service.SystemSettingsService systemSettingsService;
+    private final com.kanto_jobs.kanto_jobs.common.CurrentUser currentUser;
+
+    @GetMapping("/settings")
+    @PreAuthorize("hasRole('ADMIN')")
+    public SystemSettingsDTO getSettings() {
+        return toSystemSettingsDTO(systemSettingsService.getOrCreate());
+    }
+
+    @PatchMapping("/settings")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public SystemSettingsDTO updateSettings(@Valid @RequestBody UpdateSystemSettingsRequest request) {
+        com.kanto_jobs.kanto_jobs.domain.SystemSettings updated = systemSettingsService.update(settings -> {
+            if (request.getNewAccountFreeGigCoins() != null) settings.setNewAccountFreeGigCoins(request.getNewAccountFreeGigCoins());
+            if (request.getStandardGigPostCost() != null) settings.setStandardGigPostCost(request.getStandardGigPostCost());
+            if (request.getMerchantServiceGigPostCost() != null) settings.setMerchantServiceGigPostCost(request.getMerchantServiceGigPostCost());
+            if (request.getMerchantsEnabled() != null) settings.setMerchantsEnabled(request.getMerchantsEnabled());
+            if (request.getServicesEnabled() != null) settings.setServicesEnabled(request.getServicesEnabled());
+            return settings;
+        });
+        updated.setUpdatedBy(currentUser.get().getEmail());
+        return toSystemSettingsDTO(updated);
+    }
+
+    @PatchMapping("/merchants/{id}/completion-deduction")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminCatalogPartnerDTO updateMerchantCompletionDeduction(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateCompletionDeductionRequest request) {
+        Merchant merchant = merchantRepo.findById(id).orElseThrow();
+        merchant.setCompletionGigCoinsDeduction(request.getCompletionGigCoinsDeduction());
+        merchant.setUpdatedAt(ManilaTime.now());
+        return toAdminMerchantDto(merchantRepo.save(merchant), false);
+    }
+
+    @PatchMapping("/service-providers/{id}/completion-deduction")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminCatalogPartnerDTO updateServiceProviderCompletionDeduction(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateCompletionDeductionRequest request) {
+        ServiceProvider provider = serviceProviderRepo.findById(id).orElseThrow();
+        provider.setCompletionGigCoinsDeduction(request.getCompletionGigCoinsDeduction());
+        provider.setUpdatedAt(ManilaTime.now());
+        return toAdminServiceProviderDto(serviceProviderRepo.save(provider), false);
+    }
 
     // ---------- Overview ----------
 
@@ -163,6 +211,18 @@ public class AdminController {
         return toAdminServiceProviderDto(serviceProviderRepo.save(provider), false);
     }
 
+    private SystemSettingsDTO toSystemSettingsDTO(com.kanto_jobs.kanto_jobs.domain.SystemSettings settings) {
+        return SystemSettingsDTO.builder()
+            .newAccountFreeGigCoins(settings.getNewAccountFreeGigCoins())
+            .standardGigPostCost(settings.getStandardGigPostCost())
+            .merchantServiceGigPostCost(settings.getMerchantServiceGigPostCost())
+            .merchantsEnabled(Boolean.TRUE.equals(settings.getMerchantsEnabled()))
+            .servicesEnabled(Boolean.TRUE.equals(settings.getServicesEnabled()))
+            .updatedAt(settings.getUpdatedAt())
+            .updatedBy(settings.getUpdatedBy())
+            .build();
+    }
+
     private AdminCatalogPartnerDTO toAdminMerchantDto(Merchant merchant, boolean includeCatalogItems) {
         List<AdminCatalogItemDTO> items = includeCatalogItems
             ? merchant.getProducts().stream().map(product -> AdminCatalogItemDTO.builder()
@@ -190,6 +250,8 @@ public class AdminController {
             .catalogItemCount(includeCatalogItems ? (long) items.size() : merchantProductRepo.countByMerchantId(merchant.getId()))
             .createdAt(merchant.getCreatedAt())
             .catalogItems(items)
+            .completionGigCoinsDeduction(merchant.getCompletionGigCoinsDeduction())
+            .gigCoinsBalance(merchant.getGigCoinsBalance())
             .build();
     }
 
@@ -221,6 +283,8 @@ public class AdminController {
             .catalogItemCount(includeCatalogItems ? (long) items.size() : servicePackageRepo.countByProviderId(provider.getId()))
             .createdAt(provider.getCreatedAt())
             .catalogItems(items)
+            .completionGigCoinsDeduction(provider.getCompletionGigCoinsDeduction())
+            .gigCoinsBalance(provider.getGigCoinsBalance())
             .build();
     }
 
