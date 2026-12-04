@@ -1,6 +1,7 @@
 package com.kanto_jobs.kanto_jobs.mapper;
 
 import com.kanto_jobs.kanto_jobs.domain.Merchant;
+import com.kanto_jobs.kanto_jobs.domain.MerchantCategory;
 import com.kanto_jobs.kanto_jobs.domain.MerchantProduct;
 import com.kanto_jobs.kanto_jobs.dto.MerchantDTO;
 import com.kanto_jobs.kanto_jobs.dto.MerchantProductDTO;
@@ -19,12 +20,17 @@ public final class MerchantMapper {
                     .map(MerchantMapper::toProductDto)
                     .toList()
                 : List.of();
+        List<MerchantCategory> categories =
+                merchant.getCategories() == null || merchant.getCategories().isEmpty()
+                        ? List.of(merchant.getCategory())
+                        : merchant.getCategories().stream().sorted().toList();
         return MerchantDTO.builder()
                 .id(merchant.getId())
                 .ownerId(merchant.getOwner().getId())
                 .name(merchant.getName())
                 .tagline(merchant.getTagline())
                 .bannerImage(merchant.getBannerImage())
+                .categories(categories)
                 .category(merchant.getCategory())
                 .barangay(merchant.getBarangay())
                 .city(merchant.getCity())

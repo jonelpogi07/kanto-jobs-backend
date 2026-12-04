@@ -11,6 +11,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.Lock;
 import jakarta.persistence.LockModeType;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface MerchantRepository extends JpaRepository<Merchant, Long> {
@@ -51,12 +52,14 @@ public interface MerchantRepository extends JpaRepository<Merchant, Long> {
             "m.isVerified = true AND m.isActive = true AND " +
             "(:q = '' OR LOWER(m.name) LIKE LOWER(CONCAT('%', :q, '%')) " +
             "OR LOWER(COALESCE(m.tagline, '')) LIKE LOWER(CONCAT('%', :q, '%'))) " +
-            "AND (:category IS NULL OR m.category = :category) " +
+            "AND (:filterByCategory = false OR m.category IN :categories OR " +
+            "EXISTS (SELECT mc FROM Merchant m2 JOIN m2.categories mc WHERE m2 = m AND mc IN :categories)) " +
             "AND (:barangay = '' OR LOWER(TRIM(m.barangay)) = LOWER(TRIM(:barangay))) " +
             "AND (:city = '' OR LOWER(TRIM(m.city)) = LOWER(TRIM(:city))) " +
             "AND (:isOpen IS NULL OR m.isOpen = :isOpen)")
     Page<Merchant> search(@Param("q") String q,
-                          @Param("category") MerchantCategory category,
+                          @Param("categories") List<MerchantCategory> categories,
+                          @Param("filterByCategory") boolean filterByCategory,
                           @Param("barangay") String barangay,
                           @Param("city") String city,
                           @Param("isOpen") Boolean isOpen,

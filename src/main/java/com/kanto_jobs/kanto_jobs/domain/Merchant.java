@@ -7,6 +7,8 @@ import lombok.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 @Entity
 @Table(name = "merchants", indexes = {
@@ -35,6 +37,15 @@ public class Merchant {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private MerchantCategory category;
+    @ElementCollection
+    @CollectionTable(
+            name = "merchant_categories",
+            joinColumns = @JoinColumn(name = "merchant_id"),
+            uniqueConstraints = @UniqueConstraint(columnNames = {"merchant_id", "category"}))
+    @Column(name = "category", nullable = false, length = 30)
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    private Set<MerchantCategory> categories = new LinkedHashSet<>();
     @Column(nullable = false, length = 120)
     private String barangay;
     @Column(nullable = false, length = 120)

@@ -14,6 +14,7 @@ public class AdminCatalogPartnerDTO {
     private String ownerName;
     private String ownerEmail;
     private String name;
+    private List<String> categories;
     private String category;
     private String barangay;
     private String city;
