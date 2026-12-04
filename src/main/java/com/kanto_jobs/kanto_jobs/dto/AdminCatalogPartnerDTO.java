@@ -15,7 +15,6 @@ public class AdminCatalogPartnerDTO {
     private String ownerEmail;
     private String name;
     private List<String> categories;
-    private String category;
     private String barangay;
     private String city;
     private Boolean isVerified;

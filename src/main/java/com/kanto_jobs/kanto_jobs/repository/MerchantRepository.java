@@ -52,7 +52,7 @@ public interface MerchantRepository extends JpaRepository<Merchant, Long> {
             "m.isVerified = true AND m.isActive = true AND " +
             "(:q = '' OR LOWER(m.name) LIKE LOWER(CONCAT('%', :q, '%')) " +
             "OR LOWER(COALESCE(m.tagline, '')) LIKE LOWER(CONCAT('%', :q, '%'))) " +
-            "AND (:filterByCategory = false OR m.category IN :categories OR " +
+            "AND (:filterByCategory = false OR " +
             "EXISTS (SELECT mc FROM Merchant m2 JOIN m2.categories mc WHERE m2 = m AND mc IN :categories)) " +
             "AND (:barangay = '' OR LOWER(TRIM(m.barangay)) = LOWER(TRIM(:barangay))) " +
             "AND (:city = '' OR LOWER(TRIM(m.city)) = LOWER(TRIM(:city))) " +

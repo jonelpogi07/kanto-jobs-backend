@@ -16,7 +16,6 @@ public class MerchantDTO {
     private String tagline;
     private String bannerImage;
     private List<MerchantCategory> categories;
-    private MerchantCategory category;
     private String barangay;
     private String city;
     private Boolean isOpen;

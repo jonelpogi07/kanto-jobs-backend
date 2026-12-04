@@ -34,9 +34,6 @@ public class Merchant {
     private String tagline;
     @Column(length = 1000)
     private String bannerImage;
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
-    private MerchantCategory category;
     @ElementCollection
     @CollectionTable(
             name = "merchant_categories",

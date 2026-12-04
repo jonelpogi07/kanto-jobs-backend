@@ -27,7 +27,7 @@ class AdminControllerTest {
             .id(5L)
             .owner(User.builder().id(12L).email("owner@example.com").firstName("Kai").lastName("Santos").build())
             .name("Kai's Kitchen")
-            .category(MerchantCategory.FOOD)
+            .categories(java.util.Set.of(MerchantCategory.FOOD))
             .barangay("Bamban")
             .city("Tarlac")
             .isOpen(true)

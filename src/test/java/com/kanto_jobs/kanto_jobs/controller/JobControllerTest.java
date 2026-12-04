@@ -121,7 +121,7 @@ class JobControllerTest {
             .id(55L).name("Rice bowl").price(10.55).inStock(true).build();
         Merchant merchant = Merchant.builder()
             .id(7L).name("Kai's Kitchen").owner(User.builder().id(32L).build())
-            .category(MerchantCategory.FOOD).isOpen(true).isVerified(true).isActive(true)
+            .categories(java.util.Set.of(MerchantCategory.FOOD)).isOpen(true).isVerified(true).isActive(true)
             .products(java.util.List.of(product)).build();
         when(merchantRepository.findWithProductsById(7L)).thenReturn(Optional.of(merchant));
         when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));

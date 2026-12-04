@@ -20,10 +20,9 @@ public final class MerchantMapper {
                     .map(MerchantMapper::toProductDto)
                     .toList()
                 : List.of();
-        List<MerchantCategory> categories =
-                merchant.getCategories() == null || merchant.getCategories().isEmpty()
-                        ? List.of(merchant.getCategory())
-                        : merchant.getCategories().stream().sorted().toList();
+        List<MerchantCategory> categories = merchant.getCategories() == null
+                ? List.of()
+                : merchant.getCategories().stream().sorted().toList();
         return MerchantDTO.builder()
                 .id(merchant.getId())
                 .ownerId(merchant.getOwner().getId())
@@ -31,7 +30,6 @@ public final class MerchantMapper {
                 .tagline(merchant.getTagline())
                 .bannerImage(merchant.getBannerImage())
                 .categories(categories)
-                .category(merchant.getCategory())
                 .barangay(merchant.getBarangay())
                 .city(merchant.getCity())
                 .isOpen(merchant.getIsOpen())

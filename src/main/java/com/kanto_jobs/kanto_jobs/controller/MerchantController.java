@@ -37,7 +37,6 @@ public class MerchantController {
     @GetMapping
     public Page<MerchantDTO> search(
             @RequestParam(required = false) String q,
-            @RequestParam(required = false) MerchantCategory category,
             @RequestParam(required = false) List<MerchantCategory> categories,
             @RequestParam(required = false) String barangay,
             @RequestParam(required = false) String city,
@@ -47,10 +46,10 @@ public class MerchantController {
         if (!systemSettingsService.isMerchantsEnabled()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Merchants feature is disabled");
         }
-        boolean filterByCategory = (categories != null && !categories.isEmpty()) || category != null;
-        List<MerchantCategory> selectedCategories = categories != null && !categories.isEmpty()
+        boolean filterByCategory = categories != null && !categories.isEmpty();
+        List<MerchantCategory> selectedCategories = filterByCategory
                 ? categories
-                : category != null ? List.of(category) : List.of(MerchantCategory.values());
+                : List.of(MerchantCategory.values());
         return merchantRepo.search(
                 clean(q), selectedCategories, filterByCategory, clean(barangay), clean(city), isOpen,
                 PageRequest.of(page, Math.min(size, 50), Sort.by(Sort.Order.asc("name"))))
@@ -83,13 +82,12 @@ public class MerchantController {
         if (merchantRepo.findByOwnerId(owner.getId()).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have a merchant profile");
         }
-        List<MerchantCategory> categories = request.resolvedCategories();
+        List<MerchantCategory> categories = request.getCategories();
         Merchant merchant = Merchant.builder()
                 .owner(owner)
                 .name(request.getName().trim())
                 .tagline(request.getTagline())
                 .bannerImage(request.getBannerImage())
-                .category(categories.get(0))
                 .categories(new LinkedHashSet<>(categories))
                 .barangay(request.getBarangay().trim())
                 .city(request.getCity().trim())
@@ -109,8 +107,7 @@ public class MerchantController {
         merchant.setName(request.getName().trim());
         merchant.setTagline(request.getTagline());
         merchant.setBannerImage(request.getBannerImage());
-        List<MerchantCategory> categories = request.resolvedCategories();
-        merchant.setCategory(categories.get(0));
+        List<MerchantCategory> categories = request.getCategories();
         merchant.setCategories(new LinkedHashSet<>(categories));
         merchant.setBarangay(request.getBarangay().trim());
         merchant.setCity(request.getCity().trim());
