@@ -15,4 +15,10 @@ public class UpdateSystemSettingsRequest {
     private Integer standardScreeningUnlockCost;
     private Boolean merchantsEnabled;
     private Boolean servicesEnabled;
+    @jakarta.validation.constraints.Size(max = 1000)
+    private String gcashQrUrl;
+    @jakarta.validation.constraints.Size(max = 200)
+    private String gcashAccountName;
+    @jakarta.validation.constraints.Size(max = 30)
+    private String gcashMobileNumber;
 }

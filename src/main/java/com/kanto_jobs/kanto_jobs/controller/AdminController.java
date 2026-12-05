@@ -73,6 +73,9 @@ public class AdminController {
             if (request.getStandardScreeningUnlockCost() != null) settings.setStandardScreeningUnlockCost(request.getStandardScreeningUnlockCost());
             if (request.getMerchantsEnabled() != null) settings.setMerchantsEnabled(request.getMerchantsEnabled());
             if (request.getServicesEnabled() != null) settings.setServicesEnabled(request.getServicesEnabled());
+            if (request.getGcashQrUrl() != null) settings.setGcashQrUrl(request.getGcashQrUrl());
+            if (request.getGcashAccountName() != null) settings.setGcashAccountName(request.getGcashAccountName());
+            if (request.getGcashMobileNumber() != null) settings.setGcashMobileNumber(request.getGcashMobileNumber());
             return settings;
         });
         updated.setUpdatedBy(currentUser.get().getEmail());
@@ -254,6 +257,9 @@ public class AdminController {
             .standardScreeningUnlockCost(settings.getStandardScreeningUnlockCost())
             .merchantsEnabled(Boolean.TRUE.equals(settings.getMerchantsEnabled()))
             .servicesEnabled(Boolean.TRUE.equals(settings.getServicesEnabled()))
+            .gcashQrUrl(settings.getGcashQrUrl())
+            .gcashAccountName(settings.getGcashAccountName())
+            .gcashMobileNumber(settings.getGcashMobileNumber())
             .updatedAt(settings.getUpdatedAt())
             .updatedBy(settings.getUpdatedBy())
             .build();

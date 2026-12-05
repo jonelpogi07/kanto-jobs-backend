@@ -29,6 +29,13 @@ public class SystemSettings {
     @Builder.Default
     private Boolean servicesEnabled = true;
 
+    @Column(length = 1000)
+    private String gcashQrUrl;
+    @Column(length = 200)
+    private String gcashAccountName;
+    @Column(length = 30)
+    private String gcashMobileNumber;
+
     @Builder.Default
     private LocalDateTime createdAt = ManilaTime.now();
     @Builder.Default

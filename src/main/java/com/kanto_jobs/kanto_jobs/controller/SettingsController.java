@@ -23,6 +23,9 @@ public class SettingsController {
             .standardScreeningUnlockCost(s.getStandardScreeningUnlockCost())
             .merchantsEnabled(Boolean.TRUE.equals(s.getMerchantsEnabled()))
             .servicesEnabled(Boolean.TRUE.equals(s.getServicesEnabled()))
+            .gcashQrUrl(s.getGcashQrUrl())
+            .gcashAccountName(s.getGcashAccountName())
+            .gcashMobileNumber(s.getGcashMobileNumber())
             .updatedAt(s.getUpdatedAt())
             .updatedBy(s.getUpdatedBy())
             .build();

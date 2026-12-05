@@ -13,6 +13,9 @@ public class SystemSettingsDTO {
     int standardScreeningUnlockCost;
     boolean merchantsEnabled;
     boolean servicesEnabled;
+    String gcashQrUrl;
+    String gcashAccountName;
+    String gcashMobileNumber;
     LocalDateTime updatedAt;
     String updatedBy;
 }
