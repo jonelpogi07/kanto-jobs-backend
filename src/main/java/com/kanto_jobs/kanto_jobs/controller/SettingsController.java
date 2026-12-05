@@ -24,6 +24,7 @@ public class SettingsController {
             .merchantsEnabled(Boolean.TRUE.equals(s.getMerchantsEnabled()))
             .servicesEnabled(Boolean.TRUE.equals(s.getServicesEnabled()))
             .gcashQrUrl(s.getGcashQrUrl())
+            .displayQrUrl(s.getDisplayQrUrl())
             .gcashAccountName(s.getGcashAccountName())
             .gcashMobileNumber(s.getGcashMobileNumber())
             .updatedAt(s.getUpdatedAt())

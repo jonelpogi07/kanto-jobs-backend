@@ -74,6 +74,7 @@ public class AdminController {
             if (request.getMerchantsEnabled() != null) settings.setMerchantsEnabled(request.getMerchantsEnabled());
             if (request.getServicesEnabled() != null) settings.setServicesEnabled(request.getServicesEnabled());
             if (request.getGcashQrUrl() != null) settings.setGcashQrUrl(request.getGcashQrUrl());
+            if (request.getDisplayQrUrl() != null) settings.setDisplayQrUrl(request.getDisplayQrUrl());
             if (request.getGcashAccountName() != null) settings.setGcashAccountName(request.getGcashAccountName());
             if (request.getGcashMobileNumber() != null) settings.setGcashMobileNumber(request.getGcashMobileNumber());
             return settings;
@@ -258,6 +259,7 @@ public class AdminController {
             .merchantsEnabled(Boolean.TRUE.equals(settings.getMerchantsEnabled()))
             .servicesEnabled(Boolean.TRUE.equals(settings.getServicesEnabled()))
             .gcashQrUrl(settings.getGcashQrUrl())
+            .displayQrUrl(settings.getDisplayQrUrl())
             .gcashAccountName(settings.getGcashAccountName())
             .gcashMobileNumber(settings.getGcashMobileNumber())
             .updatedAt(settings.getUpdatedAt())

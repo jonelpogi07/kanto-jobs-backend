@@ -31,6 +31,8 @@ public class SystemSettings {
 
     @Column(length = 1000)
     private String gcashQrUrl;
+    @Column(length = 1000)
+    private String displayQrUrl;
     @Column(length = 200)
     private String gcashAccountName;
     @Column(length = 30)

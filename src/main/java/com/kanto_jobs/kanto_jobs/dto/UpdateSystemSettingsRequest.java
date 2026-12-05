@@ -17,6 +17,8 @@ public class UpdateSystemSettingsRequest {
     private Boolean servicesEnabled;
     @jakarta.validation.constraints.Size(max = 1000)
     private String gcashQrUrl;
+    @jakarta.validation.constraints.Size(max = 1000)
+    private String displayQrUrl;
     @jakarta.validation.constraints.Size(max = 200)
     private String gcashAccountName;
     @jakarta.validation.constraints.Size(max = 30)

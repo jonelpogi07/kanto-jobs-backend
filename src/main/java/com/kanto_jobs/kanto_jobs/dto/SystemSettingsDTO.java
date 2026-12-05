@@ -14,6 +14,7 @@ public class SystemSettingsDTO {
     boolean merchantsEnabled;
     boolean servicesEnabled;
     String gcashQrUrl;
+    String displayQrUrl;
     String gcashAccountName;
     String gcashMobileNumber;
     LocalDateTime updatedAt;
