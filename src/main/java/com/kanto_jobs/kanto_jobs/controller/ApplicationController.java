@@ -42,7 +42,8 @@ public class ApplicationController {
     public Page<ApplicationDTO> byJob(@PathVariable Long jobId,
                                       @RequestParam(defaultValue = "0") int page,
                                       @RequestParam(defaultValue = "20") int size) {
-        accessService.getJobForPoster(jobId);
+        JobPost job = accessService.getJobForPoster(jobId);
+        requireScreeningUnlocked(job);
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt")));
         return appRepo.findByJobId(jobId, pageable).map(ApplicationMapper::toDto);
     }
@@ -50,6 +51,7 @@ public class ApplicationController {
     @PostMapping("/{id}/screen")
     public ApplicationDTO screen(@PathVariable Long id) {
         Application a = accessService.getApplicationForPoster(id);
+        requireScreeningUnlocked(a.getJob());
         a.setStatus(ApplicationStatus.SCREENING); appRepo.save(a);
         return ApplicationMapper.toDto(a);
     }
@@ -58,32 +60,33 @@ public class ApplicationController {
     @PostMapping("/{id}/accept")
     public ApplicationDTO accept(@PathVariable Long id) {
         Application a = accessService.getApplicationForPoster(id);
+        requireScreeningUnlocked(a.getJob());
         a.setStatus(ApplicationStatus.ACCEPTED); appRepo.save(a);
         JobPost j = a.getJob(); j.setAcceptedApplicationId(a.getId()); j.setStatus(JobStatus.IN_PROGRESS); jobRepo.save(j);
         return ApplicationMapper.toDto(a);
     }
 
+    @Transactional
     @PostMapping("/{id}/decline")
     public ApplicationDTO decline(@PathVariable Long id) {
         Application a = accessService.getApplicationForPoster(id);
+        requireScreeningUnlocked(a.getJob());
         a.setStatus(ApplicationStatus.REJECTED); appRepo.save(a);
+        decrementApplicantCount(a.getJob());
         return ApplicationMapper.toDto(a);
     }
 
 @Transactional
     @PostMapping("/{id}/cancel")
     public ApplicationDTO cancel(@PathVariable Long id) {
-        Application a = accessService.getApplicationForApplicant(id);
+        Application a = accessService.getApplicationForApplicantForUpdate(id);
         boolean wasAccepted = a.getStatus() == ApplicationStatus.ACCEPTED;
-        JobPost job = a.getJob();
+        JobPost job = jobRepo.findByIdForUpdate(a.getJob().getId()).orElseThrow();
         a.setStatus(ApplicationStatus.CANCELLED);
         appRepo.save(a);
 
         // Decrement applicant count on the job when applicant cancels
-        if (job.getApplicantCount() != null && job.getApplicantCount() > 0) {
-            job.setApplicantCount(job.getApplicantCount() - 1);
-            jobRepo.save(job);
-        }
+        decrementApplicantCount(job);
 
         if (wasAccepted) {
             // Mark the gig as cancelled (by the gigster). Do NOT reopen for other applicants.
@@ -103,6 +106,7 @@ public class ApplicationController {
     @PostMapping("/{id}/invite")
     public ApplicationDTO invite(@PathVariable Long id) {
         Application a = accessService.getApplicationForPoster(id);
+        requireScreeningUnlocked(a.getJob());
         if (a.getStatus() != ApplicationStatus.PENDING) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "Can only invite pending applications");
@@ -131,6 +135,7 @@ public class ApplicationController {
                 throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT, "This gig is no longer available");
             }
+            requireScreeningUnlocked(job);
             a.setStatus(ApplicationStatus.ACCEPTED);
             appRepo.save(a);
             job.setAcceptedApplicationId(a.getId());
@@ -141,6 +146,7 @@ public class ApplicationController {
         } else if ("decline".equalsIgnoreCase(response)) {
             a.setStatus(ApplicationStatus.REJECTED);
             appRepo.save(a);
+            decrementApplicantCount(a.getJob());
         } else {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "response must be 'accept' or 'decline'");
@@ -171,6 +177,20 @@ public class ApplicationController {
         appRepo.save(a);
         chatNotificationService.postReportNotice(r, "Gigster");
         return ApplicationMapper.toDto(a);
+    }
+
+    private void requireScreeningUnlocked(JobPost job) {
+        if (job.getSourceType() != GigSourceType.SERVICE && !Boolean.TRUE.equals(job.getIsScreened())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN, "Unlock screening before reviewing applicants");
+        }
+    }
+
+    private void decrementApplicantCount(JobPost job) {
+        if (job.getApplicantCount() != null && job.getApplicantCount() > 0) {
+            job.setApplicantCount(job.getApplicantCount() - 1);
+            jobRepo.save(job);
+        }
     }
 
 }

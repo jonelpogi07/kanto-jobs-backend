@@ -26,6 +26,7 @@ public class MerchantDTO {
     private Integer prepTimeMin;
     private Integer prepTimeMax;
     private Integer gigPostCost;
+    private Integer screeningUnlockCost;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private List<MerchantProductDTO> products;

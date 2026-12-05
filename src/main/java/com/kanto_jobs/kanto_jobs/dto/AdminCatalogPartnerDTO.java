@@ -26,4 +26,5 @@ public class AdminCatalogPartnerDTO {
     private Integer completionGigCoinsDeduction;
     private Integer gigCoinsBalance;
     private Integer gigPostCost;
+    private Integer screeningUnlockCost;
 }

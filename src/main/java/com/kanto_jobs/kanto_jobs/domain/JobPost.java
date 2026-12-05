@@ -74,6 +74,13 @@ public class JobPost {
     private Boolean gigCoinCompletionProcessed = false;
     /** GigCoins actually charged to post this gig, used to refund the exact amount on cancellation. */
     private Integer gigPostCost;
+    @Column(name = "is_screened", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean isScreened = false;
+    @Column(name = "screening_unlocked_at")
+    private LocalDateTime screeningUnlockedAt;
+    @Column(name = "screening_fee_paid")
+    private Integer screeningFeePaid;
 
     @PostLoad
     @PrePersist
@@ -85,5 +92,6 @@ public class JobPost {
         if (itemSubtotal == null) itemSubtotal = 0.0;
         if (serviceFee == null) serviceFee = 0.0;
         if (gigCoinCompletionProcessed == null) gigCoinCompletionProcessed = false;
+        if (isScreened == null) isScreened = false;
     }
 }

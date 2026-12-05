@@ -23,6 +23,7 @@ class ApplicationControllerTest {
             .title("Garden cleanup")
             .poster(poster)
             .status(JobStatus.OPEN)
+            .isScreened(true)
             .build();
         Application application = Application.builder()
             .id(45L)

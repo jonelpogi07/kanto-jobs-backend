@@ -70,6 +70,7 @@ public class AdminController {
         com.kanto_jobs.kanto_jobs.domain.SystemSettings updated = systemSettingsService.update(settings -> {
             if (request.getNewAccountFreeGigCoins() != null) settings.setNewAccountFreeGigCoins(request.getNewAccountFreeGigCoins());
             if (request.getStandardGigPostCost() != null) settings.setStandardGigPostCost(request.getStandardGigPostCost());
+            if (request.getStandardScreeningUnlockCost() != null) settings.setStandardScreeningUnlockCost(request.getStandardScreeningUnlockCost());
             if (request.getMerchantsEnabled() != null) settings.setMerchantsEnabled(request.getMerchantsEnabled());
             if (request.getServicesEnabled() != null) settings.setServicesEnabled(request.getServicesEnabled());
             return settings;
@@ -110,6 +111,18 @@ public class AdminController {
             @Valid @RequestBody UpdateGigPostCostRequest request) {
         Merchant merchant = merchantRepo.findById(id).orElseThrow();
         merchant.setGigPostCost(request.getGigPostCost());
+        merchant.setUpdatedAt(ManilaTime.now());
+        return toAdminMerchantDto(merchantRepo.save(merchant), false);
+    }
+
+    @PatchMapping("/merchants/{id}/screening-unlock-cost")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AdminCatalogPartnerDTO updateMerchantScreeningUnlockCost(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateScreeningUnlockCostRequest request) {
+        Merchant merchant = merchantRepo.findById(id).orElseThrow();
+        merchant.setScreeningUnlockCost(request.getScreeningUnlockCost());
         merchant.setUpdatedAt(ManilaTime.now());
         return toAdminMerchantDto(merchantRepo.save(merchant), false);
     }
@@ -238,6 +251,7 @@ public class AdminController {
         return SystemSettingsDTO.builder()
             .newAccountFreeGigCoins(settings.getNewAccountFreeGigCoins())
             .standardGigPostCost(settings.getStandardGigPostCost())
+            .standardScreeningUnlockCost(settings.getStandardScreeningUnlockCost())
             .merchantsEnabled(Boolean.TRUE.equals(settings.getMerchantsEnabled()))
             .servicesEnabled(Boolean.TRUE.equals(settings.getServicesEnabled()))
             .updatedAt(settings.getUpdatedAt())
@@ -277,6 +291,7 @@ public class AdminController {
             .completionGigCoinsDeduction(merchant.getCompletionGigCoinsDeduction())
             .gigCoinsBalance(owner.getGigCoins() != null ? owner.getGigCoins() : 0)
             .gigPostCost(merchant.getGigPostCost())
+            .screeningUnlockCost(merchant.getScreeningUnlockCost())
             .build();
     }
 

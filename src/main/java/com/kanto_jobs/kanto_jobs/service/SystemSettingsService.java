@@ -28,13 +28,16 @@ public class SystemSettingsService {
 
     public void validate(SystemSettings settings) {
         if (settings.getNewAccountFreeGigCoins() == null || settings.getNewAccountFreeGigCoins() < 0 || settings.getNewAccountFreeGigCoins() > 1000
-            || settings.getStandardGigPostCost() == null || settings.getStandardGigPostCost() < 0 || settings.getStandardGigPostCost() > 100) {
+            || settings.getStandardGigPostCost() == null || settings.getStandardGigPostCost() < 0 || settings.getStandardGigPostCost() > 100
+            || settings.getStandardScreeningUnlockCost() == null || settings.getStandardScreeningUnlockCost() < 0
+            || settings.getStandardScreeningUnlockCost() > 1000) {
             throw new IllegalArgumentException("Invalid GigCoin settings");
         }
     }
 
     public int getNewAccountFreeGigCoins() { return getOrCreate().getNewAccountFreeGigCoins(); }
     public int getStandardGigPostCost() { return getOrCreate().getStandardGigPostCost(); }
+    public int getStandardScreeningUnlockCost() { return getOrCreate().getStandardScreeningUnlockCost(); }
     public boolean isMerchantsEnabled() { return Boolean.TRUE.equals(getOrCreate().getMerchantsEnabled()); }
     public boolean isServicesEnabled() { return Boolean.TRUE.equals(getOrCreate().getServicesEnabled()); }
 }

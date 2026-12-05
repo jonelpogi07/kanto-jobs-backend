@@ -40,6 +40,7 @@ public final class MerchantMapper {
                 .prepTimeMin(merchant.getPrepTimeMin())
                 .prepTimeMax(merchant.getPrepTimeMax())
                 .gigPostCost(merchant.getGigPostCost())
+                .screeningUnlockCost(merchant.getScreeningUnlockCost())
                 .createdAt(merchant.getCreatedAt())
                 .updatedAt(merchant.getUpdatedAt())
                 .products(products)

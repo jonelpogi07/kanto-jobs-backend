@@ -99,19 +99,47 @@ public class JobController {
     }
 
     @Transactional
+    @PostMapping("/{id}/screen")
+    public ScreeningUnlockResponse screen(@PathVariable Long id) {
+        User authenticated = currentUser.requireNonAdmin();
+        JobPost job = jobRepo.findByIdForUpdate(id).orElseThrow();
+        if (job.getPoster() == null || !job.getPoster().getId().equals(authenticated.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the poster can unlock screening");
+        }
+        if (job.getSourceType() == GigSourceType.SERVICE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Service bookings do not use applicant screening");
+        }
+
+        User poster = userRepo.findByIdForUpdate(authenticated.getId()).orElseThrow();
+        if (Boolean.TRUE.equals(job.getIsScreened())) {
+            return screeningUnlockResponse(job, poster, job.getScreeningFeePaid() == null ? 0 : job.getScreeningFeePaid());
+        }
+        if (!applicationRepo.existsByJobIdAndStatusIn(id, List.of(
+                ApplicationStatus.INVITED, ApplicationStatus.PENDING,
+                ApplicationStatus.SCREENING, ApplicationStatus.ACCEPTED))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This gig has no applicants to screen");
+        }
+
+        int fee = resolveScreeningUnlockCost(job);
+        try {
+            gigCoinLedgerService.debitUser(poster, fee, TransactionType.SCREENING_FEE,
+                "Screening unlock for gig #" + job.getId(), job, poster.getEmail());
+        } catch (InsufficientGigCoinsException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "Insufficient GigCoins to screen this gig (" + fee + " GigCoins required)");
+        }
+
+        job.setIsScreened(true);
+        job.setScreeningFeePaid(fee);
+        job.setScreeningUnlockedAt(ManilaTime.now());
+        jobRepo.save(job);
+        return screeningUnlockResponse(job, poster, fee);
+    }
+
+    @Transactional
     @PostMapping
     public JobPostDTO create(@RequestBody CreateJobPostRequest req) {
-        User authenticated = currentUser.requireNonAdmin();
-        User u = userRepo.findByIdForUpdate(authenticated.getId()).orElseThrow();
-        int cost = systemSettingsService.getStandardGigPostCost();
-        try {
-            gigCoinLedgerService.debitUser(u, cost, TransactionType.STANDARD_GIG_POST,
-                "Standard gig post: " + cost + " GigCoin" + (cost == 1 ? "" : "s"), null, u.getEmail());
-        } catch (InsufficientGigCoinsException e) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                "Insufficient GigCoins to post a gig (" + cost + " GigCoin" + (cost == 1 ? "" : "s") + " required)");
-        }
-        
+        User u = currentUser.requireNonAdmin();
         validateImages(req.getImages());
         log.info("Creating gig with {} image(s)", req.getImages() != null ? req.getImages().size() : 0);
         
@@ -122,7 +150,7 @@ public class JobController {
             .timing(req.getTiming())
             .scheduledAt(req.getScheduledAt()).estimatedDuration(req.getEstimatedDuration())
             .images(req.getImages()).isNegotiable(req.getIsNegotiable())
-            .poster(u).status(JobStatus.OPEN).gigPostCost(cost).build();
+            .poster(u).status(JobStatus.OPEN).gigPostCost(0).isScreened(false).build();
         jobRepo.save(j);
         return toDto(j);
     }
@@ -140,8 +168,8 @@ public class JobController {
         if (!Boolean.TRUE.equals(merchant.getIsOpen())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This merchant is currently closed");
         }
-        int postCost = resolveGigPostCost(merchant.getGigPostCost());
-        User poster = lockPosterForGig(TransactionType.MERCHANT_GIG_POST, "Merchant gig post", postCost);
+        User authenticated = currentUser.requireNonAdmin();
+        User poster = userRepo.findById(authenticated.getId()).orElseThrow();
         Map<Long, MerchantProduct> productsById = merchant.getProducts().stream()
             .collect(Collectors.toMap(MerchantProduct::getId, product -> product));
         Set<Long> selectedIds = new java.util.HashSet<>();
@@ -182,7 +210,8 @@ public class JobController {
             .sourceType(GigSourceType.MERCHANT)
             .visibility(GigVisibility.PUBLIC)
             .targetProviderId(merchant.getId())
-            .gigPostCost(postCost)
+            .gigPostCost(0)
+            .isScreened(false)
             .orderItems(orderItems)
             .itemSubtotal(itemSubtotal)
             .serviceFee(runnerFee)
@@ -253,6 +282,9 @@ public class JobController {
             .visibility(GigVisibility.DIRECT)
             .targetProviderId(provider.getId())
             .gigPostCost(postCost)
+            .isScreened(true)
+            .screeningFeePaid(0)
+            .screeningUnlockedAt(ManilaTime.now())
             .orderItems(selectedPackages)
             .itemSubtotal(0.0)
             .serviceFee(serviceFee)
@@ -335,9 +367,11 @@ public class JobController {
         if ((j.getApplicantCount() == null || j.getApplicantCount() == 0) && j.getStatus() == JobStatus.OPEN) {
             int refund = j.getGigPostCost() != null
                 ? j.getGigPostCost()
-                : systemSettingsService.getStandardGigPostCost();
-            gigCoinLedgerService.creditUser(poster, refund, TransactionType.GIG_CANCEL_REFUND,
-                "Gig cancellation refund for gig #" + j.getId(), j, poster.getEmail());
+                : j.getSourceType() == GigSourceType.SERVICE ? systemSettingsService.getStandardGigPostCost() : 0;
+            if (refund > 0) {
+                gigCoinLedgerService.creditUser(poster, refund, TransactionType.GIG_CANCEL_REFUND,
+                    "Gig cancellation refund for gig #" + j.getId(), j, poster.getEmail());
+            }
         }
         
         j.setStatus(JobStatus.CANCELLED); 
@@ -410,7 +444,7 @@ public class JobController {
     @PostMapping("/{jobId}/invite-gigster")
     public ApplicationDTO inviteGigster(@PathVariable Long jobId, @RequestBody java.util.Map<String, Object> body) {
         User poster = currentUser.requireNonAdmin();
-        JobPost j = jobRepo.findById(jobId).orElseThrow();
+        JobPost j = jobRepo.findByIdForUpdate(jobId).orElseThrow();
         if (!j.getPoster().getId().equals(poster.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can invite gigsters to this gig");
@@ -442,6 +476,8 @@ public class JobController {
             .status(ApplicationStatus.INVITED)
             .build();
         applicationRepo.save(a);
+        j.setApplicantCount((j.getApplicantCount() == null ? 0 : j.getApplicantCount()) + 1);
+        jobRepo.save(j);
         chatNotificationService.postInvitationNotice(a.getId(), poster, gigster, j.getTitle());
         return ApplicationMapper.toDto(a);
     }
@@ -590,6 +626,24 @@ public class JobController {
         return perPartnerCost != null ? perPartnerCost : systemSettingsService.getStandardGigPostCost();
     }
 
+    private int resolveScreeningUnlockCost(JobPost job) {
+        if (job.getSourceType() == GigSourceType.MERCHANT && job.getTargetProviderId() != null) {
+            Integer customCost = merchantRepo.findById(job.getTargetProviderId())
+                .map(Merchant::getScreeningUnlockCost)
+                .orElse(null);
+            if (customCost != null) return customCost;
+        }
+        return systemSettingsService.getStandardScreeningUnlockCost();
+    }
+
+    private ScreeningUnlockResponse screeningUnlockResponse(JobPost job, User poster, int fee) {
+        return ScreeningUnlockResponse.builder()
+            .job(toDto(job))
+            .currentBalance(poster.getGigCoins() == null ? 0 : poster.getGigCoins())
+            .screeningFee(fee)
+            .build();
+    }
+
     private boolean canView(JobPost job) {
         if (job.getVisibility() == null || job.getVisibility() == GigVisibility.PUBLIC) return true;
         User viewer = currentUser.getOrNull();
@@ -633,6 +687,10 @@ public class JobController {
             .orderItems(j.getOrderItems() != null ? j.getOrderItems() : List.of())
             .itemSubtotal(j.getItemSubtotal() != null ? j.getItemSubtotal() : 0.0)
             .serviceFee(j.getServiceFee() != null ? j.getServiceFee() : 0.0)
+            .isScreened(Boolean.TRUE.equals(j.getIsScreened()))
+            .screeningUnlockCost(j.getSourceType() == GigSourceType.SERVICE ? 0 : resolveScreeningUnlockCost(j))
+            .screeningFeePaid(j.getScreeningFeePaid())
+            .screeningUnlockedAt(j.getScreeningUnlockedAt())
             .build();
     }
 }

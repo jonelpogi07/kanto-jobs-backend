@@ -36,4 +36,8 @@ public class JobPostDTO {
     private List<OrderItem> orderItems;
     private Double itemSubtotal;
     private Double serviceFee;
+    private Boolean isScreened;
+    private Integer screeningUnlockCost;
+    private Integer screeningFeePaid;
+    private LocalDateTime screeningUnlockedAt;
 }

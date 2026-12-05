@@ -107,7 +107,7 @@ class JobControllerTest {
     }
 
     @Test
-    void merchantGigUsesCatalogPriceAndDeliveryFeeAndChargesOneCoin() {
+    void merchantGigUsesCatalogPriceAndDeliveryFeeAndPostsForFree() {
         JobPostRepository jobRepository = mock(JobPostRepository.class);
         UserRepository userRepository = mock(UserRepository.class);
         MerchantRepository merchantRepository = mock(MerchantRepository.class);
@@ -115,8 +115,7 @@ class JobControllerTest {
         User poster = User.builder().id(31L).gigCoins(3).firstName("Kai").build();
         when(currentUser.requireNonAdmin()).thenReturn(poster);
         when(currentUser.getOrNull()).thenReturn(poster);
-        when(userRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(poster));
-        when(userRepository.save(poster)).thenReturn(poster);
+        when(userRepository.findById(31L)).thenReturn(Optional.of(poster));
         MerchantProduct product = MerchantProduct.builder()
             .id(55L).name("Rice bowl").price(10.55).inStock(true).build();
         Merchant merchant = Merchant.builder()
@@ -127,13 +126,7 @@ class JobControllerTest {
         when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         SystemSettingsService settings = mock(SystemSettingsService.class);
         when(settings.isMerchantsEnabled()).thenReturn(true);
-        when(settings.getStandardGigPostCost()).thenReturn(1);
         GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
-        when(ledger.debitUser(eq(poster), eq(1), any(), any(), isNull(), any()))
-            .thenAnswer(invocation -> {
-                poster.setGigCoins(poster.getGigCoins() - 1);
-                return poster.getGigCoins();
-            });
         JobController controller = new JobController(
             jobRepository, userRepository, mock(ApplicationRepository.class), mock(ReportRepository.class),
             mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
@@ -164,9 +157,91 @@ class JobControllerTest {
         assertEquals(42.50, job.getAmount());
         assertEquals(42.50, job.getServiceFee());
         assertEquals(true, job.getIsNegotiable());
-        assertEquals(2, poster.getGigCoins());
+        assertEquals(0, job.getGigPostCost());
+        assertEquals(false, job.getIsScreened());
+        assertEquals(3, poster.getGigCoins());
         assertEquals(2, job.getOrderItems().get(0).getQuantity());
         assertEquals(10.55, job.getOrderItems().get(0).getUnitPrice());
+        verifyNoInteractions(ledger);
+    }
+
+    @Test
+    void screeningUnlockChargesCustomMerchantCostOnceAndIsIdempotent() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
+        MerchantRepository merchantRepository = mock(MerchantRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        User poster = User.builder().id(31L).gigCoins(30).firstName("Kai").build();
+        JobPost job = JobPost.builder()
+            .id(8L)
+            .poster(poster)
+            .sourceType(GigSourceType.MERCHANT)
+            .targetProviderId(7L)
+            .isScreened(false)
+            .applicantCount(1)
+            .build();
+        when(currentUser.requireNonAdmin()).thenReturn(poster);
+        when(currentUser.getOrNull()).thenReturn(poster);
+        when(jobRepository.findByIdForUpdate(8L)).thenReturn(Optional.of(job));
+        when(userRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(poster));
+        when(applicationRepository.existsByJobIdAndStatusIn(eq(8L), anyCollection())).thenReturn(true);
+        when(merchantRepository.findById(7L)).thenReturn(Optional.of(
+            Merchant.builder().id(7L).screeningUnlockCost(12).build()));
+        GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
+        when(ledger.debitUser(eq(poster), eq(12), any(), any(), eq(job), any()))
+            .thenAnswer(invocation -> {
+                poster.setGigCoins(poster.getGigCoins() - 12);
+                return poster.getGigCoins();
+            });
+        JobController controller = new JobController(
+            jobRepository, userRepository, applicationRepository, mock(ReportRepository.class),
+            mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
+            merchantRepository, mock(MerchantProductRepository.class), mock(ServiceProviderRepository.class),
+            mock(ServicePackageRepository.class), mock(SystemSettingsService.class), ledger);
+
+        var firstResponse = controller.screen(8L);
+        var secondResponse = controller.screen(8L);
+
+        assertEquals(12, firstResponse.getScreeningFee());
+        assertEquals(12, secondResponse.getScreeningFee());
+        assertEquals(18, secondResponse.getCurrentBalance());
+        assertEquals(true, job.getIsScreened());
+        assertEquals(12, job.getScreeningFeePaid());
+        verify(ledger, times(1)).debitUser(eq(poster), eq(12), any(), any(), eq(job), any());
+        verify(jobRepository, times(1)).save(job);
+    }
+
+    @Test
+    void screeningUnlockRejectsGigsWithoutApplicantsWithoutCharging() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        User poster = User.builder().id(31L).gigCoins(30).build();
+        JobPost job = JobPost.builder()
+            .id(8L)
+            .poster(poster)
+            .sourceType(GigSourceType.STANDARD)
+            .isScreened(false)
+            .build();
+        when(currentUser.requireNonAdmin()).thenReturn(poster);
+        when(jobRepository.findByIdForUpdate(8L)).thenReturn(Optional.of(job));
+        when(userRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(poster));
+        when(applicationRepository.existsByJobIdAndStatusIn(eq(8L), anyCollection())).thenReturn(false);
+        GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
+        JobController controller = new JobController(
+            jobRepository, userRepository, applicationRepository, mock(ReportRepository.class),
+            mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
+            mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class),
+            mock(SystemSettingsService.class), ledger);
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class, () -> controller.screen(8L));
+
+        assertEquals(400, error.getStatusCode().value());
+        verifyNoInteractions(ledger);
+        verify(jobRepository, never()).save(job);
     }
 
     @Test

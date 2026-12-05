@@ -11,6 +11,8 @@ public class UpdateSystemSettingsRequest {
     private Integer newAccountFreeGigCoins;
     @Min(0) @Max(100)
     private Integer standardGigPostCost;
+    @Min(0) @Max(1000)
+    private Integer standardScreeningUnlockCost;
     private Boolean merchantsEnabled;
     private Boolean servicesEnabled;
 }

@@ -22,6 +22,7 @@ public class GigCoinRefundService {
     private final JobPostRepository jobRepo;
     private final ApplicationRepository applicationRepo;
     private final ChatMessageRepository chatMessageRepo;
+    private final GigCoinLedgerService gigCoinLedgerService;
 
     @Scheduled(fixedRate = 3600000) // Run every hour
     @Transactional
@@ -52,7 +53,9 @@ public class GigCoinRefundService {
         }
     }
     
-    private void processRefund(Report report) {
+    private void processRefund(Report candidate) {
+        Report report = reportRepo.findByIdForUpdate(candidate.getId()).orElse(null);
+        if (report == null) return;
         if (Boolean.TRUE.equals(report.getRefunded())) {
             return; // Already refunded
         }
@@ -61,10 +64,13 @@ public class GigCoinRefundService {
         // If client reported gigster no-show, refund goes to client
         // If gigster reported client no-show, refund goes to gigster
         User reporter = report.getReporter();
-        if (reporter != null) {
-            reporter.setGigCoins((reporter.getGigCoins() == null ? 0 : reporter.getGigCoins()) + 1);
-            userRepo.save(reporter);
-            log.info("Refunded 1 GigCoin to user {} for report {}", reporter.getId(), report.getId());
+        int refundAmount = resolveRefundAmount(report, reporter);
+        if (reporter != null && refundAmount > 0) {
+            User lockedReporter = userRepo.findByIdForUpdate(reporter.getId()).orElseThrow();
+            gigCoinLedgerService.creditUser(lockedReporter, refundAmount, TransactionType.REPORT_REFUND,
+                "No-show report refund #" + report.getId(), report.getJob(), "system");
+            reporter = lockedReporter;
+            log.info("Refunded {} GigCoin(s) to user {} for report {}", refundAmount, reporter.getId(), report.getId());
         }
         
         report.setRefunded(true);
@@ -91,10 +97,22 @@ public class GigCoinRefundService {
             ChatMessage systemMsg = ChatMessage.builder()
                 .threadId(threadId)
                 .sender(null) // System message
-                .body("GigCoin refunded: 1 GigCoin has been refunded to " + reporter.getFirstName() + " " + reporter.getLastName())
+                .body("GigCoin refunded: " + refundAmount + " GigCoin" + (refundAmount == 1 ? "" : "s")
+                    + " has been refunded to " + reporter.getFirstName() + " " + reporter.getLastName())
                 .type("system")
                 .build();
             chatMessageRepo.save(systemMsg);
         }
+    }
+
+    private int resolveRefundAmount(Report report, User reporter) {
+        JobPost job = report.getJob();
+        if (job != null && reporter != null && job.getPoster() != null
+                && reporter.getId().equals(job.getPoster().getId())
+                && job.getSourceType() != GigSourceType.SERVICE
+                && job.getScreeningFeePaid() != null) {
+            return Math.max(0, job.getScreeningFeePaid());
+        }
+        return 1;
     }
 }

@@ -69,6 +69,8 @@ public class Merchant {
     private Integer completionGigCoinsDeduction = 0;
     @Column(name = "gig_post_cost", columnDefinition = "integer")
     private Integer gigPostCost;
+    @Column(name = "screening_unlock_cost")
+    private Integer screeningUnlockCost;
     @Builder.Default
     private LocalDateTime createdAt = ManilaTime.now();
     @Builder.Default

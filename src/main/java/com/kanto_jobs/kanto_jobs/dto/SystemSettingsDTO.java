@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 public class SystemSettingsDTO {
     int newAccountFreeGigCoins;
     int standardGigPostCost;
+    int standardScreeningUnlockCost;
     boolean merchantsEnabled;
     boolean servicesEnabled;
     LocalDateTime updatedAt;

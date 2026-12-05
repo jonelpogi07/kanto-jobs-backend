@@ -20,6 +20,7 @@ public class SettingsController {
         return SystemSettingsDTO.builder()
             .newAccountFreeGigCoins(s.getNewAccountFreeGigCoins())
             .standardGigPostCost(s.getStandardGigPostCost())
+            .standardScreeningUnlockCost(s.getStandardScreeningUnlockCost())
             .merchantsEnabled(Boolean.TRUE.equals(s.getMerchantsEnabled()))
             .servicesEnabled(Boolean.TRUE.equals(s.getServicesEnabled()))
             .updatedAt(s.getUpdatedAt())

@@ -42,6 +42,7 @@ public final class ApplicationMapper {
             job.setOrderItems(jp.getOrderItems());
             job.setItemSubtotal(jp.getItemSubtotal());
             job.setServiceFee(jp.getServiceFee());
+            job.setIsScreened(Boolean.TRUE.equals(jp.getIsScreened()));
             User poster = jp.getPoster();
             if (poster != null) {
                 job.setPoster(UserMapper.toSummary(poster));

@@ -45,6 +45,7 @@ public class ChatController {
             JobPost j = a.getJob();
             boolean isParticipant = a.getApplicant().getId().equals(u.getId()) || j.getPoster().getId().equals(u.getId());
             if (!isParticipant) continue;
+            if (isScreeningLockedForPoster(j, u)) continue;
             
             User other = a.getApplicant().getId().equals(u.getId()) ? j.getPoster() : a.getApplicant();
             if (other == null) {
@@ -138,7 +139,9 @@ public class ChatController {
 
     @GetMapping("/threads/{threadId}/messages")
     public List<ChatMessageDTO> messages(@PathVariable Long threadId, @RequestParam(required = false) Long afterId) {
-        requireParticipant(threadId, currentUser.get());
+        User user = currentUser.get();
+        Application application = requireParticipant(threadId, user);
+        requireScreeningUnlockedForPoster(application, user);
         List<ChatMessage> list = afterId != null
             ? msgRepo.findByThreadIdAndIdGreaterThan(threadId, afterId)
             : msgRepo.findByThreadIdOrderByCreatedAtAscIdAsc(threadId);
@@ -190,6 +193,7 @@ public class ChatController {
     public ChatMessageDTO send(@PathVariable Long threadId, @RequestBody java.util.Map<String,String> body) {
         User u = currentUser.get();
         Application application = requireParticipant(threadId, u);
+        requireScreeningUnlockedForPoster(application, u);
         if (application != null
                 && application.getStatus() != ApplicationStatus.SCREENING
                 && application.getStatus() != ApplicationStatus.ACCEPTED) {
@@ -212,7 +216,8 @@ public class ChatController {
     @PostMapping("/threads/{threadId}/read")
     public void markAsRead(@PathVariable Long threadId, @RequestBody(required = false) java.util.Map<String, Long> body) {
         User u = currentUser.get();
-        requireParticipant(threadId, u);
+        Application application = requireParticipant(threadId, u);
+        requireScreeningUnlockedForPoster(application, u);
         Long lastReadId = body != null ? body.get("lastReadId") : null;
         
         if (lastReadId != null) {
@@ -258,5 +263,18 @@ public class ChatController {
                 org.springframework.http.HttpStatus.FORBIDDEN, "Not a participant in this thread");
         }
         return null;
+    }
+
+    private boolean isScreeningLockedForPoster(JobPost job, User user) {
+        return job.getPoster().getId().equals(user.getId())
+            && job.getSourceType() != GigSourceType.SERVICE
+            && !Boolean.TRUE.equals(job.getIsScreened());
+    }
+
+    private void requireScreeningUnlockedForPoster(Application application, User user) {
+        if (application != null && isScreeningLockedForPoster(application.getJob(), user)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN, "Unlock screening before opening applicant chats");
+        }
     }
 }
