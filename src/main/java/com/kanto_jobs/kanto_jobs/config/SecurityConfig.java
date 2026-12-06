@@ -51,11 +51,18 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsSource() {
         CorsConfiguration c = new CorsConfiguration();
-        c.setAllowedOrigins(java.util.Arrays.stream(allowedOrigins.split(","))
-            .map(String::trim).filter(s -> !s.isBlank()).toList());
+        List<String> origins = java.util.Arrays.stream(allowedOrigins.split(","))
+            .map(String::trim).filter(s -> !s.isBlank()).toList();
+        // A wildcard would echo any site's Origin back (Spring reflects it when credentials are
+        // allowed). Refuse to start on a bad APP_CORS_ALLOWED_ORIGINS instead of serving open CORS.
+        if (origins.isEmpty() || origins.contains("*") || origins.contains("null")) {
+            throw new IllegalStateException("app.cors.allowed-origins must list explicit https origins");
+        }
+        c.setAllowedOrigins(origins);
         c.setAllowedMethods(List.of("GET","POST","PUT","PATCH","DELETE","OPTIONS"));
         c.setAllowedHeaders(List.of("*"));
-        c.setAllowCredentials(true);
+        // Auth is a Bearer token, not a cookie, so no credentials mode is needed.
+        c.setAllowCredentials(false);
         UrlBasedCorsConfigurationSource s = new UrlBasedCorsConfigurationSource();
         s.registerCorsConfiguration("/**", c);
         return s;
