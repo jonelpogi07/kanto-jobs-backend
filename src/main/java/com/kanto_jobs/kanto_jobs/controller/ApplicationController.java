@@ -109,6 +109,9 @@ public class ApplicationController {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.CONFLICT, "This application can no longer be accepted");
         }
+        // Remember the budget the quoted price replaces so it can be restored
+        // if this offer dies before the gigster accepts.
+        a.setAgreedFromAmount(j.getAmount());
         j.setAmount(a.getQuoteAmount());
         j.setUpdatedAt(ManilaTime.now());
         jobRepo.save(j);
@@ -118,12 +121,28 @@ public class ApplicationController {
         return ApplicationMapper.toDto(a);
     }
 
+    /** Reverts the gig budget to the pre-quotation amount when a quotation offer dies while the gig is still open. */
+    private void restoreBudgetIfQuotationOfferDied(Application app, JobPost job) {
+        if (app.getAgreedFromAmount() == null
+                || job.getStatus() != JobStatus.OPEN
+                || job.getAcceptedApplicationId() != null) {
+            return;
+        }
+        job.setAmount(app.getAgreedFromAmount());
+        app.setAgreedFromAmount(null);
+    }
+
     @Transactional
     @PostMapping("/{id}/decline")
     public ApplicationDTO decline(@PathVariable Long id) {
         Application a = accessService.getApplicationForPoster(id);
         requireScreeningUnlocked(a.getJob());
-        a.setStatus(ApplicationStatus.REJECTED); appRepo.save(a);
+        boolean wasOffered = a.getStatus() == ApplicationStatus.OFFERED;
+        a.setStatus(ApplicationStatus.REJECTED);
+        if (wasOffered) {
+            restoreBudgetIfQuotationOfferDied(a, a.getJob());
+        }
+        appRepo.save(a);
         decrementApplicantCount(a.getJob());
         return ApplicationMapper.toDto(a);
     }
@@ -133,9 +152,14 @@ public class ApplicationController {
     public ApplicationDTO cancel(@PathVariable Long id) {
         Application a = accessService.getApplicationForApplicantForUpdate(id);
         boolean wasAccepted = a.getStatus() == ApplicationStatus.ACCEPTED;
+        boolean wasOffered = a.getStatus() == ApplicationStatus.OFFERED;
         JobPost job = jobRepo.findByIdForUpdate(a.getJob().getId()).orElseThrow();
         a.setStatus(ApplicationStatus.CANCELLED);
         appRepo.save(a);
+
+        if (wasOffered) {
+            restoreBudgetIfQuotationOfferDied(a, job);
+        }
 
         // Decrement applicant count on the job when applicant cancels
         decrementApplicantCount(job);
@@ -203,6 +227,7 @@ public class ApplicationController {
             jobRepo.save(job);
             chatNotificationService.postInvitationAcceptedNotice(a);
         } else if ("decline".equalsIgnoreCase(response)) {
+            restoreBudgetIfQuotationOfferDied(a, a.getJob());
             a.setStatus(ApplicationStatus.REJECTED);
             appRepo.save(a);
             decrementApplicantCount(a.getJob());
