@@ -27,6 +27,7 @@ public class JwtService {
         return Jwts.builder()
             .subject(String.valueOf(u.getId()))
             .claim("email", u.getEmail())
+            .claim("ver", u.getTokenVersion() == null ? 0 : u.getTokenVersion())
             .issuedAt(new Date())
             .expiration(new Date(System.currentTimeMillis() + expiryMs))
             .signWith(key())
@@ -36,6 +37,12 @@ public class JwtService {
     public Long parseSubject(String token) {
         String sub = Jwts.parser().verifyWith(key()).build().parseSignedClaims(token).getPayload().getSubject();
         return Long.valueOf(sub);
+    }
+
+    public long parseTokenVersion(String token) {
+        Integer version = Jwts.parser().verifyWith(key()).build().parseSignedClaims(token)
+            .getPayload().get("ver", Integer.class);
+        return version == null ? 0 : version;
     }
 
     public long getExpiryMs() { return expiryMs; }

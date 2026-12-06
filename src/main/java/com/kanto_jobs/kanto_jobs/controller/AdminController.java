@@ -55,6 +55,9 @@ public class AdminController {
     private final ServiceProviderRepository serviceProviderRepo;
     private final ServicePackageRepository servicePackageRepo;
     private final com.kanto_jobs.kanto_jobs.service.SystemSettingsService systemSettingsService;
+    private final com.kanto_jobs.kanto_jobs.service.GigCoinLedgerService gigCoinLedgerService;
+    private final com.kanto_jobs.kanto_jobs.service.GigCoinRefundService gigCoinRefundService;
+    private final com.kanto_jobs.kanto_jobs.service.AdminAuditService adminAuditService;
     private final com.kanto_jobs.kanto_jobs.common.CurrentUser currentUser;
 
     @GetMapping("/settings")
@@ -69,6 +72,7 @@ public class AdminController {
     public SystemSettingsDTO updateSettings(@Valid @RequestBody UpdateSystemSettingsRequest request) {
         com.kanto_jobs.kanto_jobs.domain.SystemSettings updated = systemSettingsService.update(settings -> {
             if (request.getNewAccountFreeGigCoins() != null) settings.setNewAccountFreeGigCoins(request.getNewAccountFreeGigCoins());
+            if (request.getGcashGigCoinsPerPhp() != null) settings.setGcashGigCoinsPerPhp(request.getGcashGigCoinsPerPhp());
             if (request.getStandardGigPostCost() != null) settings.setStandardGigPostCost(request.getStandardGigPostCost());
             if (request.getStandardScreeningUnlockCost() != null) settings.setStandardScreeningUnlockCost(request.getStandardScreeningUnlockCost());
             if (request.getMinGigRate() != null) settings.setMinGigRate(request.getMinGigRate());
@@ -217,6 +221,8 @@ public class AdminController {
         merchant.setIsVerified(request.getIsVerified());
         merchant.setIsActive(request.getIsActive());
         merchant.setUpdatedAt(ManilaTime.now());
+        adminAuditService.record("MODERATE_MERCHANT", "MERCHANT", id,
+            "verified=" + request.getIsVerified() + " active=" + request.getIsActive());
         return toAdminMerchantDto(merchantRepo.save(merchant), false);
     }
 
@@ -249,12 +255,15 @@ public class AdminController {
         provider.setIsVerified(request.getIsVerified());
         provider.setIsActive(request.getIsActive());
         provider.setUpdatedAt(ManilaTime.now());
+        adminAuditService.record("MODERATE_SERVICE_PROVIDER", "SERVICE_PROVIDER", id,
+            "verified=" + request.getIsVerified() + " active=" + request.getIsActive());
         return toAdminServiceProviderDto(serviceProviderRepo.save(provider), false);
     }
 
     private SystemSettingsDTO toSystemSettingsDTO(com.kanto_jobs.kanto_jobs.domain.SystemSettings settings) {
         return SystemSettingsDTO.builder()
             .newAccountFreeGigCoins(settings.getNewAccountFreeGigCoins())
+            .gcashGigCoinsPerPhp(settings.getGcashGigCoinsPerPhp())
             .standardGigPostCost(settings.getStandardGigPostCost())
             .standardScreeningUnlockCost(settings.getStandardScreeningUnlockCost())
             .minGigRate(settings.getMinGigRate())
@@ -569,7 +578,12 @@ public class AdminController {
     @Transactional
     public AdminUserDTO setUserStatus(@PathVariable Long id, @RequestBody UpdateUserStatusRequest req) {
         User u = userRepo.findById(id).orElseThrow();
-        u.setEnabled(req.getEnabled() != null ? req.getEnabled() : Boolean.TRUE);
+        boolean enabled = req.getEnabled() != null ? req.getEnabled() : Boolean.TRUE;
+        if (!enabled && Boolean.TRUE.equals(u.getEnabled())) {
+            // Invalidate every token already issued before the suspension.
+            u.setTokenVersion((u.getTokenVersion() == null ? 0 : u.getTokenVersion()) + 1);
+        }
+        u.setEnabled(enabled);
         u.setUpdatedAt(ManilaTime.now());
         userRepo.save(u);
         return toAdminUserDto(u);
@@ -579,12 +593,24 @@ public class AdminController {
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public AdminUserDTO adjustGigCoins(@PathVariable Long id, @RequestBody AdjustGigCoinsRequest req) {
-        User u = userRepo.findById(id).orElseThrow();
+        User u = userRepo.findByIdForUpdate(id).orElseThrow();
         int amount = req.getAmount() != null ? req.getAmount() : 0;
-        int current = u.getGigCoins() != null ? u.getGigCoins() : 0;
-        u.setGigCoins(Math.max(0, current + amount));
+        if (amount == 0) return toAdminUserDto(u);
+        String note = "Admin adjustment"
+            + (req.getReason() != null && !req.getReason().isBlank() ? ": " + req.getReason().trim() : "");
+        String actor = currentUser.get().getEmail();
+        try {
+            if (amount > 0) {
+                gigCoinLedgerService.creditUser(u, amount, TransactionType.ADMIN_ADJUSTMENT, note, null, actor);
+            } else {
+                gigCoinLedgerService.debitUser(u, -amount, TransactionType.ADMIN_ADJUSTMENT, note, null, actor);
+            }
+        } catch (com.kanto_jobs.kanto_jobs.exception.InsufficientGigCoinsException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "User only has " + e.getCurrentBalance() + " GigCoin(s); cannot deduct " + (-amount) + ".");
+        }
+        adminAuditService.record("ADJUST_GIGCOINS", "USER", id, note + " (" + amount + ")");
         u.setUpdatedAt(ManilaTime.now());
-        userRepo.save(u);
         return toAdminUserDto(u);
     }
 
@@ -795,21 +821,8 @@ public class AdminController {
             } else if (r.getType() == ReportType.CHAT_REPORT) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Chat reports cannot be refunded");
             } else if ("REFUND".equals(action)) {
-                r.setStatus(ReportStatus.REFUNDED);
-                r.setRefunded(true);
-                r.setRefundedAt(ManilaTime.now());
-
-                User reporter = r.getReporter();
-                if (reporter != null) {
-                    reporter.setGigCoins((reporter.getGigCoins() != null ? reporter.getGigCoins() : 0) + 1);
-                    userRepo.save(reporter);
-                }
-                JobPost job = r.getJob();
-                if (job != null) {
-                    job.setGigCoinRefunded(true);
-                    job.setRefundedAt(ManilaTime.now());
-                    jobRepo.save(job);
-                }
+                // Locked, ledgered and idempotent: the same path the hourly evaluator uses.
+                gigCoinRefundService.refund(r);
             } else if ("REJECT".equals(action)) {
                 r.setStatus(ReportStatus.REJECTED);
             } else {
@@ -834,6 +847,7 @@ public class AdminController {
 
             reportRepo.save(r);
             chatNotificationService.postReportOutcome(r);
+            adminAuditService.record("RESOLVE_REPORT", "REPORT", reportId, action);
         }
 
         return toAdminReportDto(r, true);

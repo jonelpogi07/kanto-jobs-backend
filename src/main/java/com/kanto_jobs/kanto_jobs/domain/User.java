@@ -65,4 +65,9 @@ public class User {
     private Double ratingAverage = 0.0;
     @Builder.Default
     private Integer ratingCount = 0;
+
+    /** Bumped to invalidate every JWT already issued to this user. */
+    @Builder.Default
+    private Integer tokenVersion = 0;
+    private LocalDateTime passwordChangedAt;
 }

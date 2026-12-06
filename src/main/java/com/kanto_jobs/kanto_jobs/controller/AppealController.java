@@ -28,9 +28,9 @@ public class AppealController {
     private static final int MAX_EVIDENCE_FILES = 5;
     private static final long MAX_EVIDENCE_SIZE = 8L * 1024 * 1024;
 
-@Transactional
+    @Transactional
     @PostMapping("/reports/{reportId}/appeal")
-    public AppealDTO appeal(@PathVariable Long reportId, @RequestBody CreateAppealRequest req) {
+    public AppealDTO appeal(@PathVariable Long reportId, @jakarta.validation.Valid @RequestBody CreateAppealRequest req) {
         List<AppealEvidenceDTO> evidenceInput = req.getEvidence();
         if (evidenceInput != null) {
             if (evidenceInput.size() > MAX_EVIDENCE_FILES) {
@@ -53,6 +53,22 @@ public class AppealController {
         }
         Report r = reportRepo.findById(reportId).orElseThrow();
         User u = currentUser.get();
+        if (r.getType() == ReportType.CHAT_REPORT) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Chat reports are reviewed by admins and cannot be appealed");
+        }
+        if (r.getTargetUser() == null || !r.getTargetUser().getId().equals(u.getId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN, "Only the reported party can appeal this report");
+        }
+        if (r.getStatus() != ReportStatus.PENDING) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "This report is no longer open for appeals");
+        }
+        if (appealRepo.findByReportId(reportId).isPresent()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "An appeal has already been filed for this report");
+        }
         if (r.getAppealDeadline() != null && r.getAppealDeadline().isBefore(ManilaTime.now())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "Appeal deadline has passed");

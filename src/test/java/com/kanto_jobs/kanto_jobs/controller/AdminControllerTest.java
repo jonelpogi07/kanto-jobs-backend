@@ -97,7 +97,11 @@ class AdminControllerTest {
             products,
             providers,
             packages,
-            mock(SystemSettingsService.class),
-            mock(CurrentUser.class));
+                        mock(SystemSettingsService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.GigCoinLedgerService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.GigCoinRefundService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.AdminAuditService.class),
+            mock(CurrentUser.class)
+        );
     }
 }

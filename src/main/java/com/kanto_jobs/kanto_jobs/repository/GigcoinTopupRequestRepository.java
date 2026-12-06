@@ -13,13 +13,16 @@ import java.util.Optional;
 public interface GigcoinTopupRequestRepository extends JpaRepository<GigcoinTopupRequest, Long> {
     Optional<GigcoinTopupRequest> findById(Long id);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM GigcoinTopupRequest t WHERE t.id = :id")
+    Optional<GigcoinTopupRequest> findByIdForUpdate(@Param("id") Long id);
+
     @Query("SELECT t FROM GigcoinTopupRequest t WHERE t.user.id = :userId ORDER BY t.createdAt DESC, t.id DESC")
-    List<GigcoinTopupRequest> findByUserIdOrderByCreatedAtDesc(@Param("userId") Long userId);
+    List<GigcoinTopupRequest> findByUserIdOrderByCreatedAtDesc(@Param("userId") Long userId, Pageable pageable);
 
     @Query("SELECT t FROM GigcoinTopupRequest t WHERE (:status = 'ALL' OR t.status = :status) ORDER BY t.createdAt DESC, t.id DESC")
     Page<GigcoinTopupRequest> findByStatus(@Param("status") TopupStatus status, Pageable pageable);
 
-    boolean existsByUserIdAndReferenceNumberAndStatusIn(@Param("userId") Long userId,
-                                                        @Param("referenceNumber") String referenceNumber,
-                                                        List<TopupStatus> statuses);
+    boolean existsByReferenceNumberAndStatusIn(@Param("referenceNumber") String referenceNumber,
+                                               List<TopupStatus> statuses);
 }

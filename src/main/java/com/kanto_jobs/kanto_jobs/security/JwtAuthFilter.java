@@ -33,6 +33,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 Long userId = jwtService.parseSubject(token);
                 var user = userRepository.findById(userId).orElse(null);
                 if (user != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+                    // Spring's pre-built UserDetails ignores `enabled`, so suspension must be enforced here.
+                    if (!Boolean.TRUE.equals(user.getEnabled())) throw new IllegalStateException("user disabled");
+                    int currentVersion = user.getTokenVersion() == null ? 0 : user.getTokenVersion();
+                    if (jwtService.parseTokenVersion(token) != currentVersion) throw new IllegalStateException("stale token");
                     UserDetails ud = userDetailsService.loadUserByUsername(user.getEmail());
                     UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(ud, null, ud.getAuthorities());
                     auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(req));

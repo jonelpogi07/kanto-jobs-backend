@@ -19,6 +19,7 @@ public class SettingsController {
         SystemSettings s = settingsService.getOrCreate();
         return SystemSettingsDTO.builder()
             .newAccountFreeGigCoins(s.getNewAccountFreeGigCoins())
+            .gcashGigCoinsPerPhp(s.getGcashGigCoinsPerPhp())
             .standardGigPostCost(s.getStandardGigPostCost())
             .standardScreeningUnlockCost(s.getStandardScreeningUnlockCost())
             .minGigRate(s.getMinGigRate())

@@ -43,11 +43,19 @@ public class ReportService {
         Application application = null;
         User targetUser = null;
 
+        boolean isPoster = job.getPoster() != null && job.getPoster().getId().equals(reporter.getId());
         if (req.getApplicationId() != null) {
             application = applicationRepo.findById(req.getApplicationId()).orElseThrow();
             targetUser = application.getApplicant().getId().equals(reporter.getId()) ? job.getPoster() : application.getApplicant();
         } else {
             targetUser = job.getPoster();
+        }
+
+        if (!isPoster && (application == null || !application.getApplicant().getId().equals(reporter.getId()))) {
+            throw new ResponseStatusException(FORBIDDEN, "Only the poster or an applicant of this gig can report it");
+        }
+        if (job.getReportId() != null) {
+            throw new ResponseStatusException(CONFLICT, "A report already exists for this gig");
         }
 
         Report r = Report.builder()

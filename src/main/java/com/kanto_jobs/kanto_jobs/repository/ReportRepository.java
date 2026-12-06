@@ -29,4 +29,7 @@ public interface ReportRepository extends JpaRepository<Report, Long>, JpaSpecif
 
     long countByStatus(ReportStatus status);
 
+    @Query("SELECT r FROM Report r WHERE r.status = :status AND r.appealDeadline IS NOT NULL AND r.appealDeadline < :now")
+    List<Report> findDueForRefund(@Param("status") ReportStatus status, @Param("now") java.time.LocalDateTime now);
+
 }

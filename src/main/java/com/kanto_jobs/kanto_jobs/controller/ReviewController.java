@@ -16,13 +16,41 @@ public class ReviewController {
     private final ReviewRepository reviewRepo;
     private final UserRepository userRepo;
     private final JobPostRepository jobRepo;
+    private final ApplicationRepository applicationRepo;
     private final CurrentUser currentUser;
 
+    @org.springframework.transaction.annotation.Transactional
     @PostMapping("/jobs/{jobId}/reviews")
-    public ReviewDTO create(@PathVariable Long jobId, @RequestBody CreateReviewRequest req) {
+    public ReviewDTO create(@PathVariable Long jobId, @jakarta.validation.Valid @RequestBody CreateReviewRequest req) {
         User u = currentUser.get();
         JobPost job = jobRepo.findById(jobId).orElseThrow();
-        User reviewee = job.getPoster();
+        if (job.getStatus() != JobStatus.COMPLETED) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "You can only review a completed gig");
+        }
+        User reviewee;
+        if (job.getPoster().getId().equals(u.getId())) {
+            Application accepted = job.getAcceptedApplicationId() != null
+                ? applicationRepo.findById(job.getAcceptedApplicationId()).orElse(null)
+                : null;
+            if (accepted == null) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "This gig has no accepted gigster to review");
+            }
+            reviewee = accepted.getApplicant();
+        } else {
+            boolean accepted = applicationRepo.existsByJobIdAndApplicantIdAndStatusIn(
+                jobId, u.getId(), java.util.List.of(ApplicationStatus.ACCEPTED));
+            if (!accepted) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Only the client and the accepted gigster can review this gig");
+            }
+            reviewee = job.getPoster();
+        }
+        if (reviewRepo.existsByJobIdAndReviewerId(jobId, u.getId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "You already reviewed this gig");
+        }
         Review r = Review.builder().jobId(jobId).reviewer(u).revieweeId(reviewee.getId()).rating(req.getRating()).comment(req.getComment()).build();
         reviewRepo.save(r);
         // Update reviewee's rating aggregation
@@ -49,11 +77,6 @@ public class ReviewController {
         UserSummaryDTO reviewer = UserSummaryDTO.builder().id(u.getId())
             .fullName(u.getFirstName()+" "+u.getLastName()).avatarUrl(u.getProfileImage())
             .barangay(u.getBarangay()).city(u.getCity()).phoneVerified(false).ratingAverage(0.0).ratingCount(0).completedGigs(0).build();
-        
-        // Calculate rating aggregation for reviewee
-        User reviewee = userRepo.findById(r.getRevieweeId()).orElse(null);
-        double ratingAverage = reviewee != null ? reviewee.getRatingAverage() : 0.0;
-        int ratingCount = reviewee != null ? reviewee.getRatingCount() : 0;
         
         return ReviewDTO.builder().id(r.getId()).jobId(r.getJobId()).reviewer(reviewer)
             .revieweeId(r.getRevieweeId()).rating(r.getRating()).comment(r.getComment()).createdAt(r.getCreatedAt()).build();

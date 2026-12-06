@@ -27,23 +27,26 @@ public class GigcoinTopupService {
     private final GigcoinTopupRequestRepository topupRepo;
     private final UserRepository userRepo;
     private final GigCoinLedgerService ledger;
+    private final SystemSettingsService settingsService;
     private final com.kanto_jobs.kanto_jobs.common.CurrentUser currentUser;
     @Transactional
     public TopupRequestDTO create(CreateTopupRequest request) {
         User user = currentUser.get();
         String referenceNumber = request.getReferenceNumber() != null ? request.getReferenceNumber().trim() : "";
 
-        boolean duplicate = topupRepo.existsByUserIdAndReferenceNumberAndStatusIn(
-            user.getId(), referenceNumber,
-            List.of(TopupStatus.PENDING, TopupStatus.APPROVED));
+        // One GCash reference is one real payment; it must not fund a second account.
+        boolean duplicate = topupRepo.existsByReferenceNumberAndStatusIn(
+            referenceNumber, List.of(TopupStatus.PENDING, TopupStatus.APPROVED));
         if (duplicate) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "A top-up with reference number \"" + referenceNumber + "\" is already pending or approved.");
         }
 
+        // The client sends amountPhp; the credited GigCoins are priced by the server.
+        int gigcoinsAmount = Math.multiplyExact(request.getAmountPhp(), settingsService.getGcashGigCoinsPerPhp());
         GigcoinTopupRequest topup = GigcoinTopupRequest.builder()
             .user(user)
-            .gigcoinsAmount(request.getGigcoinsAmount())
+            .gigcoinsAmount(gigcoinsAmount)
             .amountPhp(request.getAmountPhp())
             .paymentMethod(GigcoinTopupRequest.DEFAULT_PAYMENT_METHOD)
             .referenceNumber(referenceNumber)
@@ -57,7 +60,7 @@ public class GigcoinTopupService {
     @Transactional(readOnly = true)
     public List<TopupRequestDTO> mine() {
         User user = currentUser.get();
-        return topupRepo.findByUserIdOrderByCreatedAtDesc(user.getId()).stream()
+        return topupRepo.findByUserIdOrderByCreatedAtDesc(user.getId(), PageRequest.of(0, 50)).stream()
             .map(this::toDto)
             .toList();
     }
@@ -78,7 +81,7 @@ public class GigcoinTopupService {
     @Transactional
     public TopupRequestDTO approve(Long id) {
         User admin = currentUser.get();
-        GigcoinTopupRequest topup = topupRepo.findById(id)
+        GigcoinTopupRequest topup = topupRepo.findByIdForUpdate(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Top-up request not found"));
 
         if (topup.getStatus() == TopupStatus.APPROVED) {
@@ -104,7 +107,7 @@ public class GigcoinTopupService {
     @Transactional
     public TopupRequestDTO reject(Long id, String note) {
         User admin = currentUser.get();
-        GigcoinTopupRequest topup = topupRepo.findById(id)
+        GigcoinTopupRequest topup = topupRepo.findByIdForUpdate(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Top-up request not found"));
 
         if (topup.getStatus() != TopupStatus.PENDING) {

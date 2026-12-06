@@ -4,34 +4,42 @@ import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.domain.Role;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.annotation.Profile;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 
 @Component
+@org.springframework.context.annotation.Profile("dev")
 @RequiredArgsConstructor
 public class DataSeeder implements CommandLineRunner {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DataSeeder.class);
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final SystemSettingsService systemSettingsService;
 
+    @org.springframework.beans.factory.annotation.Value("${app.seed.admin-email:}")
+    private String adminEmail;
+    @org.springframework.beans.factory.annotation.Value("${app.seed.admin-password:}")
+    private String adminPassword;
+
     @Override
     public void run(String... args) {
         systemSettingsService.getOrCreate();
-        User admin = userRepository.findByEmail("jonel@kantojobs.ph")
-            .orElseGet(() -> User.builder()
-                .email("jonel@kantojobs.ph")
-                .password(passwordEncoder.encode("password123"))
-                .firstName("Jonel")
-                .lastName("Dela Cruz")
-                .gigCoins(100)
-                .role(Role.ADMIN)
-                .enabled(true)
-                .build());
-        admin.setRole(Role.ADMIN);
-        admin.setEnabled(true);
-        userRepository.save(admin);
+        if (adminEmail.isBlank() || adminPassword.isBlank()) {
+            log.info("No seed admin configured (app.seed.admin-email / app.seed.admin-password); skipping.");
+            return;
+        }
+        if (userRepository.findByEmail(adminEmail).isPresent()) return; // never re-promote an existing account
+        userRepository.save(User.builder()
+            .email(adminEmail)
+            .password(passwordEncoder.encode(adminPassword))
+            .firstName("Admin")
+            .lastName("User")
+            .gigCoins(100)
+            .role(Role.ADMIN)
+            .enabled(true)
+            .build());
     }
 }

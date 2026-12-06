@@ -14,10 +14,26 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/ai")
 @RequiredArgsConstructor
 public class AiPolishController {
+    private static final int MAX_PER_DAY = 100;
+    // shortcut: in-memory counter resets on restart and is per instance; move to the DB if AI spend
+    // ever needs a hard guarantee.
+    private static final java.util.Map<Long, long[]> DAILY = new java.util.concurrent.ConcurrentHashMap<>();
+
     private final AiPolishService aiPolishService;
+    private final com.kanto_jobs.kanto_jobs.common.CurrentUser currentUser;
 
     @PostMapping("/polish-gig")
     public PolishGigResponse polishGig(@Valid @RequestBody PolishGigRequest request) {
+        Long userId = currentUser.get().getId();
+        long today = java.time.LocalDate.now().toEpochDay();
+        long[] bucket = DAILY.computeIfAbsent(userId, k -> new long[]{today, 0});
+        synchronized (bucket) {
+            if (bucket[0] != today) { bucket[0] = today; bucket[1] = 0; }
+            if (++bucket[1] > MAX_PER_DAY) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.TOO_MANY_REQUESTS, "Daily AI polish limit reached");
+            }
+        }
         return aiPolishService.polishGig(request);
     }
 }

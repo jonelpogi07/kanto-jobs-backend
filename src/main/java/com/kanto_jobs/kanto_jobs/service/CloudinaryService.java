@@ -29,7 +29,10 @@ public class CloudinaryService {
         try {
             log.info("Cloudinary upload starting folder={} contentType={} sizeBytes={}", folder, ct, file.getSize());
             @SuppressWarnings("unchecked")
-            Map<String,Object> res = cloudinary.uploader().upload(file.getBytes(), Map.of("folder", folder));
+            Map<String,Object> res = cloudinary.uploader().upload(file.getBytes(), Map.of(
+                "folder", folder,
+                "resource_type", "image",
+                "allowed_formats", "jpg,png,webp,gif"));
             String secureUrl = (String) res.get("secure_url");
             String publicId = (String) res.get("public_id");
             log.info("Cloudinary upload succeeded publicId={} folder={}", publicId, folder);

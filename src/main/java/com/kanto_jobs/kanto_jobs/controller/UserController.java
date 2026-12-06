@@ -55,15 +55,20 @@ public class UserController {
         return UserMapper.toDto(u);
     }
     @GetMapping("/{id}")
-    public UserDTO byId(@PathVariable Long id) {
-        return UserMapper.toDto(userRepository.findById(id).orElseThrow());
+    public Object byId(@PathVariable Long id) {
+        User user = userRepository.findById(id).orElseThrow();
+        User viewer = currentUser.getOrNull();
+        boolean privileged = viewer != null
+            && (viewer.getRole() == com.kanto_jobs.kanto_jobs.domain.Role.ADMIN || viewer.getId().equals(user.getId()));
+        // Contact details (email/phone/Viber/Messenger) are only for the owner and admins.
+        return privileged ? UserMapper.toDto(user) : UserMapper.toSummary(user);
     }
 
     @GetMapping("/{id}/reviews")
     public Page<ReviewDTO> reviewsByUser(@PathVariable Long id,
                                           @RequestParam(defaultValue = "0") int page,
                                           @RequestParam(defaultValue = "20") int size) {
-        PageRequest pageable = PageRequest.of(page, size);
+        PageRequest pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50));
         return reviewRepository.findByRevieweeId(id, pageable).map(this::toReviewDto);
     }
 

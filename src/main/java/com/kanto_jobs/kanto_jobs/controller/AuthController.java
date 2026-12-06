@@ -48,12 +48,9 @@ public class AuthController {
 
     @PostMapping("/forgot-password")
     public void forgotPassword(@Valid @RequestBody ForgotPasswordRequest req) {
-        // For security, always return 200 even if email doesn't exist to prevent enumeration
-        User user = userRepository.findByEmail(req.getEmail()).orElse(null);
-        if (user != null) {
-            // TODO: Send password reset email with token
-            // For now, we just acknowledge the request
-        }
+        // No reset flow exists yet; 501 tells the client the truth instead of faking success.
+        throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED,
+            "Password reset is not available yet. Contact support to reset your password.");
     }
 
     private AuthResponse build(User u) {

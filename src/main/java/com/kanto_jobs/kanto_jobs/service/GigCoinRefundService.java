@@ -31,29 +31,27 @@ public class GigCoinRefundService {
         LocalDateTime now = ManilaTime.now();
         
         // Find reports where appeal deadline has passed and no appeal was filed, or appeal was rejected
-        List<Report> pendingReports = reportRepo.findAll().stream()
-            .filter(r -> r.getStatus() == ReportStatus.PENDING && r.getAppealDeadline() != null && r.getAppealDeadline().isBefore(now))
-            .toList();
+        List<Report> pendingReports = reportRepo.findDueForRefund(ReportStatus.PENDING, now);
         
         for (Report report : pendingReports) {
-            processRefund(report);
+            refund(report);
         }
         
         // Also check appealed reports where appeal was rejected
-        List<Report> appealedReports = reportRepo.findAll().stream()
-            .filter(r -> r.getStatus() == ReportStatus.APPEALED && r.getAppealDeadline() != null && r.getAppealDeadline().isBefore(now))
-            .toList();
+        List<Report> appealedReports = reportRepo.findDueForRefund(ReportStatus.APPEALED, now);
         
         for (Report report : appealedReports) {
             // Check if appeal was rejected
             Appeal appeal = appealRepo.findByReportId(report.getId()).orElse(null);
             if (appeal != null && appeal.getStatus() == AppealStatus.REJECTED) {
-                processRefund(report);
+                refund(report);
             }
         }
     }
     
-    private void processRefund(Report candidate) {
+    /** Single payout path for both the admin decision and the hourly evaluator. Idempotent per report. */
+    @Transactional
+    public void refund(Report candidate) {
         Report report = reportRepo.findByIdForUpdate(candidate.getId()).orElse(null);
         if (report == null) return;
         if (Boolean.TRUE.equals(report.getRefunded())) {
@@ -84,11 +82,6 @@ public class GigCoinRefundService {
             job.setGigCoinRefunded(true);
             job.setRefundedAt(ManilaTime.now());
             jobRepo.save(job);
-        }
-        
-        if (report.getApplication() != null) {
-            Application app = report.getApplication();
-            // Application doesn't have gigCoinRefunded field, but job does
         }
         
         // Create system message in chat thread

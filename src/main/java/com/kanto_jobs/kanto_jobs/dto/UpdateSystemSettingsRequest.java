@@ -9,6 +9,8 @@ import lombok.Setter;
 public class UpdateSystemSettingsRequest {
     @Min(0) @Max(1000)
     private Integer newAccountFreeGigCoins;
+    @Min(1) @Max(1000)
+    private Integer gcashGigCoinsPerPhp;
     @Min(0) @Max(100)
     private Integer standardGigPostCost;
     @Min(0) @Max(1000)

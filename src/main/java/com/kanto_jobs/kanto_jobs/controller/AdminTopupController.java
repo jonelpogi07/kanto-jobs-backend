@@ -9,7 +9,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -30,14 +29,12 @@ public class AdminTopupController {
 
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasRole('ADMIN')")
-    @Transactional
     public TopupRequestDTO approve(@PathVariable Long id) {
         return topupService.approve(id);
     }
 
     @PostMapping("/{id}/reject")
     @PreAuthorize("hasRole('ADMIN')")
-    @Transactional
     public TopupRequestDTO reject(@PathVariable Long id, @Valid @RequestBody ReviewTopupRequest request) {
         return topupService.reject(id, request.getNote());
     }

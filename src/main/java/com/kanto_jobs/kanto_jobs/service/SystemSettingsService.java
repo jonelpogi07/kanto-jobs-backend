@@ -12,10 +12,18 @@ import org.springframework.transaction.annotation.Transactional;
 public class SystemSettingsService {
     private final SystemSettingsRepository repo;
 
+    // shortcut: one settings row per process, so a single cached copy is safe; drop the cache if this
+    // ever runs on more than one instance and settings must propagate immediately.
+    private volatile SystemSettings cached;
+
     @Transactional
     public SystemSettings getOrCreate() {
-        return repo.findFirstByOrderByIdAsc().orElseGet(() ->
+        SystemSettings current = cached;
+        if (current != null) return current;
+        SystemSettings loaded = repo.findFirstByOrderByIdAsc().orElseGet(() ->
             repo.save(SystemSettings.builder().build()));
+        cached = loaded;
+        return loaded;
     }
 
     @Transactional
@@ -23,11 +31,15 @@ public class SystemSettingsService {
         SystemSettings settings = getOrCreate();
         SystemSettings updated = mutator.apply(settings);
         validate(updated);
-        return repo.save(updated);
+        SystemSettings saved = repo.save(updated);
+        cached = saved;
+        return saved;
     }
 
     public void validate(SystemSettings settings) {
-        if (settings.getNewAccountFreeGigCoins() == null || settings.getNewAccountFreeGigCoins() < 0 || settings.getNewAccountFreeGigCoins() > 1000
+        if (settings.getGcashGigCoinsPerPhp() == null || settings.getGcashGigCoinsPerPhp() < 1
+            || settings.getGcashGigCoinsPerPhp() > 1000
+            || settings.getNewAccountFreeGigCoins() == null || settings.getNewAccountFreeGigCoins() < 0 || settings.getNewAccountFreeGigCoins() > 1000
             || settings.getStandardGigPostCost() == null || settings.getStandardGigPostCost() < 0 || settings.getStandardGigPostCost() > 100
             || settings.getStandardScreeningUnlockCost() == null || settings.getStandardScreeningUnlockCost() < 0
             || settings.getStandardScreeningUnlockCost() > 1000
@@ -37,6 +49,7 @@ public class SystemSettingsService {
     }
 
     public int getNewAccountFreeGigCoins() { return getOrCreate().getNewAccountFreeGigCoins(); }
+    public int getGcashGigCoinsPerPhp() { return getOrCreate().getGcashGigCoinsPerPhp(); }
     public int getStandardGigPostCost() { return getOrCreate().getStandardGigPostCost(); }
     public int getStandardScreeningUnlockCost() { return getOrCreate().getStandardScreeningUnlockCost(); }
     public int getMinGigRate() { return getOrCreate().getMinGigRate(); }

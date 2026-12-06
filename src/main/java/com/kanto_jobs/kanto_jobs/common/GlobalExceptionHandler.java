@@ -59,11 +59,13 @@ public class GlobalExceptionHandler {
     }
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String,Object>> handle(Exception ex, HttpServletRequest req) {
+        org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class)
+            .error("Unhandled error on {}", req.getRequestURI(), ex);
         return ResponseEntity.status(500).body(Map.of(
             "timestamp", ManilaTime.now().toString(),
             "status", 500,
             "error", "Internal Server Error",
-            "message", ex.getMessage(),
+            "message", "Something went wrong. Please try again.",
             "path", req.getRequestURI()));
     }
 }

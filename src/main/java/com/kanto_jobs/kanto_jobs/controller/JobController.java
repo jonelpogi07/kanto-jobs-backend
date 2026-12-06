@@ -28,7 +28,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -66,8 +65,8 @@ public class JobController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = PageRequest.of(
-            page,
-            size,
+            Math.max(0, page),
+            Math.min(size, 50),
             org.springframework.data.domain.Sort.by(
                 org.springframework.data.domain.Sort.Order.asc("timing"),
                 org.springframework.data.domain.Sort.Order.desc("createdAt")));
@@ -86,7 +85,7 @@ public class JobController {
                 providerId,
                 isAdmin,
                 pageable)
-            .map(this::toDto);
+            .map(j -> toDto(j, viewer));
     }
 
     @GetMapping("/{id}")
@@ -138,7 +137,7 @@ public class JobController {
 
     @Transactional
     @PostMapping
-    public JobPostDTO create(@RequestBody CreateJobPostRequest req) {
+    public JobPostDTO create(@jakarta.validation.Valid @RequestBody CreateJobPostRequest req) {
         User u = currentUser.requireNonAdmin();
         validateImages(req.getImages());
         log.info("Creating gig with {} image(s)", req.getImages() != null ? req.getImages().size() : 0);
@@ -302,8 +301,9 @@ public class JobController {
         return toDto(job);
     }
 
+    @Transactional
     @PutMapping("/{id}")
-    public JobPostDTO update(@PathVariable Long id, @RequestBody UpdateJobPostRequest req) {
+    public JobPostDTO update(@PathVariable Long id, @jakarta.validation.Valid @RequestBody UpdateJobPostRequest req) {
         JobPost j = jobRepo.findById(id).orElseThrow();
         User currentUserObj = currentUser.get();
         if (!j.getPoster().getId().equals(currentUserObj.getId())) {
@@ -327,9 +327,10 @@ public class JobController {
     public Page<JobPostDTO> mine(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Long uid = currentUser.get().getId();
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt")));
-        return jobRepo.findByPosterId(uid, pageable).map(this::toDto);
+        User viewer = currentUser.get();
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50), Sort.by(Sort.Order.desc("createdAt")));
+        // Viewer resolved once: resolving it per row cost a query per gig.
+        return jobRepo.findByPosterId(viewer.getId(), pageable).map(j -> toDto(j, viewer));
     }
 
     @Transactional
@@ -353,9 +354,10 @@ public class JobController {
         return toDto(j);
     }
 
+    @Transactional
     @PostMapping("/{id}/cancel")
     public JobPostDTO cancel(@PathVariable Long id) {
-        JobPost j = jobRepo.findById(id).orElseThrow();
+        JobPost j = jobRepo.findByIdForUpdate(id).orElseThrow();
         // Only the poster can cancel
         User poster = currentUser.get();
         if (!j.getPoster().getId().equals(poster.getId())) {
@@ -364,7 +366,7 @@ public class JobController {
         }
         
         // Refund the posting cost if no applicants have applied
-        if ((j.getApplicantCount() == null || j.getApplicantCount() == 0) && j.getStatus() == JobStatus.OPEN) {
+        if (!applicationRepo.existsByJobId(id) && j.getStatus() == JobStatus.OPEN) {
             int refund = j.getGigPostCost() != null
                 ? j.getGigPostCost()
                 : j.getSourceType() == GigSourceType.SERVICE ? systemSettingsService.getStandardGigPostCost() : 0;
@@ -408,12 +410,20 @@ public class JobController {
 @Transactional
     @PostMapping("/{id}/report-no-show")
     public JobPostDTO reportNoShow(@PathVariable Long id) {
-        JobPost j = jobRepo.findById(id).orElseThrow();
+        JobPost j = jobRepo.findByIdForUpdate(id).orElseThrow();
         User u = currentUser.get();
         // Check if user is the poster
         if (!j.getPoster().getId().equals(u.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can report no-show");
+        }
+        if (j.getStatus() != JobStatus.IN_PROGRESS && j.getStatus() != JobStatus.COMPLETED) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "You can only report a no-show on a gig that is in progress or completed");
+        }
+        if (j.getReportId() != null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "A report already exists for this gig");
         }
         // Create report
         Report r = Report.builder()
@@ -658,6 +668,10 @@ public class JobController {
     }
 
     private JobPostDTO toDto(JobPost j) {
+        return toDto(j, currentUser.getOrNull());
+    }
+
+    private JobPostDTO toDto(JobPost j, User viewer) {
         String first = j.getPoster().getFirstName() != null ? j.getPoster().getFirstName() : "";
         String last = j.getPoster().getLastName() != null ? j.getPoster().getLastName() : "";
         UserSummaryDTO poster = UserSummaryDTO.builder().id(j.getPoster().getId())
@@ -667,10 +681,9 @@ public class JobController {
         
         // Check if current user has reported this job
         boolean reportedByMe = false;
-        User current = currentUser.getOrNull();
-        if (j.getReportId() != null && current != null) {
+        if (j.getReportId() != null && viewer != null) {
             // Check if current user is the reporter
-            reportedByMe = reportRepo.existsByIdAndReporterId(j.getReportId(), current.getId());
+            reportedByMe = reportRepo.existsByIdAndReporterId(j.getReportId(), viewer.getId());
         }
         
         return JobPostDTO.builder().id(j.getId()).title(j.getTitle()).description(j.getDescription())
@@ -678,7 +691,7 @@ public class JobController {
             .paymentMethods(j.getPaymentMethods()).barangay(j.getBarangay()).city(j.getCity()).landmark(j.getLandmark())
             .timing(j.getTiming())
             .scheduledAt(j.getScheduledAt()).estimatedDuration(j.getEstimatedDuration()).status(j.getStatus())
-            .poster(poster).applicantCount(j.getApplicantCount()).acceptedApplicationId(j.getAcceptedApplicationId())
+            .poster(poster).applicantCount((int) applicationRepo.countByJobId(j.getId())).acceptedApplicationId(j.getAcceptedApplicationId())
             .images(j.getImages()).createdAt(j.getCreatedAt()).updatedAt(j.getUpdatedAt())
             .isNegotiable(j.getIsNegotiable()).reportedByMe(reportedByMe)
             .sourceType(j.getSourceType() != null ? j.getSourceType() : GigSourceType.STANDARD)

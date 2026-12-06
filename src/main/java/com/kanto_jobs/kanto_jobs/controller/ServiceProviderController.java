@@ -104,7 +104,6 @@ public class ServiceProviderController {
         provider.setIsAvailable(request.getIsAvailable());
         provider.setResponseTimeEstimate(request.getResponseTimeEstimate());
         provider.setStartingRate(request.getStartingRate());
-        if (request.getGigPostCost() != null) provider.setGigPostCost(request.getGigPostCost());
         provider.setUpdatedAt(ManilaTime.now());
         return ServiceProviderMapper.toDto(providerRepo.save(provider), true);
     }

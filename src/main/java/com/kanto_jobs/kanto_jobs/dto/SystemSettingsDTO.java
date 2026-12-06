@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 @Builder
 public class SystemSettingsDTO {
     int newAccountFreeGigCoins;
+    int gcashGigCoinsPerPhp;
     int standardGigPostCost;
     int standardScreeningUnlockCost;
     int minGigRate;

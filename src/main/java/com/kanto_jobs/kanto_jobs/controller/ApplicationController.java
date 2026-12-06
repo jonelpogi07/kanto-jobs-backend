@@ -34,7 +34,7 @@ public class ApplicationController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Long uid = accessService.currentUser().getId();
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt")));
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50), Sort.by(Sort.Order.desc("createdAt")));
         return appRepo.findByApplicantId(uid, pageable).map(ApplicationMapper::toDto);
     }
 
@@ -44,14 +44,21 @@ public class ApplicationController {
                                       @RequestParam(defaultValue = "20") int size) {
         JobPost job = accessService.getJobForPoster(jobId);
         requireScreeningUnlocked(job);
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt")));
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50), Sort.by(Sort.Order.desc("createdAt")));
         return appRepo.findByJobId(jobId, pageable).map(ApplicationMapper::toDto);
     }
 
+    @Transactional
     @PostMapping("/{id}/screen")
     public ApplicationDTO screen(@PathVariable Long id) {
         Application a = accessService.getApplicationForPoster(id);
         requireScreeningUnlocked(a.getJob());
+        if (a.getStatus() != ApplicationStatus.PENDING
+                && a.getStatus() != ApplicationStatus.INVITED
+                && a.getStatus() != ApplicationStatus.SCREENING) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "This application can no longer be screened");
+        }
         a.setStatus(ApplicationStatus.SCREENING); appRepo.save(a);
         return ApplicationMapper.toDto(a);
     }
@@ -60,9 +67,18 @@ public class ApplicationController {
     @PostMapping("/{id}/accept")
     public ApplicationDTO accept(@PathVariable Long id) {
         Application a = accessService.getApplicationForPoster(id);
-        requireScreeningUnlocked(a.getJob());
+        JobPost j = jobRepo.findByIdForUpdate(a.getJob().getId()).orElseThrow();
+        requireScreeningUnlocked(j);
+        if (j.getAcceptedApplicationId() != null && !j.getAcceptedApplicationId().equals(a.getId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "This gig already has an accepted gigster");
+        }
+        if (j.getStatus() != JobStatus.OPEN && j.getStatus() != JobStatus.IN_PROGRESS) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "This gig can no longer be accepted");
+        }
         a.setStatus(ApplicationStatus.ACCEPTED); appRepo.save(a);
-        JobPost j = a.getJob(); j.setAcceptedApplicationId(a.getId()); j.setStatus(JobStatus.IN_PROGRESS); jobRepo.save(j);
+        j.setAcceptedApplicationId(a.getId()); j.setStatus(JobStatus.IN_PROGRESS); jobRepo.save(j);
         return ApplicationMapper.toDto(a);
     }
 
@@ -159,6 +175,14 @@ public class ApplicationController {
     public ApplicationDTO reportNoShow(@PathVariable Long id) {
         Application a = accessService.getApplicationForApplicant(id);
         User u = accessService.currentUser();
+        if (a.getReportId() != null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "A report already exists for this gig");
+        }
+        if (a.getJob().getStatus() != JobStatus.IN_PROGRESS && a.getJob().getStatus() != JobStatus.COMPLETED) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "You can only report a no-show on a gig that is in progress or completed");
+        }
         // Create report
         Report r = Report.builder()
             .reporter(u)

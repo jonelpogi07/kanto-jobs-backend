@@ -51,8 +51,7 @@ public class ChatController {
             if (other == null) {
                 continue;
             }
-            List<ChatMessage> msgs = msgRepo.findByThreadIdOrderByCreatedAtAscIdAsc(a.getId());
-            ChatMessage last = msgs.isEmpty() ? null : msgs.get(msgs.size()-1);
+            ChatMessage last = msgRepo.findTop1ByThreadIdOrderByCreatedAtDescIdDesc(a.getId());
             ChatThreadDTO t = new ChatThreadDTO();
             t.setId(a.getId()); 
             t.setJobId(j.getId()); 
@@ -76,7 +75,7 @@ public class ChatController {
             t.setOtherUser(ou);
             t.setLastMessage(last != null ? last.getBody() : null);
             t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
-            t.setUnreadCount((int) msgs.stream().filter(m -> m.getReadAt() == null && (m.getSender() == null || !m.getSender().getId().equals(u.getId()))).count());
+            t.setUnreadCount((int) msgRepo.countByThreadIdAndReadAtIsNullAndSenderIdNot(a.getId(), u.getId()));
             t.setUpdatedAt(last != null ? last.getCreatedAt() : a.getCreatedAt());
             t.setHasReportNotice(a.getReportId() != null);
             threads.add(t);
@@ -101,8 +100,7 @@ public class ChatController {
                     if (other == null) {
                         continue;
                     }
-                    List<ChatMessage> msgs = msgRepo.findByThreadIdOrderByCreatedAtAscIdAsc(-r.getId());
-                    ChatMessage last = msgs.isEmpty() ? null : msgs.get(msgs.size()-1);
+                    ChatMessage last = msgRepo.findTop1ByThreadIdOrderByCreatedAtDescIdDesc(-r.getId());
                     ChatThreadDTO t = new ChatThreadDTO();
                     t.setId(-r.getId()); // Negative ID for report threads
                     t.setJobId(j.getId()); 
@@ -126,7 +124,7 @@ public class ChatController {
                     t.setOtherUser(ou);
                     t.setLastMessage(last != null ? last.getBody() : null);
                     t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
-                    t.setUnreadCount((int) msgs.stream().filter(m -> m.getReadAt() == null && (m.getSender() == null || !m.getSender().getId().equals(u.getId()))).count());
+                    t.setUnreadCount((int) msgRepo.countByThreadIdAndReadAtIsNullAndSenderIdNot(-r.getId(), u.getId()));
                     t.setUpdatedAt(r.getReportedAt());
                     t.setHasReportNotice(true);
                     threads.add(t);
@@ -142,9 +140,10 @@ public class ChatController {
         User user = currentUser.get();
         Application application = requireParticipant(threadId, user);
         requireScreeningUnlockedForPoster(application, user);
+        org.springframework.data.domain.Pageable page = org.springframework.data.domain.PageRequest.of(0, 200);
         List<ChatMessage> list = afterId != null
-            ? msgRepo.findByThreadIdAndIdGreaterThan(threadId, afterId)
-            : msgRepo.findByThreadIdOrderByCreatedAtAscIdAsc(threadId);
+            ? msgRepo.findByThreadIdAndIdGreaterThanOrderByIdAsc(threadId, afterId, page)
+            : msgRepo.findByThreadIdOrderByCreatedAtAscIdAsc(threadId, page);
 
         // For report/appeal system threads (negative id), overlay the live dispute/appeal
         // status onto each notification card so the UI reflects the latest admin decision.
@@ -190,7 +189,8 @@ public class ChatController {
         new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {};
 
     @PostMapping("/threads/{threadId}/messages")
-    public ChatMessageDTO send(@PathVariable Long threadId, @RequestBody java.util.Map<String,String> body) {
+    public ChatMessageDTO send(@PathVariable Long threadId,
+                               @jakarta.validation.Valid @RequestBody com.kanto_jobs.kanto_jobs.dto.SendMessageRequest body) {
         User u = currentUser.get();
         Application application = requireParticipant(threadId, u);
         requireScreeningUnlockedForPoster(application, u);
@@ -201,7 +201,7 @@ public class ChatController {
                 org.springframework.http.HttpStatus.FORBIDDEN, "Chat only available when application is SCREENING or ACCEPTED");
         }
         
-        ChatMessage m = ChatMessage.builder().threadId(threadId).sender(u).body(body.get("body")).build();
+        ChatMessage m = ChatMessage.builder().threadId(threadId).sender(u).body(body.getBody().trim()).build();
         msgRepo.save(m);
         ChatMessageDTO d = new ChatMessageDTO();
         d.setId(m.getId()); 

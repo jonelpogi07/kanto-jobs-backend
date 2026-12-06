@@ -16,6 +16,10 @@ public class SystemSettings {
     @Column(nullable = false)
     @Builder.Default
     private Integer newAccountFreeGigCoins = 2;
+    /** Server-side GCash exchange rate: GigCoins credited per 1 PHP of top-up. */
+    @Column(nullable = false, columnDefinition = "integer default 1")
+    @Builder.Default
+    private Integer gcashGigCoinsPerPhp = 1;
     @Column(nullable = false)
     @Builder.Default
     private Integer standardGigPostCost = 1;

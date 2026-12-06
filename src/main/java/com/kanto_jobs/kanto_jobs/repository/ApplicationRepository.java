@@ -22,7 +22,10 @@ public interface ApplicationRepository extends JpaRepository<Application, Long>,
     Optional<Application> findByIdForUpdate(@Param("applicationId") Long applicationId);
 
     List<Application> findByJobId(Long jobId);
+    boolean existsByJobId(Long jobId);
     boolean existsByJobIdAndStatusIn(Long jobId, Collection<ApplicationStatus> statuses);
+    boolean existsByJobIdAndApplicantIdAndStatusIn(Long jobId, Long applicantId, Collection<ApplicationStatus> statuses);
+    long countByJobId(Long jobId);
     Optional<Application> findFirstByJobIdAndApplicantIdAndStatusInOrderByCreatedAtDesc(
             Long jobId, Long applicantId, Collection<ApplicationStatus> statuses);
     List<Application> findByApplicantId(Long applicantId);

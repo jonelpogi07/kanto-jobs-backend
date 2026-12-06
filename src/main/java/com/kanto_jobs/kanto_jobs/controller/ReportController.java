@@ -24,7 +24,7 @@ public class ReportController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         User u = currentUser.get();
-        PageRequest pageable = PageRequest.of(page, size);
+        PageRequest pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50));
         return reportRepo.findPageForUser(u.getId(), pageable).map(reportService::toDto);
     }
 
