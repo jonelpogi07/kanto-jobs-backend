@@ -425,21 +425,6 @@ public class JobController {
         return Math.round(value * 100) / 100.0;
     }
 
-    /** Optional price the gigster asks for; blank means "at the posted budget". */
-    private static Double parseQuote(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        double value;
-        try {
-            value = Double.parseDouble(raw.trim());
-        } catch (NumberFormatException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quotation must be a number");
-        }
-        if (!Double.isFinite(value) || value < 1 || value > 1_000_000) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quotation must be between 1 and 1,000,000");
-        }
-        return Math.round(value * 100) / 100.0;
-    }
-
 @Transactional
     @PostMapping("/{id}/report-no-show")
     public JobPostDTO reportNoShow(@PathVariable Long id) {
