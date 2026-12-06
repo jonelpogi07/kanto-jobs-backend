@@ -141,9 +141,14 @@ public class ChatController {
         Application application = requireParticipant(threadId, user);
         requireScreeningUnlockedForPoster(application, user);
         org.springframework.data.domain.Pageable page = org.springframework.data.domain.PageRequest.of(0, 200);
-        List<ChatMessage> list = afterId != null
-            ? msgRepo.findByThreadIdAndIdGreaterThanOrderByIdAsc(threadId, afterId, page)
-            : msgRepo.findByThreadIdOrderByCreatedAtAscIdAsc(threadId, page);
+        List<ChatMessage> list;
+        if (afterId != null) {
+            list = msgRepo.findByThreadIdAndIdGreaterThanOrderByIdAsc(threadId, afterId, page);
+        } else {
+            // Newest 200, reversed to chronological order, so long threads open at the latest message.
+            list = new java.util.ArrayList<>(msgRepo.findByThreadIdOrderByCreatedAtDescIdDesc(threadId, page));
+            java.util.Collections.reverse(list);
+        }
 
         // For report/appeal system threads (negative id), overlay the live dispute/appeal
         // status onto each notification card so the UI reflects the latest admin decision.

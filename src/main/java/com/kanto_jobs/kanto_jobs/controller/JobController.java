@@ -417,7 +417,10 @@ public class JobController {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can report no-show");
         }
-        if (j.getStatus() != JobStatus.IN_PROGRESS && j.getStatus() != JobStatus.COMPLETED) {
+        // A gigster who withdraws after being accepted cancels the job; that is exactly the case
+        // the client must be able to report, so allow CANCELLED once someone was accepted.
+        boolean withdrawnAfterAccept = j.getStatus() == JobStatus.CANCELLED && j.getAcceptedApplicationId() != null;
+        if (!withdrawnAfterAccept && j.getStatus() != JobStatus.IN_PROGRESS && j.getStatus() != JobStatus.COMPLETED) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.CONFLICT, "You can only report a no-show on a gig that is in progress or completed");
         }

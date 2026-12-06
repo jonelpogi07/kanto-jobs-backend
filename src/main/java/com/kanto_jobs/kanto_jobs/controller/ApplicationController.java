@@ -179,7 +179,10 @@ public class ApplicationController {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.CONFLICT, "A report already exists for this gig");
         }
-        if (a.getJob().getStatus() != JobStatus.IN_PROGRESS && a.getJob().getStatus() != JobStatus.COMPLETED) {
+        // The client can cancel after accepting; the gigster still needs to be able to report that.
+        JobStatus jobStatus = a.getJob().getStatus();
+        boolean withdrawnAfterAccept = jobStatus == JobStatus.CANCELLED && a.getJob().getAcceptedApplicationId() != null;
+        if (!withdrawnAfterAccept && jobStatus != JobStatus.IN_PROGRESS && jobStatus != JobStatus.COMPLETED) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.CONFLICT, "You can only report a no-show on a gig that is in progress or completed");
         }
