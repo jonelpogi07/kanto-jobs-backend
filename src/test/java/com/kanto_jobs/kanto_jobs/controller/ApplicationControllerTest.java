@@ -64,6 +64,21 @@ class ApplicationControllerTest {
     }
 
     @Test
+    void acceptingTheQuotationRaisesTheBudgetAndSendsAnOffer() {
+        Fixture f = new Fixture(ApplicationStatus.PENDING);
+        f.application.setQuoteAmount(1800.0);
+        when(f.access.getApplicationForPoster(45L)).thenReturn(f.application);
+        when(f.jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(f.job));
+
+        f.controller.acceptQuotation(45L);
+
+        assertEquals(1800.0, f.job.getAmount());
+        assertEquals(ApplicationStatus.OFFERED, f.application.getStatus());
+        assertEquals(JobStatus.OPEN, f.job.getStatus());
+        verify(f.notifications).postOfferNotice(f.application);
+    }
+
+    @Test
     void posterAcceptingSendsAnOfferAndLeavesTheGigOpen() {
         Fixture f = new Fixture(ApplicationStatus.SCREENING);
         when(f.access.getApplicationForPoster(45L)).thenReturn(f.application);

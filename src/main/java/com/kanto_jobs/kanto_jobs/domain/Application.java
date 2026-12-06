@@ -21,6 +21,8 @@ public class Application {
     private User applicant;
     @Column(length = 2000)
     private String pitch;
+    /** The gigster's own price, offered with the pitch. Null means "at the posted budget". */
+    private Double quoteAmount;
     @Enumerated(EnumType.STRING)
     @Builder.Default
     private ApplicationStatus status = ApplicationStatus.PENDING;

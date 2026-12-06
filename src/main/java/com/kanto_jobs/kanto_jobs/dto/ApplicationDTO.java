@@ -12,6 +12,7 @@ public class ApplicationDTO {
     private JobPostDTO job;
     private ApplicantDTO applicant;
     private String pitch;
+    private Double quoteAmount;
     private ApplicationStatus status;
     private ContactInfoDTO applicantContact;
     private ContactInfoDTO posterContact;

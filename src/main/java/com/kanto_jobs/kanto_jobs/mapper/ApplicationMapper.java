@@ -74,6 +74,7 @@ public final class ApplicationMapper {
             .job(job)
             .applicant(app)
             .pitch(a.getPitch())
+            .quoteAmount(a.getQuoteAmount())
             .status(status)
             .applicantContact(applicantContact)
             .posterContact(posterContact)

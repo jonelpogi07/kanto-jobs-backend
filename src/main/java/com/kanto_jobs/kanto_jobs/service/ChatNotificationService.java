@@ -119,8 +119,10 @@ public class ChatNotificationService {
         data.put("jobId", job.getId());
         data.put("jobTitle", job.getTitle());
         data.put("posterId", poster.getId());
-        saveSystemEvent(threadId, fullName(poster) + " offered you \"" + job.getTitle()
-            + "\". Open the gig to accept or decline.", data);
+        // The offer price is the gig budget, which accept-quotation raises to the agreed quote.
+        String price = job.getAmount() != null ? " at \u20B1" + String.format("%,.0f", job.getAmount()) : "";
+        saveSystemEvent(threadId, fullName(poster) + " offered you \"" + job.getTitle() + "\"" + price
+            + ". Open the gig to accept or decline.", data);
     }
 
     @Transactional

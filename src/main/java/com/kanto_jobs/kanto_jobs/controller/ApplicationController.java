@@ -89,6 +89,35 @@ public class ApplicationController {
         return ApplicationMapper.toDto(a);
     }
 
+    /** Client agrees to the gigster's quotation: that price becomes the gig budget and the offer. */
+    @Transactional
+    @PostMapping("/{id}/accept-quotation")
+    public ApplicationDTO acceptQuotation(@PathVariable Long id) {
+        Application a = accessService.getApplicationForPoster(id);
+        JobPost j = jobRepo.findByIdForUpdate(a.getJob().getId()).orElseThrow();
+        requireScreeningUnlocked(j);
+        if (a.getQuoteAmount() == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "This applicant did not send a quotation");
+        }
+        if (j.getStatus() != JobStatus.OPEN
+                || (j.getAcceptedApplicationId() != null && !j.getAcceptedApplicationId().equals(a.getId()))) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "This gig is no longer available");
+        }
+        if (a.getStatus() != ApplicationStatus.PENDING && a.getStatus() != ApplicationStatus.SCREENING) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "This application can no longer be accepted");
+        }
+        j.setAmount(a.getQuoteAmount());
+        j.setUpdatedAt(ManilaTime.now());
+        jobRepo.save(j);
+        a.setStatus(ApplicationStatus.OFFERED);
+        appRepo.save(a);
+        chatNotificationService.postOfferNotice(a);
+        return ApplicationMapper.toDto(a);
+    }
+
     @Transactional
     @PostMapping("/{id}/decline")
     public ApplicationDTO decline(@PathVariable Long id) {
