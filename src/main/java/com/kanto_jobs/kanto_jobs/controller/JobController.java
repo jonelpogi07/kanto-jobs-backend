@@ -115,7 +115,7 @@ public class JobController {
         }
         if (!applicationRepo.existsByJobIdAndStatusIn(id, List.of(
                 ApplicationStatus.INVITED, ApplicationStatus.PENDING,
-                ApplicationStatus.SCREENING, ApplicationStatus.ACCEPTED))) {
+                ApplicationStatus.SCREENING, ApplicationStatus.OFFERED, ApplicationStatus.ACCEPTED))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This gig has no applicants to screen");
         }
 
@@ -394,7 +394,7 @@ public class JobController {
             id,
             u.getId(),
             List.of(ApplicationStatus.PENDING, ApplicationStatus.INVITED,
-                ApplicationStatus.SCREENING, ApplicationStatus.ACCEPTED))
+                ApplicationStatus.SCREENING, ApplicationStatus.OFFERED, ApplicationStatus.ACCEPTED))
         .orElse(null);
     if (existing != null) {
         return ApplicationMapper.toDto(existing);
@@ -478,6 +478,7 @@ public class JobController {
             .anyMatch(a -> a.getStatus() == ApplicationStatus.INVITED
                 || a.getStatus() == ApplicationStatus.PENDING
                 || a.getStatus() == ApplicationStatus.SCREENING
+                || a.getStatus() == ApplicationStatus.OFFERED
                 || a.getStatus() == ApplicationStatus.ACCEPTED);
         if (alreadyInvited) {
             throw new org.springframework.web.server.ResponseStatusException(

@@ -73,12 +73,19 @@ public class ApplicationController {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.CONFLICT, "This gig already has an accepted gigster");
         }
-        if (j.getStatus() != JobStatus.OPEN && j.getStatus() != JobStatus.IN_PROGRESS) {
+        if (j.getStatus() != JobStatus.OPEN) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.CONFLICT, "This gig can no longer be accepted");
         }
-        a.setStatus(ApplicationStatus.ACCEPTED); appRepo.save(a);
-        j.setAcceptedApplicationId(a.getId()); j.setStatus(JobStatus.IN_PROGRESS); jobRepo.save(j);
+        if (a.getStatus() != ApplicationStatus.SCREENING && a.getStatus() != ApplicationStatus.PENDING) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "This application can no longer be accepted");
+        }
+        // Two-way accept: the poster's accept is an offer. The gigster confirms in
+        // /respond-invitation, which sets ACCEPTED and moves the gig to IN_PROGRESS.
+        a.setStatus(ApplicationStatus.OFFERED);
+        appRepo.save(a);
+        chatNotificationService.postOfferNotice(a);
         return ApplicationMapper.toDto(a);
     }
 
@@ -138,12 +145,19 @@ public class ApplicationController {
     @PostMapping("/{id}/respond-invitation")
     public ApplicationDTO respondInvitation(@PathVariable Long id, @RequestBody java.util.Map<String, String> body) {
         Application a = accessService.getApplicationForApplicantForUpdate(id);
-        if (a.getStatus() != ApplicationStatus.INVITED) {
+        // INVITED = invited to apply (accepting joins the applicant pool);
+        // OFFERED = poster picked this gigster (accepting hires them).
+        boolean isOffer = a.getStatus() == ApplicationStatus.OFFERED;
+        if (a.getStatus() != ApplicationStatus.INVITED && !isOffer) {
             throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.BAD_REQUEST, "Only a pending invitation can be answered");
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Only a pending invitation or offer can be answered");
         }
         String response = body != null ? body.get("response") : null;
-        if ("accept".equalsIgnoreCase(response)) {
+        if ("accept".equalsIgnoreCase(response) && !isOffer) {
+            a.setStatus(ApplicationStatus.PENDING);
+            appRepo.save(a);
+            chatNotificationService.postInvitationAcceptedNotice(a);
+        } else if ("accept".equalsIgnoreCase(response)) {
             JobPost job = a.getJob();
             if (job.getStatus() != JobStatus.OPEN
                     || (job.getAcceptedApplicationId() != null

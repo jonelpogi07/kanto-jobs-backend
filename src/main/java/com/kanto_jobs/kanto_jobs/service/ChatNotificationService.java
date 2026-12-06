@@ -104,8 +104,23 @@ public class ChatNotificationService {
         data.put("posterName", poster.getFirstName() + " " + poster.getLastName());
         data.put("jobTitle", jobTitle);
         String posterName = poster.getFirstName() + " " + poster.getLastName();
-        String body = posterName + " invited you to \"" + jobTitle + "\". Open the chat to accept or decline.";
+        String body = posterName + " invited you to apply for \"" + jobTitle + "\". Open the gig to accept or decline.";
         saveSystemEvent(threadId, body, data);
+    }
+
+    @Transactional
+    public void postOfferNotice(Application application) {
+        Long threadId = application.getId();
+        User poster = application.getJob().getPoster();
+        JobPost job = application.getJob();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventKey", "offer:" + threadId);
+        data.put("applicationId", threadId);
+        data.put("jobId", job.getId());
+        data.put("jobTitle", job.getTitle());
+        data.put("posterId", poster.getId());
+        saveSystemEvent(threadId, fullName(poster) + " offered you \"" + job.getTitle()
+            + "\". Open the gig to accept or decline.", data);
     }
 
     @Transactional

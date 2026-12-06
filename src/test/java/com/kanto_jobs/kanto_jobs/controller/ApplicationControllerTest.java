@@ -9,47 +9,72 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.*;
 
 class ApplicationControllerTest {
+
+    private static final User poster = User.builder().id(10L).firstName("Client").lastName("Cruz").build();
+    private static final User gigster = User.builder().id(11L).firstName("Gigster").lastName("Reyes").build();
+
+    private static final class Fixture {
+        final ApplicationRepository applications = mock(ApplicationRepository.class);
+        final JobPostRepository jobs = mock(JobPostRepository.class);
+        final ApplicationAccessService access = mock(ApplicationAccessService.class);
+        final ChatNotificationService notifications = mock(ChatNotificationService.class);
+        final ApplicationController controller = new ApplicationController(
+            applications, jobs, mock(UserRepository.class), mock(ReportRepository.class),
+            mock(ReviewRepository.class), access, notifications);
+        final JobPost job = JobPost.builder()
+            .id(8L).title("Garden cleanup").poster(poster)
+            .status(JobStatus.OPEN).isScreened(true).build();
+        final Application application;
+
+        Fixture(ApplicationStatus status) {
+            application = Application.builder().id(45L).job(job).applicant(gigster).status(status).build();
+            when(applications.save(application)).thenReturn(application);
+            when(jobs.save(job)).thenReturn(job);
+        }
+    }
+
     @Test
-    void acceptingInvitationAcceptsTheGigAndPostsSystemNotice() {
-        ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
-        JobPostRepository jobRepository = mock(JobPostRepository.class);
-        User poster = User.builder().id(10L).firstName("Client").build();
-        User gigster = User.builder().id(11L).firstName("Gigster").build();
-        JobPost job = JobPost.builder()
-            .id(8L)
-            .title("Garden cleanup")
-            .poster(poster)
-            .status(JobStatus.OPEN)
-            .isScreened(true)
-            .build();
-        Application application = Application.builder()
-            .id(45L)
-            .job(job)
-            .applicant(gigster)
-            .status(ApplicationStatus.INVITED)
-            .build();
-        ApplicationAccessService accessService = mock(ApplicationAccessService.class);
-        ChatNotificationService notifications = mock(ChatNotificationService.class);
-        ApplicationController controller = new ApplicationController(
-            applicationRepository,
-            jobRepository,
-            mock(UserRepository.class),
-            mock(ReportRepository.class),
-            mock(ReviewRepository.class),
-            accessService,
-            notifications);
-        when(accessService.getApplicationForApplicantForUpdate(45L)).thenReturn(application);
-        when(applicationRepository.save(application)).thenReturn(application);
-        when(jobRepository.save(job)).thenReturn(job);
+    void acceptingAnInvitationJoinsTheScreeningPoolWithoutHiring() {
+        Fixture f = new Fixture(ApplicationStatus.INVITED);
+        when(f.access.getApplicationForApplicantForUpdate(45L)).thenReturn(f.application);
 
-        controller.respondInvitation(45L, Map.of("response", "accept"));
+        f.controller.respondInvitation(45L, Map.of("response", "accept"));
 
-        assertEquals(ApplicationStatus.ACCEPTED, application.getStatus());
-        assertEquals(JobStatus.IN_PROGRESS, job.getStatus());
-        assertEquals(45L, job.getAcceptedApplicationId());
-        verify(notifications).postInvitationAcceptedNotice(application);
+        assertEquals(ApplicationStatus.PENDING, f.application.getStatus());
+        assertEquals(JobStatus.OPEN, f.job.getStatus());
+        assertNull(f.job.getAcceptedApplicationId());
+        verify(f.notifications).postInvitationAcceptedNotice(f.application);
+    }
+
+    @Test
+    void acceptingAnOfferHiresTheGigster() {
+        Fixture f = new Fixture(ApplicationStatus.OFFERED);
+        when(f.access.getApplicationForApplicantForUpdate(45L)).thenReturn(f.application);
+
+        f.controller.respondInvitation(45L, Map.of("response", "accept"));
+
+        assertEquals(ApplicationStatus.ACCEPTED, f.application.getStatus());
+        assertEquals(JobStatus.IN_PROGRESS, f.job.getStatus());
+        assertEquals(45L, f.job.getAcceptedApplicationId());
+        verify(f.notifications).postInvitationAcceptedNotice(f.application);
+    }
+
+    @Test
+    void posterAcceptingSendsAnOfferAndLeavesTheGigOpen() {
+        Fixture f = new Fixture(ApplicationStatus.SCREENING);
+        when(f.access.getApplicationForPoster(45L)).thenReturn(f.application);
+        when(f.access.currentUser()).thenReturn(poster);
+        when(f.jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(f.job));
+
+        f.controller.accept(45L);
+
+        assertEquals(ApplicationStatus.OFFERED, f.application.getStatus());
+        assertEquals(JobStatus.OPEN, f.job.getStatus());
+        assertNull(f.job.getAcceptedApplicationId());
+        verify(f.notifications).postOfferNotice(f.application);
     }
 }
