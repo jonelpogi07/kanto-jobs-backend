@@ -71,6 +71,7 @@ public class AdminController {
             if (request.getNewAccountFreeGigCoins() != null) settings.setNewAccountFreeGigCoins(request.getNewAccountFreeGigCoins());
             if (request.getStandardGigPostCost() != null) settings.setStandardGigPostCost(request.getStandardGigPostCost());
             if (request.getStandardScreeningUnlockCost() != null) settings.setStandardScreeningUnlockCost(request.getStandardScreeningUnlockCost());
+            if (request.getMinGigRate() != null) settings.setMinGigRate(request.getMinGigRate());
             if (request.getMerchantsEnabled() != null) settings.setMerchantsEnabled(request.getMerchantsEnabled());
             if (request.getServicesEnabled() != null) settings.setServicesEnabled(request.getServicesEnabled());
             if (request.getGcashQrUrl() != null) settings.setGcashQrUrl(request.getGcashQrUrl());
@@ -256,6 +257,7 @@ public class AdminController {
             .newAccountFreeGigCoins(settings.getNewAccountFreeGigCoins())
             .standardGigPostCost(settings.getStandardGigPostCost())
             .standardScreeningUnlockCost(settings.getStandardScreeningUnlockCost())
+            .minGigRate(settings.getMinGigRate())
             .merchantsEnabled(Boolean.TRUE.equals(settings.getMerchantsEnabled()))
             .servicesEnabled(Boolean.TRUE.equals(settings.getServicesEnabled()))
             .gcashQrUrl(settings.getGcashQrUrl())

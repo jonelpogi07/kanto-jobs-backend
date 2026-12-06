@@ -11,6 +11,7 @@ public class SystemSettingsDTO {
     int newAccountFreeGigCoins;
     int standardGigPostCost;
     int standardScreeningUnlockCost;
+    int minGigRate;
     boolean merchantsEnabled;
     boolean servicesEnabled;
     String gcashQrUrl;

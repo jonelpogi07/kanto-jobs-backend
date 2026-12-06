@@ -23,8 +23,8 @@ public class CreateJobPostRequest {
     @NotNull
     private CompensationType compensationType;
     
-    @NotNull
-    @DecimalMin("0.01")
+    @NotNull(message = "Please enter a rate or budget.")
+    @DecimalMin(value = "0.01", message = "Rate or budget must be at least 0.01.")
     private Double amount;
     
     @NotEmpty

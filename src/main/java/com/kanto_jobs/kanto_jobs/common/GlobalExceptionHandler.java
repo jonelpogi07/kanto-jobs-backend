@@ -3,6 +3,7 @@ package com.kanto_jobs.kanto_jobs.common;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.*;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,6 +18,21 @@ public class GlobalExceptionHandler {
             "status", ex.getStatusCode().value(),
             "error", ex.getReason(),
             "message", ex.getReason(),
+            "path", req.getRequestURI()));
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<Map<String,Object>> handleValidation(MethodArgumentNotValidException ex, HttpServletRequest req) {
+        String message = ex.getBindingResult().getFieldErrors().stream()
+            .map(err -> err.getDefaultMessage() == null ? err.getField() + " is invalid." : err.getDefaultMessage())
+            .distinct()
+            .collect(java.util.stream.Collectors.joining(" "));
+        if (message.isBlank()) message = "Please check the submitted values and try again.";
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
+            "timestamp", ManilaTime.now().toString(),
+            "status", 400,
+            "error", "Validation failed",
+            "message", message,
             "path", req.getRequestURI()));
     }
 

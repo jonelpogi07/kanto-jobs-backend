@@ -22,6 +22,9 @@ public class SystemSettings {
     @Column(nullable = false, columnDefinition = "integer default 25")
     @Builder.Default
     private Integer standardScreeningUnlockCost = 25;
+    @Column(nullable = false, columnDefinition = "integer default 20")
+    @Builder.Default
+    private Integer minGigRate = 20;
     @Column(nullable = false)
     @Builder.Default
     private Boolean merchantsEnabled = true;

@@ -13,6 +13,8 @@ public class UpdateSystemSettingsRequest {
     private Integer standardGigPostCost;
     @Min(0) @Max(1000)
     private Integer standardScreeningUnlockCost;
+    @Min(1) @Max(1000000)
+    private Integer minGigRate;
     private Boolean merchantsEnabled;
     private Boolean servicesEnabled;
     @jakarta.validation.constraints.Size(max = 1000)
