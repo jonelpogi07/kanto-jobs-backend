@@ -89,7 +89,11 @@ public class ApplicationController {
         return ApplicationMapper.toDto(a);
     }
 
-    /** Client agrees to the gigster's quotation: that price becomes the gig budget and the offer. */
+    /**
+     * Client agrees to the gigster's quotation and sends the offer. The quoted price only becomes
+     * the gig budget when the gigster accepts (see respondInvitation), so a dead offer leaves the
+     * posted budget untouched.
+     */
     @Transactional
     @PostMapping("/{id}/accept-quotation")
     public ApplicationDTO acceptQuotation(@PathVariable Long id) {
@@ -109,12 +113,9 @@ public class ApplicationController {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.CONFLICT, "This application can no longer be accepted");
         }
-        // Remember the budget the quoted price replaces so it can be restored
-        // if this offer dies before the gigster accepts.
+        // Remember the budget the quoted price replaces: it is applied on acceptance and
+        // restored if this offer dies before the gigster accepts.
         a.setAgreedFromAmount(j.getAmount());
-        j.setAmount(a.getQuoteAmount());
-        j.setUpdatedAt(ManilaTime.now());
-        jobRepo.save(j);
         a.setStatus(ApplicationStatus.OFFERED);
         appRepo.save(a);
         chatNotificationService.postOfferNotice(a);
@@ -218,6 +219,11 @@ public class ApplicationController {
             }
             requireScreeningUnlocked(job);
             a.setStatus(ApplicationStatus.ACCEPTED);
+            // The agreed quotation price becomes the budget only now that the gigster accepted.
+            if (a.getAgreedFromAmount() != null && a.getQuoteAmount() != null) {
+                job.setAmount(a.getQuoteAmount());
+                a.setAgreedFromAmount(null);
+            }
             appRepo.save(a);
             job.setAcceptedApplicationId(a.getId());
             job.setStatus(JobStatus.IN_PROGRESS);

@@ -119,8 +119,9 @@ public class ChatNotificationService {
         data.put("jobId", job.getId());
         data.put("jobTitle", job.getTitle());
         data.put("posterId", poster.getId());
-        // The offer price is the gig budget, which accept-quotation raises to the agreed quote.
-        String price = job.getAmount() != null ? " at \u20B1" + String.format("%,.0f", job.getAmount()) : "";
+        // Quote the agreed price; the budget itself only moves when the gigster accepts.
+        Double amount = application.getQuoteAmount() != null ? application.getQuoteAmount() : job.getAmount();
+        String price = amount != null ? " at \u20B1" + String.format("%,.0f", amount) : "";
         saveSystemEvent(threadId, fullName(poster) + " offered you \"" + job.getTitle() + "\"" + price
             + ". Open the gig to accept or decline.", data);
     }
