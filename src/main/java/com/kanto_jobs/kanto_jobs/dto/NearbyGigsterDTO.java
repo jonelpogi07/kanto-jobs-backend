@@ -7,6 +7,7 @@ public class NearbyGigsterDTO {
     private Long id;
     private String fullName;
     private String avatarUrl;
+    private String bio;
     private String barangay;
     private String city;
     private Double ratingAverage;
@@ -14,5 +15,7 @@ public class NearbyGigsterDTO {
     private Integer completedGigs;
     private Boolean phoneVerified;
     private java.util.List<String> skills;
+    private java.util.List<String> availableDays;
+    private com.kanto_jobs.kanto_jobs.domain.GigsterRateType rateType;
     private Boolean isNegotiable;
 }

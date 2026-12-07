@@ -549,6 +549,7 @@ public class JobController {
             .id(u.getId())
             .fullName(fullName)
             .avatarUrl(u.getProfileImage())
+            .bio(u.getBio())
             .barangay(u.getBarangay())
             .city(u.getCity())
             .ratingAverage(u.getRatingAverage() != null ? u.getRatingAverage() : 0.0)
@@ -556,6 +557,8 @@ public class JobController {
             .completedGigs(u.getCompletedGigs() != null ? u.getCompletedGigs() : 0)
             .phoneVerified(Boolean.TRUE.equals(u.getPhoneVerified()))
             .skills(u.getSkills() != null ? u.getSkills() : List.of())
+            .availableDays(u.getAvailableDays() != null ? u.getAvailableDays() : List.of())
+            .rateType(u.getRateType())
             .isNegotiable(Boolean.TRUE.equals(u.getIsNegotiable()))
             .build();
     }
