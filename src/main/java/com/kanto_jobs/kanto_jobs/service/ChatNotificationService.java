@@ -177,6 +177,25 @@ public class ChatNotificationService {
         saveSystemEvent(threadId, body, data);
     }
 
+    /** The gigster dropped an offer that carried an agreed price, so the client's budget was restored. */
+    @Transactional
+    public void postOfferEndedNotice(Application application, boolean declined) {
+        Long threadId = application.getId();
+        User gigster = application.getApplicant();
+        JobPost job = application.getJob();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventKey", "offer-ended:" + threadId + (declined ? ":declined" : ":withdrawn"));
+        data.put("applicationId", threadId);
+        data.put("jobId", job.getId());
+        data.put("jobTitle", job.getTitle());
+        data.put("gigsterId", gigster.getId());
+        String price = job.getAmount() != null ? " Your budget is back to \u20B1" + String.format("%,.0f", job.getAmount()) + "." : "";
+        String body = fullName(gigster)
+            + (declined ? " declined your offer for \"" : " withdrew their application for \"")
+            + job.getTitle() + "\"." + price;
+        saveSystemEvent(threadId, body, data);
+    }
+
     @Transactional
     public void postWithdrawalNotice(Long threadId, User gigster, String jobTitle) {
         Map<String, Object> data = new LinkedHashMap<>();

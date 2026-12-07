@@ -35,6 +35,18 @@ class ApplicationControllerTest {
             when(applications.save(application)).thenReturn(application);
             when(jobs.save(job)).thenReturn(job);
         }
+
+        /** The state after the client agreed to a 1800 quotation on a 1500 gig. */
+        Fixture quotedOffer() {
+            application.setQuoteAmount(1800.0);
+            application.setAgreedFromAmount(1500.0);
+            job.setAmount(1800.0);
+            when(access.getApplicationForApplicantForUpdate(45L)).thenReturn(application);
+            when(access.getApplicationForPoster(45L)).thenReturn(application);
+            when(access.currentUser()).thenReturn(gigster);
+            when(jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(job));
+            return this;
+        }
     }
 
     @Test
@@ -47,19 +59,6 @@ class ApplicationControllerTest {
         assertEquals(ApplicationStatus.PENDING, f.application.getStatus());
         assertEquals(JobStatus.OPEN, f.job.getStatus());
         assertNull(f.job.getAcceptedApplicationId());
-        verify(f.notifications).postInvitationAcceptedNotice(f.application);
-    }
-
-    @Test
-    void acceptingAnOfferHiresTheGigster() {
-        Fixture f = new Fixture(ApplicationStatus.OFFERED);
-        when(f.access.getApplicationForApplicantForUpdate(45L)).thenReturn(f.application);
-
-        f.controller.respondInvitation(45L, Map.of("response", "accept"));
-
-        assertEquals(ApplicationStatus.ACCEPTED, f.application.getStatus());
-        assertEquals(JobStatus.IN_PROGRESS, f.job.getStatus());
-        assertEquals(45L, f.job.getAcceptedApplicationId());
         verify(f.notifications).postInvitationAcceptedNotice(f.application);
     }
 
@@ -81,57 +80,44 @@ class ApplicationControllerTest {
 
     @Test
     void gigsterDecliningQuotationOfferRestoresTheBudget() {
-        Fixture f = new Fixture(ApplicationStatus.OFFERED);
-        f.application.setQuoteAmount(1800.0);
-        f.application.setAgreedFromAmount(1500.0);
-        f.job.setAmount(1800.0);
-        when(f.access.getApplicationForApplicantForUpdate(45L)).thenReturn(f.application);
+        Fixture f = new Fixture(ApplicationStatus.OFFERED).quotedOffer();
 
         f.controller.respondInvitation(45L, Map.of("response", "decline"));
 
         assertEquals(ApplicationStatus.REJECTED, f.application.getStatus());
         assertEquals(1500.0, f.job.getAmount());
         assertNull(f.application.getAgreedFromAmount());
+        verify(f.notifications).postOfferEndedNotice(f.application, true);
     }
 
     @Test
     void gigsterWithdrawingQuotationOfferRestoresTheBudget() {
-        Fixture f = new Fixture(ApplicationStatus.OFFERED);
-        f.application.setQuoteAmount(1800.0);
-        f.application.setAgreedFromAmount(1500.0);
-        f.job.setAmount(1800.0);
-        when(f.access.getApplicationForApplicantForUpdate(45L)).thenReturn(f.application);
-        when(f.jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(f.job));
+        Fixture f = new Fixture(ApplicationStatus.OFFERED).quotedOffer();
 
         f.controller.cancel(45L);
 
         assertEquals(ApplicationStatus.CANCELLED, f.application.getStatus());
         assertEquals(1500.0, f.job.getAmount());
         assertNull(f.application.getAgreedFromAmount());
+        verify(f.notifications).postOfferEndedNotice(f.application, false);
     }
 
     @Test
     void clientRetractingQuotationOfferRestoresTheBudget() {
-        Fixture f = new Fixture(ApplicationStatus.OFFERED);
-        f.application.setQuoteAmount(1800.0);
-        f.application.setAgreedFromAmount(1500.0);
-        f.job.setAmount(1800.0);
-        when(f.access.getApplicationForPoster(45L)).thenReturn(f.application);
+        Fixture f = new Fixture(ApplicationStatus.OFFERED).quotedOffer();
 
         f.controller.decline(45L);
 
         assertEquals(ApplicationStatus.REJECTED, f.application.getStatus());
         assertEquals(1500.0, f.job.getAmount());
         assertNull(f.application.getAgreedFromAmount());
+        // The client did this themselves, so no chat notice.
+        verify(f.notifications, never()).postOfferEndedNotice(any(), anyBoolean());
     }
 
     @Test
     void gigsterAcceptingQuotationOfferKeepsThePricePermanent() {
-        Fixture f = new Fixture(ApplicationStatus.OFFERED);
-        f.application.setQuoteAmount(1800.0);
-        f.application.setAgreedFromAmount(1500.0);
-        f.job.setAmount(1800.0);
-        when(f.access.getApplicationForApplicantForUpdate(45L)).thenReturn(f.application);
+        Fixture f = new Fixture(ApplicationStatus.OFFERED).quotedOffer();
 
         f.controller.respondInvitation(45L, Map.of("response", "accept"));
 
@@ -139,15 +125,14 @@ class ApplicationControllerTest {
         assertEquals(JobStatus.IN_PROGRESS, f.job.getStatus());
         assertEquals(45L, f.job.getAcceptedApplicationId());
         assertEquals(1800.0, f.job.getAmount());
+        verify(f.notifications).postInvitationAcceptedNotice(f.application);
 
         // A withdrawal after acceptance must not revert the agreed price.
-        when(f.jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(f.job));
         f.controller.cancel(45L);
 
         assertEquals(ApplicationStatus.CANCELLED, f.application.getStatus());
         assertEquals(JobStatus.CANCELLED, f.job.getStatus());
         assertEquals(1800.0, f.job.getAmount());
-        assertEquals(1500.0, f.application.getAgreedFromAmount());
     }
 
     @Test

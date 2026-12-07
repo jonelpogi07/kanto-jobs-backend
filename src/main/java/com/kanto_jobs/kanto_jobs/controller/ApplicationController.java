@@ -122,28 +122,29 @@ public class ApplicationController {
     }
 
     /** Reverts the gig budget to the pre-quotation amount when a quotation offer dies while the gig is still open. */
-    private void restoreBudgetIfQuotationOfferDied(Application app, JobPost job) {
+    private boolean restoreBudgetIfQuotationOfferDied(Application app, JobPost job) {
         if (app.getAgreedFromAmount() == null
                 || job.getStatus() != JobStatus.OPEN
                 || job.getAcceptedApplicationId() != null) {
-            return;
+            return false;
         }
         job.setAmount(app.getAgreedFromAmount());
+        job.setUpdatedAt(ManilaTime.now());
+        jobRepo.save(job);
         app.setAgreedFromAmount(null);
+        return true;
     }
 
     @Transactional
     @PostMapping("/{id}/decline")
     public ApplicationDTO decline(@PathVariable Long id) {
         Application a = accessService.getApplicationForPoster(id);
-        requireScreeningUnlocked(a.getJob());
-        boolean wasOffered = a.getStatus() == ApplicationStatus.OFFERED;
+        JobPost job = jobRepo.findByIdForUpdate(a.getJob().getId()).orElseThrow();
+        requireScreeningUnlocked(job);
         a.setStatus(ApplicationStatus.REJECTED);
-        if (wasOffered) {
-            restoreBudgetIfQuotationOfferDied(a, a.getJob());
-        }
+        restoreBudgetIfQuotationOfferDied(a, job);
         appRepo.save(a);
-        decrementApplicantCount(a.getJob());
+        decrementApplicantCount(job);
         return ApplicationMapper.toDto(a);
     }
 
@@ -152,14 +153,11 @@ public class ApplicationController {
     public ApplicationDTO cancel(@PathVariable Long id) {
         Application a = accessService.getApplicationForApplicantForUpdate(id);
         boolean wasAccepted = a.getStatus() == ApplicationStatus.ACCEPTED;
-        boolean wasOffered = a.getStatus() == ApplicationStatus.OFFERED;
         JobPost job = jobRepo.findByIdForUpdate(a.getJob().getId()).orElseThrow();
         a.setStatus(ApplicationStatus.CANCELLED);
+        boolean budgetRestored = restoreBudgetIfQuotationOfferDied(a, job);
         appRepo.save(a);
-
-        if (wasOffered) {
-            restoreBudgetIfQuotationOfferDied(a, job);
-        }
+        if (budgetRestored) chatNotificationService.postOfferEndedNotice(a, false);
 
         // Decrement applicant count on the job when applicant cancels
         decrementApplicantCount(job);
@@ -227,10 +225,11 @@ public class ApplicationController {
             jobRepo.save(job);
             chatNotificationService.postInvitationAcceptedNotice(a);
         } else if ("decline".equalsIgnoreCase(response)) {
-            restoreBudgetIfQuotationOfferDied(a, a.getJob());
+            boolean budgetRestored = restoreBudgetIfQuotationOfferDied(a, a.getJob());
             a.setStatus(ApplicationStatus.REJECTED);
             appRepo.save(a);
             decrementApplicantCount(a.getJob());
+            if (budgetRestored) chatNotificationService.postOfferEndedNotice(a, true);
         } else {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "response must be 'accept' or 'decline'");

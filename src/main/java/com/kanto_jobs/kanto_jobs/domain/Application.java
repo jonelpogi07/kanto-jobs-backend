@@ -23,7 +23,7 @@ public class Application {
     private String pitch;
     /** The gigster's own price, offered with the pitch. Null means "at the posted budget". */
     private Double quoteAmount;
-    /** The gig budget replaced by the quoted price when a quotation offer was made. Null if none. */
+    /** Posted budget the quotation replaced, put back if the offer dies before anyone is hired. */
     private Double agreedFromAmount;
     @Enumerated(EnumType.STRING)
     @Builder.Default
