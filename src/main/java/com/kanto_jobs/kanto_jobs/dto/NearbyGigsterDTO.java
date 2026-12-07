@@ -18,4 +18,5 @@ public class NearbyGigsterDTO {
     private java.util.List<String> availableDays;
     private com.kanto_jobs.kanto_jobs.domain.GigsterRateType rateType;
     private Boolean isNegotiable;
+    private java.util.List<GigsterServiceDTO> services;
 }

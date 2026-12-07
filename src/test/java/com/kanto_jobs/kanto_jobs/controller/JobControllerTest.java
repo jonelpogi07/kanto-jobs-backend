@@ -57,7 +57,7 @@ class JobControllerTest {
         JobController controller = new JobController(
             jobRepository, userRepository, applicationRepository, reportRepository, reviewRepository,
             currentUser, notifications, merchantRepository, merchantProductRepository,
-            serviceProviderRepository, servicePackageRepository,
+            serviceProviderRepository, servicePackageRepository, gigsterServices(),
             mock(SystemSettingsService.class), mock(GigCoinLedgerService.class));
         User gigster = User.builder().id(15L).firstName("Kai").lastName("Santos").build();
         JobPost job = JobPost.builder().id(8L).title("Garden cleanup").build();
@@ -131,7 +131,7 @@ class JobControllerTest {
             jobRepository, userRepository, mock(ApplicationRepository.class), mock(ReportRepository.class),
             mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
             merchantRepository, mock(MerchantProductRepository.class), mock(ServiceProviderRepository.class),
-            mock(ServicePackageRepository.class),
+            mock(ServicePackageRepository.class), gigsterServices(),
             settings, ledger);
         CreateOrderItemRequest selectedItem = new CreateOrderItemRequest();
         selectedItem.setProductId(55L);
@@ -198,7 +198,7 @@ class JobControllerTest {
             jobRepository, userRepository, applicationRepository, mock(ReportRepository.class),
             mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
             merchantRepository, mock(MerchantProductRepository.class), mock(ServiceProviderRepository.class),
-            mock(ServicePackageRepository.class), mock(SystemSettingsService.class), ledger);
+            mock(ServicePackageRepository.class), gigsterServices(), mock(SystemSettingsService.class), ledger);
 
         var firstResponse = controller.screen(8L);
         var secondResponse = controller.screen(8L);
@@ -234,7 +234,7 @@ class JobControllerTest {
             jobRepository, userRepository, applicationRepository, mock(ReportRepository.class),
             mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
             mock(MerchantRepository.class), mock(MerchantProductRepository.class),
-            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices(),
             mock(SystemSettingsService.class), ledger);
 
         ResponseStatusException error = assertThrows(ResponseStatusException.class, () -> controller.screen(8L));
@@ -278,7 +278,7 @@ class JobControllerTest {
             jobRepository, userRepository, applicationRepository, mock(ReportRepository.class),
             mock(ReviewRepository.class), currentUser, notifications, mock(MerchantRepository.class),
             mock(MerchantProductRepository.class), serviceProviderRepository, mock(ServicePackageRepository.class),
-            settings, ledger);
+            gigsterServices(), settings, ledger);
         CreateServiceGigRequest request = new CreateServiceGigRequest();
         request.setProviderId(12L);
         request.setPackageIds(java.util.List.of(75L));
@@ -321,7 +321,15 @@ class JobControllerTest {
             mock(MerchantProductRepository.class),
             serviceProviderRepository,
             mock(ServicePackageRepository.class),
+            gigsterServices(),
             mock(SystemSettingsService.class),
             mock(GigCoinLedgerService.class));
+    }
+
+    private static GigsterServiceRepository gigsterServices() {
+        GigsterServiceRepository repo = mock(GigsterServiceRepository.class);
+        when(repo.findByOwnerIdOrderBySortOrderAscIdAsc(any())).thenReturn(java.util.List.of());
+        when(repo.findByOwnerIdInAndIsActiveTrueOrderBySortOrderAscIdAsc(any())).thenReturn(java.util.List.of());
+        return repo;
     }
 }

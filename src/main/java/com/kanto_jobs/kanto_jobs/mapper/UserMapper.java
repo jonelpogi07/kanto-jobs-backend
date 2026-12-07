@@ -25,7 +25,6 @@ public final class UserMapper {
         d.setViberNumber(u.getViberNumber());
         d.setMessengerUsername(u.getMessengerUsername());
         d.setRateType(u.getRateType());
-        d.setSkills(u.getSkills());
         d.setAvailableDays(u.getAvailableDays());
         d.setCompletedGigs(u.getCompletedGigs());
         d.setIsNegotiable(u.getIsNegotiable());

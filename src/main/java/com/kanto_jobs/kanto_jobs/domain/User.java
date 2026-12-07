@@ -47,11 +47,6 @@ public class User {
     private GigsterRateType rateType;
 
     @ElementCollection
-    @CollectionTable(name = "user_skills", joinColumns = @JoinColumn(name = "user_id"))
-    @Column(name = "skill")
-    private List<String> skills;
-
-    @ElementCollection
     @CollectionTable(name = "user_available_days", joinColumns = @JoinColumn(name = "user_id"))
     @Column(name = "day")
     private List<String> availableDays;

@@ -16,7 +16,6 @@ public class UpdateUserRequest {
     private String city;
     private String profileImage;
     private String bio;
-    private List<String> skills;
     private List<String> availableDays;
     private GigsterRateType rateType;
     private Boolean isNegotiable;

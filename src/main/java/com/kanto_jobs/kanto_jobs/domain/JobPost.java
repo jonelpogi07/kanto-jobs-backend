@@ -57,6 +57,8 @@ public class JobPost {
     @Builder.Default
     private GigVisibility visibility = GigVisibility.PUBLIC;
     private Long targetProviderId;
+    /** Set on a direct booking made from a gigster's service list. */
+    private Long targetGigsterId;
     @ElementCollection
     @CollectionTable(name = "job_order_items", joinColumns = @JoinColumn(name = "job_id"))
     @Builder.Default

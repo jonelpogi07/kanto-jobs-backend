@@ -28,6 +28,7 @@ public class ApplicationController {
     private final ReviewRepository reviewRepo;
     private final ApplicationAccessService accessService;
     private final ChatNotificationService chatNotificationService;
+    private final GigsterServiceRepository gigsterServiceRepository;
 
     @GetMapping("/mine")
     public Page<ApplicationDTO> mine(
@@ -35,7 +36,7 @@ public class ApplicationController {
             @RequestParam(defaultValue = "20") int size) {
         Long uid = accessService.currentUser().getId();
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50), Sort.by(Sort.Order.desc("createdAt")));
-        return appRepo.findByApplicantId(uid, pageable).map(ApplicationMapper::toDto);
+        return appRepo.findByApplicantId(uid, pageable).map(this::toDto);
     }
 
     @GetMapping("/job/{jobId}")
@@ -45,7 +46,14 @@ public class ApplicationController {
         JobPost job = accessService.getJobForPoster(jobId);
         requireScreeningUnlocked(job);
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50), Sort.by(Sort.Order.desc("createdAt")));
-        return appRepo.findByJobId(jobId, pageable).map(ApplicationMapper::toDto);
+        return appRepo.findByJobId(jobId, pageable).map(this::toDto);
+    }
+
+    private ApplicationDTO toDto(Application a) {
+        ApplicationDTO dto = ApplicationMapper.toDto(a);
+        dto.getApplicant().setSkills(com.kanto_jobs.kanto_jobs.mapper.GigsterServiceMapper.skillNames(
+            gigsterServiceRepository.findByOwnerIdOrderBySortOrderAscIdAsc(a.getApplicant().getId())));
+        return dto;
     }
 
     @Transactional
@@ -60,7 +68,7 @@ public class ApplicationController {
                 org.springframework.http.HttpStatus.CONFLICT, "This application can no longer be screened");
         }
         a.setStatus(ApplicationStatus.SCREENING); appRepo.save(a);
-        return ApplicationMapper.toDto(a);
+        return toDto(a);
     }
 
 @Transactional
@@ -86,7 +94,7 @@ public class ApplicationController {
         a.setStatus(ApplicationStatus.OFFERED);
         appRepo.save(a);
         chatNotificationService.postOfferNotice(a);
-        return ApplicationMapper.toDto(a);
+        return toDto(a);
     }
 
     /**
@@ -119,7 +127,7 @@ public class ApplicationController {
         a.setStatus(ApplicationStatus.OFFERED);
         appRepo.save(a);
         chatNotificationService.postOfferNotice(a);
-        return ApplicationMapper.toDto(a);
+        return toDto(a);
     }
 
     /** Reverts the gig budget to the pre-quotation amount when a quotation offer dies while the gig is still open. */
@@ -146,7 +154,7 @@ public class ApplicationController {
         restoreBudgetIfQuotationOfferDied(a, job);
         appRepo.save(a);
         decrementApplicantCount(job);
-        return ApplicationMapper.toDto(a);
+        return toDto(a);
     }
 
 @Transactional
@@ -174,7 +182,7 @@ public class ApplicationController {
             // Notify the client via a system message in the application's chat thread.
             chatNotificationService.postWithdrawalNotice(a.getId(), accessService.currentUser(), job.getTitle());
         }
-        return ApplicationMapper.toDto(a);
+        return toDto(a);
     }
 
     @Transactional
@@ -190,7 +198,7 @@ public class ApplicationController {
         appRepo.save(a);
         chatNotificationService.postInvitationNotice(
             a.getId(), accessService.currentUser(), a.getApplicant(), a.getJob().getTitle());
-        return ApplicationMapper.toDto(a);
+        return toDto(a);
     }
 
     @Transactional
@@ -240,7 +248,7 @@ public class ApplicationController {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "response must be 'accept' or 'decline'");
         }
-        return ApplicationMapper.toDto(a);
+        return toDto(a);
     }
 
 @Transactional
@@ -276,7 +284,7 @@ public class ApplicationController {
         a.setReportedByMe(true);
         appRepo.save(a);
         chatNotificationService.postReportNotice(r, "Gigster");
-        return ApplicationMapper.toDto(a);
+        return toDto(a);
     }
 
     private void requireScreeningUnlocked(JobPost job) {

@@ -101,7 +101,8 @@ class AdminControllerTest {
             mock(com.kanto_jobs.kanto_jobs.service.GigCoinLedgerService.class),
             mock(com.kanto_jobs.kanto_jobs.service.GigCoinRefundService.class),
             mock(com.kanto_jobs.kanto_jobs.service.AdminAuditService.class),
-            mock(CurrentUser.class)
+            mock(CurrentUser.class),
+            mock(GigsterServiceRepository.class)
         );
     }
 }

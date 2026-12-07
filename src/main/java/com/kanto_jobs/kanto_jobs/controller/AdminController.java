@@ -3,6 +3,7 @@ package com.kanto_jobs.kanto_jobs.controller;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
+import com.kanto_jobs.kanto_jobs.mapper.GigsterServiceMapper;
 import com.kanto_jobs.kanto_jobs.mapper.UserMapper;
 import com.kanto_jobs.kanto_jobs.repository.*;
 import lombok.RequiredArgsConstructor;
@@ -59,6 +60,7 @@ public class AdminController {
     private final com.kanto_jobs.kanto_jobs.service.GigCoinRefundService gigCoinRefundService;
     private final com.kanto_jobs.kanto_jobs.service.AdminAuditService adminAuditService;
     private final com.kanto_jobs.kanto_jobs.common.CurrentUser currentUser;
+    private final GigsterServiceRepository gigsterServiceRepository;
 
     @GetMapping("/settings")
     @PreAuthorize("hasRole('ADMIN')")
@@ -571,6 +573,14 @@ public class AdminController {
                 timeEndInclusive,
                 pageable)
             .map(this::toAdminUserDto);
+    }
+
+    @GetMapping("/users/{id}/gigster-services")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<GigsterServiceDTO> userGigsterServices(@PathVariable Long id) {
+        userRepo.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return gigsterServiceRepository.findByOwnerIdOrderBySortOrderAscIdAsc(id)
+            .stream().map(GigsterServiceMapper::toDto).toList();
     }
 
     @PatchMapping("/users/{id}/status")

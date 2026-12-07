@@ -22,7 +22,7 @@ public final class ApplicationMapper {
         app.setRatingAverage(0.0);
         app.setRatingCount(0);
         app.setCompletedGigs(u.getCompletedGigs() != null ? u.getCompletedGigs() : 0);
-        app.setSkills(u.getSkills() != null ? u.getSkills() : List.of());
+        app.setSkills(List.of());
 
         JobPostDTO job = null;
         JobPost jp = a.getJob();

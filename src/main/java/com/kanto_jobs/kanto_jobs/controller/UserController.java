@@ -1,16 +1,24 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
+import com.kanto_jobs.kanto_jobs.domain.GigsterService;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.domain.Review;
 import com.kanto_jobs.kanto_jobs.dto.*;
+import com.kanto_jobs.kanto_jobs.mapper.GigsterServiceMapper;
 import com.kanto_jobs.kanto_jobs.mapper.UserMapper;
+import com.kanto_jobs.kanto_jobs.repository.GigsterServiceRepository;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
 import com.kanto_jobs.kanto_jobs.repository.ReviewRepository;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -21,9 +29,10 @@ public class UserController {
     private final CurrentUser currentUser;
     private final UserRepository userRepository;
     private final ReviewRepository reviewRepository;
+    private final GigsterServiceRepository gigsterServiceRepository;
 
     @GetMapping("/me")
-    public UserDTO me() { return UserMapper.toDto(currentUser.get()); }
+    public UserDTO me() { return toDto(currentUser.get()); }
 
     @PutMapping("/me")
     public UserDTO update(@RequestBody UpdateUserRequest req) {
@@ -47,13 +56,71 @@ public class UserController {
             u.setProfileImage(req.getProfileImage());
         }
         if (req.getBio() != null) u.setBio(req.getBio());
-        if (req.getSkills() != null) u.setSkills(req.getSkills());
+        // Skills are derived from the gigster's services; the legacy request field is ignored.
         if (req.getAvailableDays() != null) u.setAvailableDays(req.getAvailableDays());
         if (req.getRateType() != null) u.setRateType(req.getRateType());
         if (req.getIsNegotiable() != null) u.setIsNegotiable(req.getIsNegotiable());
         userRepository.save(u);
-        return UserMapper.toDto(u);
+        return toDto(u);
     }
+    @GetMapping("/me/gigster-services")
+    public List<GigsterServiceDTO> myGigsterServices() {
+        return gigsterServiceRepository.findByOwnerIdOrderBySortOrderAscIdAsc(currentUser.requireNonAdmin().getId())
+            .stream().map(GigsterServiceMapper::toDto).toList();
+    }
+
+    @PostMapping("/me/gigster-services")
+    @Transactional
+    public GigsterServiceDTO addGigsterService(@Valid @RequestBody GigsterServiceRequest req) {
+        User owner = currentUser.requireNonAdmin();
+        GigsterService service = GigsterService.builder()
+            .owner(owner)
+            .name(req.getName().trim())
+            .skill(req.getSkill())
+            .description(req.getDescription())
+            .image(req.getImage())
+            .rate(req.getRate())
+            .estimatedDuration(req.getEstimatedDuration())
+            .isActive(req.getIsActive() != null ? req.getIsActive() : true)
+            .sortOrder(req.getSortOrder() != null ? req.getSortOrder() : 0)
+            .build();
+        return GigsterServiceMapper.toDto(gigsterServiceRepository.save(service));
+    }
+
+    @PutMapping("/me/gigster-services/{id}")
+    @Transactional
+    public GigsterServiceDTO updateGigsterService(@PathVariable Long id, @Valid @RequestBody GigsterServiceRequest req) {
+        GigsterService service = gigsterServiceRepository
+            .findByIdAndOwnerId(id, currentUser.requireNonAdmin().getId()).orElseThrow();
+        service.setName(req.getName().trim());
+        service.setSkill(req.getSkill());
+        service.setDescription(req.getDescription());
+        service.setImage(req.getImage());
+        service.setRate(req.getRate());
+        service.setEstimatedDuration(req.getEstimatedDuration());
+        if (req.getIsActive() != null) service.setIsActive(req.getIsActive());
+        if (req.getSortOrder() != null) service.setSortOrder(req.getSortOrder());
+        service.setUpdatedAt(ManilaTime.now());
+        return GigsterServiceMapper.toDto(gigsterServiceRepository.save(service));
+    }
+
+    @DeleteMapping("/me/gigster-services/{id}")
+    @Transactional
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteGigsterService(@PathVariable Long id) {
+        GigsterService service = gigsterServiceRepository
+            .findByIdAndOwnerId(id, currentUser.requireNonAdmin().getId())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        gigsterServiceRepository.delete(service);
+    }
+
+    private UserDTO toDto(User u) {
+        UserDTO dto = UserMapper.toDto(u);
+        dto.setSkills(GigsterServiceMapper.skillNames(
+            gigsterServiceRepository.findByOwnerIdOrderBySortOrderAscIdAsc(u.getId())));
+        return dto;
+    }
+
     @GetMapping("/{id}")
     public Object byId(@PathVariable Long id) {
         User user = userRepository.findById(id).orElseThrow();
@@ -61,7 +128,7 @@ public class UserController {
         boolean privileged = viewer != null
             && (viewer.getRole() == com.kanto_jobs.kanto_jobs.domain.Role.ADMIN || viewer.getId().equals(user.getId()));
         // Contact details (email/phone/Viber/Messenger) are only for the owner and admins.
-        return privileged ? UserMapper.toDto(user) : UserMapper.toSummary(user);
+        return privileged ? toDto(user) : UserMapper.toSummary(user);
     }
 
     @GetMapping("/{id}/reviews")

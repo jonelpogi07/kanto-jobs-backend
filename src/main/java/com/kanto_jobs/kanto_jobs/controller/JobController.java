@@ -5,6 +5,8 @@ import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
 import com.kanto_jobs.kanto_jobs.mapper.ApplicationMapper;
+import com.kanto_jobs.kanto_jobs.mapper.GigsterServiceMapper;
+import com.kanto_jobs.kanto_jobs.repository.GigsterServiceRepository;
 import com.kanto_jobs.kanto_jobs.repository.JobPostRepository;
 import com.kanto_jobs.kanto_jobs.repository.ApplicationRepository;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
@@ -26,6 +28,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -51,6 +54,7 @@ public class JobController {
     private final MerchantProductRepository merchantProductRepo;
     private final ServiceProviderRepository serviceProviderRepo;
     private final ServicePackageRepository servicePackageRepo;
+    private final GigsterServiceRepository gigsterServiceRepo;
     private final SystemSettingsService systemSettingsService;
     private final GigCoinLedgerService gigCoinLedgerService;
 
@@ -302,6 +306,93 @@ public class JobController {
     }
 
     @Transactional
+    @PostMapping("/from-gigster")
+    public JobPostDTO createFromGigster(@Valid @RequestBody CreateGigsterBookingRequest req) {
+        User poster = currentUser.requireNonAdmin();
+        if (req.getGigsterId().equals(poster.getId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot book yourself");
+        }
+        User gigster = userRepo.findById(req.getGigsterId()).orElseThrow();
+        Map<Long, GigsterService> servicesById = gigsterServiceRepo
+            .findByOwnerIdOrderBySortOrderAscIdAsc(gigster.getId()).stream()
+            .collect(Collectors.toMap(GigsterService::getId, item -> item));
+        Set<Long> selectedIds = new java.util.HashSet<>();
+        BigDecimal total = BigDecimal.ZERO;
+        List<OrderItem> selectedServices = new java.util.ArrayList<>();
+        for (Long serviceId : req.getServiceIds()) {
+            if (!selectedIds.add(serviceId)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each service may only be selected once");
+            }
+            GigsterService item = servicesById.get(serviceId);
+            if (item == null || !Boolean.TRUE.equals(item.getIsActive())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "A selected service is unavailable");
+            }
+            total = total.add(BigDecimal.valueOf(item.getRate()));
+            selectedServices.add(new OrderItem(item.getId(), item.getName(), 1, item.getRate(), null));
+        }
+        double serviceFee = total.setScale(2, RoundingMode.HALF_UP).doubleValue();
+        if (serviceFee <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected services must have a positive rate");
+        }
+        String gigsterName = ((gigster.getFirstName() != null ? gigster.getFirstName() : "") + " "
+            + (gigster.getLastName() != null ? gigster.getLastName() : "")).trim();
+        String serviceNames = selectedServices.stream().map(OrderItem::getProductName).collect(Collectors.joining(", "));
+        JobPost job = JobPost.builder()
+            .title(truncateTitle(gigsterName + ": " + serviceNames))
+            .description("Direct booking with " + gigsterName + ".")
+            .category(inferCategory(gigster))
+            .compensationType(CompensationType.FIXED)
+            .amount(serviceFee)
+            .paymentMethods(req.getPaymentMethods())
+            .barangay(req.getBarangay().trim())
+            .city(req.getCity().trim())
+            .landmark(req.getLandmark())
+            .timing(req.getTiming())
+            .scheduledAt(req.getScheduledAt())
+            .estimatedDuration(req.getEstimatedDuration())
+            .isNegotiable(Boolean.TRUE.equals(req.getIsNegotiable()))
+            .poster(poster)
+            .status(JobStatus.OPEN)
+            .sourceType(GigSourceType.STANDARD)
+            .visibility(GigVisibility.DIRECT)
+            .targetGigsterId(gigster.getId())
+            .gigPostCost(0)
+            .isScreened(true)
+            .screeningFeePaid(0)
+            .screeningUnlockedAt(ManilaTime.now())
+            .orderItems(selectedServices)
+            .itemSubtotal(0.0)
+            .serviceFee(serviceFee)
+            .applicantCount(1)
+            .build();
+        jobRepo.save(job);
+        Application request = Application.builder()
+            .job(job)
+            .applicant(gigster)
+            .pitch("Direct booking request.")
+            .status(ApplicationStatus.INVITED)
+            .build();
+        applicationRepo.save(request);
+        chatNotificationService.postDirectServiceRequestNotice(request);
+        return toDto(job);
+    }
+
+    private ApplicationDTO toApplicationDto(Application a) {
+        ApplicationDTO dto = ApplicationMapper.toDto(a);
+        dto.getApplicant().setSkills(GigsterServiceMapper.skillNames(
+            gigsterServiceRepo.findByOwnerIdOrderBySortOrderAscIdAsc(a.getApplicant().getId())));
+        return dto;
+    }
+
+    private JobCategory inferCategory(User gigster) {
+        return gigsterServiceRepo.findByOwnerIdOrderBySortOrderAscIdAsc(gigster.getId()).stream()
+            .map(GigsterService::getSkill)
+            .filter(Objects::nonNull)
+            .findFirst()
+            .orElse(JobCategory.ERRANDS_DELIVERY);
+    }
+
+    @Transactional
     @PutMapping("/{id}")
     public JobPostDTO update(@PathVariable Long id, @jakarta.validation.Valid @RequestBody UpdateJobPostRequest req) {
         JobPost j = jobRepo.findById(id).orElseThrow();
@@ -341,6 +432,9 @@ public class JobController {
         boolean authorized = j.getPoster().getId().equals(viewer.getId()) || viewer.getRole() == Role.ADMIN;
         if (!authorized && j.getTargetProviderId() != null) {
             authorized = serviceProviderRepo.existsByIdAndOwnerId(j.getTargetProviderId(), viewer.getId());
+        }
+        if (!authorized && j.getTargetGigsterId() != null) {
+            authorized = j.getTargetGigsterId().equals(viewer.getId());
         }
         if (!authorized) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the poster, assigned provider, or admin can complete this gig");
@@ -397,7 +491,7 @@ public class JobController {
                 ApplicationStatus.SCREENING, ApplicationStatus.OFFERED, ApplicationStatus.ACCEPTED))
         .orElse(null);
     if (existing != null) {
-        return ApplicationMapper.toDto(existing);
+        return toApplicationDto(existing);
     }
         Application a = Application.builder().job(j).applicant(u)
             .pitch(body != null ? body.getOrDefault("pitch","") : "")
@@ -407,7 +501,7 @@ public class JobController {
         j.setApplicantCount((j.getApplicantCount()==null?0:j.getApplicantCount())+1);
         jobRepo.save(j);
         chatNotificationService.postApplicationNotice(a);
-        return ApplicationMapper.toDto(a);
+        return toApplicationDto(a);
     }
 
     /** Optional price the gigster asks for; blank means "at the posted budget". */
@@ -511,7 +605,7 @@ public class JobController {
         j.setApplicantCount((j.getApplicantCount() == null ? 0 : j.getApplicantCount()) + 1);
         jobRepo.save(j);
         chatNotificationService.postInvitationNotice(a.getId(), poster, gigster, j.getTitle());
-        return ApplicationMapper.toDto(a);
+        return toApplicationDto(a);
     }
 
     @PostMapping("/search-nearby-gigsters")
@@ -526,23 +620,37 @@ public class JobController {
         if (!anyLocation && (barangay == null || barangay.isBlank() || city == null || city.isBlank())) {
             return new SearchNearbyGigstersResponse(List.of(), 0);
         }
-        List<NearbyGigsterDTO> gigsters = userRepo.findNearbyByBarangayAndCity(
+        List<User> users = userRepo.findNearbyByBarangayAndCity(
                 barangay != null ? barangay : "",
                 city != null ? city : "",
                 currentUserId,
                 anyLocation
-            )
-            .stream()
-            .filter(u -> req.getCategory() == null || (u.getSkills() != null && u.getSkills().stream()
-                .anyMatch(skill -> skill.equalsIgnoreCase(req.getCategory().name())
-                    || skill.equalsIgnoreCase(req.getCategory().name().replace('_', ' '))
-                    || skill.toLowerCase().contains(req.getCategory().name().toLowerCase().replace('_', ' ')))))
-            .map(this::toNearbyGigsterDto)
+            );
+        Map<Long, List<GigsterService>> servicesByOwner = users.isEmpty() ? Map.of()
+            : gigsterServiceRepo.findByOwnerIdInAndIsActiveTrueOrderBySortOrderAscIdAsc(
+                    users.stream().map(User::getId).toList())
+                .stream()
+                .collect(Collectors.groupingBy(service -> service.getOwner().getId()));
+        List<NearbyGigsterDTO> gigsters = users.stream()
+            .filter(u -> req.getCategory() == null || servicesByOwner.getOrDefault(u.getId(), List.of()).stream()
+                .anyMatch(service -> service.getSkill() != null
+                    && service.getSkill().name().equals(normalizeCategoryToken(req.getCategory()))))
+            .map(u -> {
+                List<GigsterService> services = servicesByOwner.getOrDefault(u.getId(), List.of());
+                return toNearbyGigsterDto(u,
+                    services.stream().map(GigsterServiceMapper::toDto).toList(),
+                    GigsterServiceMapper.skillNames(services));
+            })
             .collect(Collectors.toList());
         return new SearchNearbyGigstersResponse(gigsters, gigsters.size());
     }
 
-    private NearbyGigsterDTO toNearbyGigsterDto(User u) {
+    /** Tolerates legacy labels like "Errands & Delivery" or "beauty grooming". */
+    private static String normalizeCategoryToken(String value) {
+        return value.trim().toUpperCase().replaceAll("[^A-Z0-9]+", "_");
+    }
+
+    private NearbyGigsterDTO toNearbyGigsterDto(User u, List<GigsterServiceDTO> services, List<String> skills) {
         String fullName = ((u.getFirstName() != null ? u.getFirstName() : "") + " " +
             (u.getLastName() != null ? u.getLastName() : "")).trim();
         return NearbyGigsterDTO.builder()
@@ -556,10 +664,11 @@ public class JobController {
             .ratingCount(u.getRatingCount() != null ? u.getRatingCount() : 0)
             .completedGigs(u.getCompletedGigs() != null ? u.getCompletedGigs() : 0)
             .phoneVerified(Boolean.TRUE.equals(u.getPhoneVerified()))
-            .skills(u.getSkills() != null ? u.getSkills() : List.of())
+            .skills(skills)
             .availableDays(u.getAvailableDays() != null ? u.getAvailableDays() : List.of())
             .rateType(u.getRateType())
             .isNegotiable(Boolean.TRUE.equals(u.getIsNegotiable()))
+            .services(services)
             .build();
     }
 
@@ -684,6 +793,7 @@ public class JobController {
         User viewer = currentUser.getOrNull();
         if (viewer == null) return false;
         if (viewer.getRole() == Role.ADMIN || job.getPoster().getId().equals(viewer.getId())) return true;
+        if (job.getTargetGigsterId() != null && job.getTargetGigsterId().equals(viewer.getId())) return true;
         return job.getTargetProviderId() != null
             && serviceProviderRepo.existsByIdAndOwnerId(job.getTargetProviderId(), viewer.getId());
     }

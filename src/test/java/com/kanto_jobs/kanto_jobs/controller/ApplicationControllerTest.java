@@ -22,15 +22,18 @@ class ApplicationControllerTest {
         final JobPostRepository jobs = mock(JobPostRepository.class);
         final ApplicationAccessService access = mock(ApplicationAccessService.class);
         final ChatNotificationService notifications = mock(ChatNotificationService.class);
+        final GigsterServiceRepository gigsterServices = mock(GigsterServiceRepository.class);
         final ApplicationController controller = new ApplicationController(
             applications, jobs, mock(UserRepository.class), mock(ReportRepository.class),
-            mock(ReviewRepository.class), access, notifications);
+            mock(ReviewRepository.class), access, notifications, gigsterServices);
         final JobPost job = JobPost.builder()
             .id(8L).title("Garden cleanup").poster(poster)
             .status(JobStatus.OPEN).isScreened(true).amount(1500.0).build();
         final Application application;
 
         Fixture(ApplicationStatus status) {
+            when(gigsterServices.findByOwnerIdOrderBySortOrderAscIdAsc(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.util.List.of());
             application = Application.builder().id(45L).job(job).applicant(gigster).status(status).build();
             when(applications.save(application)).thenReturn(application);
             when(jobs.save(job)).thenReturn(job);
