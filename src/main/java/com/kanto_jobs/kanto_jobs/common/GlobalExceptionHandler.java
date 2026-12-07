@@ -47,6 +47,9 @@ public class GlobalExceptionHandler {
     }
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String,Object>> handleConflict(DataIntegrityViolationException ex, HttpServletRequest req) {
+        // Log the real cause: these are usually check/unique constraint names, not duplicates.
+        org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class)
+            .warn("Data integrity violation on {}", req.getRequestURI(), ex);
         String msg = ex.getMessage() != null && ex.getMessage().toLowerCase().contains("phone")
             ? "Phone number is already registered"
             : "Duplicate value";
