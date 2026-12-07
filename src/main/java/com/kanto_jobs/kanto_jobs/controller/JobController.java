@@ -439,13 +439,48 @@ public class JobController {
         if (!authorized) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the poster, assigned provider, or admin can complete this gig");
         }
+        // Idempotent guard: if already completed, return without reprocessing
         if (j.getStatus() == JobStatus.COMPLETED) {
             return toDto(j);
         }
         j.setStatus(JobStatus.COMPLETED); j.setUpdatedAt(ManilaTime.now());
         jobRepo.save(j);
+        
+        // Increment completedGigs for poster and the assigned gigster (idempotent)
+        incrementCompletedGigs(j);
+        
         processCompletionDeduction(j);
         return toDto(j);
+    }
+
+    /**
+     * Idempotently increment completedGigs on the poster and the assigned gigster.
+     * Uses findByIdForUpdate to avoid concurrent update races.
+     */
+    @Transactional
+    private void incrementCompletedGigs(JobPost job) {
+        User poster = userRepo.findByIdForUpdate(job.getPoster().getId()).orElse(null);
+        if (poster != null && poster.getCompletedGigs() != null) {
+            poster.setCompletedGigs(poster.getCompletedGigs() + 1);
+            userRepo.save(poster);
+        }
+
+        // Increment for the assigned gigster
+        Long gigsterId = job.getTargetGigsterId();
+        if (gigsterId == null && job.getTargetProviderId() != null) {
+            // For service bookings, find the service provider owner
+            var providerOpt = serviceProviderRepo.findById(job.getTargetProviderId());
+            if (providerOpt.isPresent()) {
+                gigsterId = providerOpt.get().getOwner().getId();
+            }
+        }
+        if (gigsterId != null && !gigsterId.equals(job.getPoster().getId())) {
+            User gigster = userRepo.findByIdForUpdate(gigsterId).orElse(null);
+            if (gigster != null && gigster.getCompletedGigs() != null) {
+                gigster.setCompletedGigs(gigster.getCompletedGigs() + 1);
+                userRepo.save(gigster);
+            }
+        }
     }
 
     @Transactional

@@ -143,7 +143,7 @@ public class UserController {
         User u = r.getReviewer();
         UserSummaryDTO reviewer = UserMapper.toSummary(u);
 
-        return ReviewDTO.builder().id(r.getId()).jobId(r.getJobId()).reviewer(reviewer)
+        return ReviewDTO.builder().id(r.getId()).workType(r.getWorkType()).workId(r.getWorkId()).reviewer(reviewer)
             .revieweeId(r.getRevieweeId()).rating(r.getRating()).comment(r.getComment()).createdAt(r.getCreatedAt()).build();
     }
 }

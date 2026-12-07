@@ -8,13 +8,20 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "reviews", indexes = {
         @Index(name = "idx_rev_reviewee", columnList = "reviewee_id"),
-        @Index(name = "idx_rev_job", columnList = "job_id")
+        @Index(name = "idx_rev_work", columnList = "work_type, work_id"),
+        @Index(name = "idx_rev_reviewer_work", columnList = "reviewer_id, work_type, work_id")
 })
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class Review {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    private Long jobId;
+    /** STANDARD | INVITE | DIRECT_BOOKING — which flow produced this work item. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "work_type", length = 20, nullable = false)
+    private WorkType workType;
+    /** The job_post id for STANDARD gigs; the application id for INVITE; the job_post id for DIRECT_BOOKING. */
+    @Column(name = "work_id", nullable = false)
+    private Long workId;
     @ManyToOne
     private User reviewer;
     private Long revieweeId;
@@ -23,4 +30,6 @@ public class Review {
     private String comment;
     @Builder.Default
     private LocalDateTime createdAt = ManilaTime.now();
+
+    public enum WorkType { STANDARD, INVITE, DIRECT_BOOKING }
 }
