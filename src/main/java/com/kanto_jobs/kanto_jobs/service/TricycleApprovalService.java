@@ -1,0 +1,168 @@
+package com.kanto_jobs.kanto_jobs.service;
+
+import com.kanto_jobs.kanto_jobs.common.GeoUtil;
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
+import com.kanto_jobs.kanto_jobs.common.TricycleFormat;
+import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.dto.DriverReviewRequest;
+import com.kanto_jobs.kanto_jobs.dto.RegisterTodaRequest;
+import com.kanto_jobs.kanto_jobs.dto.TricycleDriverRequest;
+import com.kanto_jobs.kanto_jobs.repository.TodaRepository;
+import com.kanto_jobs.kanto_jobs.repository.TricycleDriverRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+@RequiredArgsConstructor
+public class TricycleApprovalService {
+    private final TodaRepository todas;
+    private final TricycleDriverRepository drivers;
+
+    private static ResponseStatusException conflict(String m) {
+        return new ResponseStatusException(HttpStatus.CONFLICT, m);
+    }
+
+    /** Normalises plate/body/license and enforces uniqueness; excludeId is the row being edited (-1 for new). */
+    private String[] checkVehicle(Long todaId, String plate, String body, String license, Long excludeId) {
+        String p = TricycleFormat.normalizePlate(plate);
+        String b = TricycleFormat.normalizeBodyNumber(body);
+        String l = TricycleFormat.normalizeLicenseNumber(license);
+        if (drivers.existsByTodaIdAndBodyNumberAndStatusNotAndIdNot(todaId, b, TricycleDriverStatus.REJECTED, excludeId))
+            throw conflict("Body number already used in this TODA");
+        if (drivers.existsByPlateNumberAndStatusNotAndIdNot(p, TricycleDriverStatus.REJECTED, excludeId))
+            throw conflict("Plate number already registered");
+        return new String[]{p, b, l};
+    }
+
+    @Transactional
+    public Toda registerToda(User president, RegisterTodaRequest req) {
+        if (todas.findByPresidentId(president.getId()).isPresent() || drivers.findByUserId(president.getId()).isPresent())
+            throw conflict("You already have a TODA or driver profile");
+        GeoUtil.requireValidPin(req.getLat(), req.getLng(), true);
+        // A brand-new TODA has no drivers yet, so only the plate needs a global check.
+        String[] v = checkVehicle(-1L, req.getPlateNumber(), req.getBodyNumber(), req.getLicenseNumber(), -1L);
+        Toda toda = Toda.builder().president(president).status(TodaStatus.PENDING).build();
+        applyTodaFields(toda, req);
+        toda = todas.save(toda);
+        drivers.save(TricycleDriver.builder().user(president).toda(toda).licenseNumber(v[2])
+                .licenseUrl(req.getLicenseUrl()).plateNumber(v[0]).bodyNumber(v[1])
+                .status(TricycleDriverStatus.PENDING_ADMIN).build());
+        return toda;
+    }
+
+    private void applyTodaFields(Toda t, RegisterTodaRequest r) {
+        t.setName(r.getName().trim());
+        t.setBarangay(r.getBarangay().trim());
+        t.setCity(r.getCity().trim());
+        t.setLat(r.getLat());
+        t.setLng(r.getLng());
+        t.setLtfrbPermitNumber(r.getLtfrbPermitNumber().trim());
+        t.setLtfrbPermitUrl(r.getLtfrbPermitUrl());
+        t.setUpdatedAt(ManilaTime.now());
+    }
+
+    @Transactional
+    public Toda resubmitToda(User president, RegisterTodaRequest req) {
+        Toda toda = todas.findByPresidentId(president.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No TODA found"));
+        // Editing an approved/suspended TODA would sidestep admin review.
+        if (toda.getStatus() != TodaStatus.PENDING && toda.getStatus() != TodaStatus.REJECTED)
+            throw conflict("This application can't be changed now");
+        GeoUtil.requireValidPin(req.getLat(), req.getLng(), true);
+        TricycleDriver pd = drivers.findByUserId(president.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No driver profile found"));
+        String[] v = checkVehicle(toda.getId(), req.getPlateNumber(), req.getBodyNumber(), req.getLicenseNumber(), pd.getId());
+        applyTodaFields(toda, req);
+        pd.setLicenseNumber(v[2]);
+        pd.setLicenseUrl(req.getLicenseUrl());
+        pd.setPlateNumber(v[0]);
+        pd.setBodyNumber(v[1]);
+        pd.setUpdatedAt(ManilaTime.now());
+        if (toda.getStatus() == TodaStatus.REJECTED) {
+            toda.setStatus(TodaStatus.PENDING);
+            toda.setRejectionReason(null);
+            pd.setStatus(TricycleDriverStatus.PENDING_ADMIN);
+            pd.setRejectedBy(null);
+            pd.setRejectionReason(null);
+        }
+        drivers.save(pd);
+        return todas.save(toda);
+    }
+
+    private Toda requireApprovedToda(Long todaId) {
+        Toda t = todaId == null ? null : todas.findById(todaId).orElse(null);
+        if (t == null || t.getStatus() != TodaStatus.APPROVED) throw conflict("Choose an approved TODA");
+        return t;
+    }
+
+    @Transactional
+    public TricycleDriver applyAsDriver(User user, TricycleDriverRequest req) {
+        if (drivers.findByUserId(user.getId()).isPresent() || todas.findByPresidentId(user.getId()).isPresent())
+            throw conflict("You already have a TODA or driver profile");
+        Toda toda = requireApprovedToda(req.getTodaId());
+        String[] v = checkVehicle(toda.getId(), req.getPlateNumber(), req.getBodyNumber(), req.getLicenseNumber(), -1L);
+        return drivers.save(TricycleDriver.builder().user(user).toda(toda).licenseNumber(v[2])
+                .licenseUrl(req.getLicenseUrl()).plateNumber(v[0]).bodyNumber(v[1])
+                .status(TricycleDriverStatus.PENDING_TODA).build());
+    }
+
+    @Transactional
+    public TricycleDriver resubmitDriver(User user, TricycleDriverRequest req) {
+        TricycleDriver d = drivers.findByUserId(user.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No driver profile found"));
+        if (d.getStatus() == TricycleDriverStatus.APPROVED || d.getStatus() == TricycleDriverStatus.SUSPENDED
+                || d.getToda().getPresident().getId().equals(user.getId()))
+            throw conflict("This application can't be changed now");
+        Toda toda = requireApprovedToda(req.getTodaId());
+        String[] v = checkVehicle(toda.getId(), req.getPlateNumber(), req.getBodyNumber(), req.getLicenseNumber(), d.getId());
+        d.setToda(toda);
+        d.setLicenseNumber(v[2]);
+        d.setLicenseUrl(req.getLicenseUrl());
+        d.setPlateNumber(v[0]);
+        d.setBodyNumber(v[1]);
+        d.setStatus(TricycleDriverStatus.PENDING_TODA);
+        d.setRejectedBy(null);
+        d.setRejectionReason(null);
+        d.setUpdatedAt(ManilaTime.now());
+        return drivers.save(d);
+    }
+
+    @Transactional
+    public TricycleDriver presidentReview(User president, Long driverId, DriverReviewRequest req) {
+        Toda mine = todas.findByPresidentId(president.getId())
+                .filter(t -> t.getStatus() == TodaStatus.APPROVED)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Only an approved TODA president can review drivers"));
+        TricycleDriver d = drivers.findById(driverId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Driver not found"));
+        if (!d.getToda().getId().equals(mine.getId()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This driver is not in your TODA");
+        String reason = req.getReason() == null ? null : req.getReason().trim();
+        if (req.getAction() != DriverReviewRequest.Action.APPROVE && (reason == null || reason.isEmpty()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A reason is required");
+        TricycleDriverStatus s = d.getStatus();
+        switch (req.getAction()) {
+            case APPROVE -> {
+                if (s != TricycleDriverStatus.PENDING_TODA) throw conflict("This application can't be changed now");
+                d.setStatus(TricycleDriverStatus.PENDING_ADMIN);
+            }
+            case REJECT -> {
+                if (s != TricycleDriverStatus.PENDING_TODA) throw conflict("This application can't be changed now");
+                d.setStatus(TricycleDriverStatus.REJECTED);
+                d.setRejectedBy(RejectedBy.TODA);
+                d.setRejectionReason(reason);
+            }
+            case SUSPEND -> {
+                if (s != TricycleDriverStatus.APPROVED || d.getUser().getId().equals(president.getId()))
+                    throw conflict("This application can't be changed now");
+                d.setStatus(TricycleDriverStatus.SUSPENDED);
+                d.setRejectionReason(reason);
+            }
+        }
+        d.setTodaReviewedAt(ManilaTime.now());
+        d.setUpdatedAt(ManilaTime.now());
+        return drivers.save(d);
+    }
+}

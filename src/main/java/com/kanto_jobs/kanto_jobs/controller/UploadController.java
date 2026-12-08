@@ -51,4 +51,9 @@ public class UploadController {
         var r = cloudinaryService.upload(file, "gig-marketplace/appeals");
         return java.util.Map.of("url", r.secureUrl());
     }
+    @PostMapping("/tricycle-document")
+    public java.util.Map<String,String> tricycleDocument(@RequestParam("file") MultipartFile file) {
+        var r = cloudinaryService.upload(file, "gig-marketplace/tricycle-documents");
+        return java.util.Map.of("url", r.secureUrl());
+    }
 }
