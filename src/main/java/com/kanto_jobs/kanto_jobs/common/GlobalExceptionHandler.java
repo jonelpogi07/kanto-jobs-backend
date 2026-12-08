@@ -13,12 +13,20 @@ import java.util.Map;
 public class GlobalExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String,Object>> handle(ResponseStatusException ex, HttpServletRequest req) {
+        // Map.of rejects nulls; a reason-less status used to crash here and surface as a bare 403.
+        HttpStatus known = HttpStatus.resolve(ex.getStatusCode().value());
+        String reason = ex.getReason() != null ? ex.getReason() : known != null ? known.getReasonPhrase() : "Error";
         return ResponseEntity.status(ex.getStatusCode()).body(Map.of(
             "timestamp", ManilaTime.now().toString(),
             "status", ex.getStatusCode().value(),
-            "error", ex.getReason(),
-            "message", ex.getReason(),
+            "error", reason,
+            "message", reason,
             "path", req.getRequestURI()));
+    }
+
+    @ExceptionHandler(java.util.NoSuchElementException.class)
+    public ResponseEntity<Map<String,Object>> notFound(java.util.NoSuchElementException ex, HttpServletRequest req) {
+        return handle(new ResponseStatusException(HttpStatus.NOT_FOUND), req);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
