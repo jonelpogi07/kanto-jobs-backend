@@ -54,7 +54,7 @@ public class ServiceProviderController {
         Long ownerId = currentUser.requireNonAdmin().getId();
         return providerRepo.findWithPackagesById(providerRepo.findByOwnerId(ownerId)
                 .map(ServiceProvider::getId).orElse(-1L))
-            .map(provider -> ServiceProviderMapper.toDto(provider, true))
+            .map(ServiceProviderMapper::toOwnerDto)
             .orElse(null);
     }
 

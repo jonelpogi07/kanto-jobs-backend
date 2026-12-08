@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 @Getter
-@Builder
+@Builder(toBuilder = true)
 public class ServiceProviderDTO {
     private Long id;
     private Long ownerId;
@@ -26,6 +26,9 @@ public class ServiceProviderDTO {
     private String responseTimeEstimate;
     private Double startingRate;
     private Integer gigPostCost;
+    // Base pin: set only for the owner (toOwnerDto); null in public responses.
+    private Double lat;
+    private Double lng;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private List<ServicePackageDTO> packages;

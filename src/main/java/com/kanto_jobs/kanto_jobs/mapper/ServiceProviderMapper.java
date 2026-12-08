@@ -42,6 +42,10 @@ public final class ServiceProviderMapper {
                 .build();
     }
 
+    public static ServiceProviderDTO toOwnerDto(ServiceProvider provider) {
+        return toDto(provider, true).toBuilder().lat(provider.getLat()).lng(provider.getLng()).build();
+    }
+
     public static ServicePackageDTO toPackageDto(ServicePackage item) {
         return ServicePackageDTO.builder()
                 .id(item.getId())
