@@ -11,6 +11,7 @@ import com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest;
 import com.kanto_jobs.kanto_jobs.repository.TodaRepository;
 import com.kanto_jobs.kanto_jobs.repository.TricycleDriverRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,16 +39,39 @@ public class TricycleApprovalService {
         return new String[]{p, b, l};
     }
 
+    private void requireUniqueName(String name, String city, Long excludeId) {
+        if (todas.existsByNameIgnoreCaseAndCityIgnoreCaseAndIdNot(name.trim(), city.trim(), excludeId))
+            throw duplicateToda(city);
+    }
+
+    private static ResponseStatusException duplicateToda(String city) {
+        return conflict("A TODA with this name already exists in " + city.trim());
+    }
+
+    /** Flushes now so a racing unique-index violation surfaces here and maps to a 409. */
+    private Toda saveToda(Toda toda, String city) {
+        try {
+            return todas.saveAndFlush(toda);
+        } catch (DataIntegrityViolationException e) {
+            Throwable c = e.getMostSpecificCause();
+            if ((e.getMessage() != null && e.getMessage().contains("uk_toda_name_city"))
+                    || (c.getMessage() != null && c.getMessage().contains("uk_toda_name_city")))
+                throw duplicateToda(city);
+            throw e;
+        }
+    }
+
     @Transactional
     public Toda registerToda(User president, RegisterTodaRequest req) {
         if (todas.findByPresidentId(president.getId()).isPresent() || drivers.findByUserId(president.getId()).isPresent())
             throw conflict("You already have a TODA or driver profile");
         GeoUtil.requireValidPin(req.getLat(), req.getLng(), true);
+        requireUniqueName(req.getName(), req.getCity(), -1L);
         // A brand-new TODA has no drivers yet, so only the plate needs a global check.
         String[] v = checkVehicle(-1L, req.getPlateNumber(), req.getBodyNumber(), req.getLicenseNumber(), -1L);
         Toda toda = Toda.builder().president(president).status(TodaStatus.PENDING).build();
         applyTodaFields(toda, req);
-        toda = todas.save(toda);
+        toda = saveToda(toda, req.getCity());
         drivers.save(TricycleDriver.builder().user(president).toda(toda).licenseNumber(v[2])
                 .licenseUrl(req.getLicenseUrl()).plateNumber(v[0]).bodyNumber(v[1])
                 .status(TricycleDriverStatus.PENDING_ADMIN).build());
@@ -73,6 +97,7 @@ public class TricycleApprovalService {
         if (toda.getStatus() != TodaStatus.PENDING && toda.getStatus() != TodaStatus.REJECTED)
             throw conflict("This application can't be changed now");
         GeoUtil.requireValidPin(req.getLat(), req.getLng(), true);
+        requireUniqueName(req.getName(), req.getCity(), toda.getId());
         TricycleDriver pd = drivers.findByUserId(president.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No driver profile found"));
         String[] v = checkVehicle(toda.getId(), req.getPlateNumber(), req.getBodyNumber(), req.getLicenseNumber(), pd.getId());
@@ -90,7 +115,7 @@ public class TricycleApprovalService {
             pd.setRejectionReason(null);
         }
         drivers.save(pd);
-        return todas.save(toda);
+        return saveToda(toda, req.getCity());
     }
 
     private Toda requireApprovedToda(Long todaId) {

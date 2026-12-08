@@ -7,6 +7,7 @@ import com.kanto_jobs.kanto_jobs.dto.TricycleDriverRequest;
 import com.kanto_jobs.kanto_jobs.repository.TodaRepository;
 import com.kanto_jobs.kanto_jobs.repository.TricycleDriverRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -26,6 +27,7 @@ class TricycleApprovalServiceTest {
 
     TricycleApprovalServiceTest() {
         when(todas.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(todas.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
         when(drivers.save(any())).thenAnswer(i -> i.getArgument(0));
     }
 
@@ -132,6 +134,31 @@ class TricycleApprovalServiceTest {
         when(drivers.findById(10L)).thenReturn(Optional.of(driver(10L, president, t, TricycleDriverStatus.APPROVED)));
         assertStatus(HttpStatus.CONFLICT,
                 () -> svc.presidentReview(president, 10L, review(DriverReviewRequest.Action.SUSPEND, "x")));
+    }
+
+    @Test
+    void registerDuplicateNameInCityConflicts() {
+        when(todas.existsByNameIgnoreCaseAndCityIgnoreCaseAndIdNot("Sample TODA", "Manila", -1L)).thenReturn(true);
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> svc.registerToda(president, todaReq()));
+        assertEquals(409, e.getStatusCode().value());
+        assertEquals("A TODA with this name already exists in Manila", e.getReason());
+    }
+
+    @Test
+    void registerUniqueIndexRaceMapsTo409() {
+        when(todas.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("violates unique constraint \"uk_toda_name_city\""));
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> svc.registerToda(president, todaReq()));
+        assertEquals("A TODA with this name already exists in Manila", e.getReason());
+    }
+
+    @Test
+    void resubmitUnderOwnNameIsAllowed() {
+        Toda t = toda(9L, TodaStatus.REJECTED);
+        TricycleDriver pd = driver(10L, president, t, TricycleDriverStatus.REJECTED);
+        when(todas.findByPresidentId(1L)).thenReturn(Optional.of(t));
+        when(drivers.findByUserId(1L)).thenReturn(Optional.of(pd));
+        assertEquals(TodaStatus.PENDING, svc.resubmitToda(president, todaReq()).getStatus());
+        verify(todas).existsByNameIgnoreCaseAndCityIgnoreCaseAndIdNot("Sample TODA", "Manila", 9L);
     }
 
     @Test

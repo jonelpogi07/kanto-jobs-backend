@@ -14,4 +14,5 @@ public interface TodaRepository extends JpaRepository<Toda, Long> {
     List<Toda> findByStatus(TodaStatus status);
     Page<Toda> findByStatus(TodaStatus status, Pageable pageable);
     long countByStatus(TodaStatus status);
+    boolean existsByNameIgnoreCaseAndCityIgnoreCaseAndIdNot(String name, String city, Long id);
 }
