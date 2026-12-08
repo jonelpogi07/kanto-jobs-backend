@@ -56,7 +56,7 @@ public class TricycleController {
 
         String title = req.getTitle() != null && !req.getTitle().isBlank() ? req.getTitle().trim()
             : req.getMode() == TricycleMode.PASAKAY
-                ? "Pasakay: " + req.getPickup().getLabel() + " → " + req.getDropoff().getLabel()
+                ? "Pasakay: " + pinText(req.getPickup()) + " → " + pinText(req.getDropoff())
                 : "Pabili: " + req.getDescription().substring(0, Math.min(40, req.getDescription().length()));
         JobPost job = JobPost.builder()
             .title(title.length() <= 120 ? title : title.substring(0, 120))
@@ -93,6 +93,12 @@ public class TricycleController {
             userRepo.save(user);
         }
         return jobController.toDto(job, user);
+    }
+
+    /** A pin's label, or its coordinates when the client left the label blank. */
+    private static String pinText(com.kanto_jobs.kanto_jobs.dto.PinDTO pin) {
+        if (pin.getLabel() != null && !pin.getLabel().isBlank()) return pin.getLabel().trim();
+        return String.format(java.util.Locale.US, "%.4f, %.4f", pin.getLat(), pin.getLng());
     }
 
     @Transactional(readOnly = true)

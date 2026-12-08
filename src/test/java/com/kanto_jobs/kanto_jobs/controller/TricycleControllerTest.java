@@ -77,6 +77,19 @@ class TricycleControllerTest {
     }
 
     @Test
+    void createPasakayWithoutLabelsUsesCoordinates() {
+        CreateTricycleGigRequest r = request(TricycleMode.PASAKAY);
+        r.setPickup(new PinDTO(15.49, 120.59, null));
+        r.setDropoff(new PinDTO(15.50, 120.60, "  "));
+
+        controller.create(r);
+
+        ArgumentCaptor<JobPost> saved = ArgumentCaptor.forClass(JobPost.class);
+        verify(jobRepo).save(saved.capture());
+        assertEquals("Pasakay: 15.4900, 120.5900 → 15.5000, 120.6000", saved.getValue().getTitle());
+    }
+
+    @Test
     void createRejectsPadeliverMode() {
         assertStatus(400, () -> controller.create(request(TricycleMode.PADELIVER)));
     }
