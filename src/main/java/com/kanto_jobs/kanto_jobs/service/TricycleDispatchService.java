@@ -86,7 +86,10 @@ public class TricycleDispatchService {
 
         if (stage == DispatchStage.SEQUENTIAL) {
             Toda next = candidates(job.getPickupLat(), job.getPickupLng()).stream()
-                    .filter(t -> !job.getAttemptedTodaIds().contains(t.getId())).findFirst().orElse(null);
+                    .filter(t -> !job.getAttemptedTodaIds().contains(t.getId()))
+                    // TODAs approved after the gig started are not added mid-dispatch
+                    .filter(t -> t.getReviewedAt() == null || job.getCreatedAt() == null || !t.getReviewedAt().isAfter(job.getCreatedAt()))
+                    .findFirst().orElse(null);
             if (next != null) {
                 job.setDispatchToda(next);
                 job.getAttemptedTodaIds().add(next.getId());
@@ -99,6 +102,7 @@ public class TricycleDispatchService {
             job.setStatus(JobStatus.CANCELLED);
             job.setDispatchStage(DispatchStage.EXHAUSTED);
             job.setDispatchExpiresAt(null);
+            job.setUpdatedAt(ManilaTime.now());
             int cost = job.getGigPostCost() == null ? 0 : job.getGigPostCost();
             if (cost > 0) {
                 gigCoinLedgerService.creditUser(job.getPoster(), cost, TransactionType.GIG_CANCEL_REFUND,

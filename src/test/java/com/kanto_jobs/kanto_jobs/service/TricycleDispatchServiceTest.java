@@ -137,4 +137,16 @@ class TricycleDispatchServiceTest {
         assertFalse(access.isOfferedTo(j, 1L));
         assertTrue(access.isOfferedTo(j, 2L));
     }
+
+    @Test
+    void advanceSkipsTodaApprovedAfterStart() {
+        Toda late = toda(2, 3);
+        late.setReviewedAt(ManilaTime.now());
+        givenTodas(toda(1, 1), late);
+        JobPost j = job(DispatchStage.SEQUENTIAL, toda(1, 1), Set.of(1L));
+        j.setCreatedAt(ManilaTime.now().minusMinutes(10));
+        svc.advance(9L);
+        assertEquals(DispatchStage.BROADCAST, j.getDispatchStage());
+        assertNull(j.getDispatchToda());
+    }
 }
