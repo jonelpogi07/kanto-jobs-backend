@@ -19,4 +19,13 @@ class CreateMerchantRequestTest {
 
         assertEquals(List.of(MerchantCategory.FOOD, MerchantCategory.BAKERY), request.getCategories());
     }
+
+    @Test
+    void acceptsLocationPin() throws Exception {
+        CreateMerchantRequest request = objectMapper.readValue(
+                "{\"name\":\"Shop\",\"lat\":15.5,\"lng\":120.6}", CreateMerchantRequest.class);
+
+        assertEquals(15.5, request.getLat());
+        assertEquals(120.6, request.getLng());
+    }
 }

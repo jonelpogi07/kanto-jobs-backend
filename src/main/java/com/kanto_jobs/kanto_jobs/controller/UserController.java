@@ -1,6 +1,7 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
+import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.GigsterService;
 import com.kanto_jobs.kanto_jobs.domain.User;
@@ -32,7 +33,17 @@ public class UserController {
     private final GigsterServiceRepository gigsterServiceRepository;
 
     @GetMapping("/me")
-    public UserDTO me() { return toDto(currentUser.get()); }
+    public UserDTO me() { return toMeDto(currentUser.get()); }
+
+    @PutMapping("/me/location")
+    public UserDTO updateMyLocation(@RequestBody UpdateLocationRequest req) {
+        GeoUtil.requireValidPin(req.getLat(), req.getLng(), true);
+        User u = currentUser.get();
+        u.setHomeLat(req.getLat());
+        u.setHomeLng(req.getLng());
+        userRepository.save(u);
+        return toMeDto(u);
+    }
 
     @PutMapping("/me")
     public UserDTO update(@RequestBody UpdateUserRequest req) {
@@ -61,7 +72,7 @@ public class UserController {
         if (req.getRateType() != null) u.setRateType(req.getRateType());
         if (req.getIsNegotiable() != null) u.setIsNegotiable(req.getIsNegotiable());
         userRepository.save(u);
-        return toDto(u);
+        return toMeDto(u);
     }
     @GetMapping("/me/gigster-services")
     public List<GigsterServiceDTO> myGigsterServices() {
@@ -118,6 +129,14 @@ public class UserController {
         UserDTO dto = UserMapper.toDto(u);
         dto.setSkills(GigsterServiceMapper.skillNames(
             gigsterServiceRepository.findByOwnerIdOrderBySortOrderAscIdAsc(u.getId())));
+        return dto;
+    }
+
+    // Home pin is private: only /me responses go through here.
+    private UserDTO toMeDto(User u) {
+        UserDTO dto = toDto(u);
+        dto.setHomeLat(u.getHomeLat());
+        dto.setHomeLng(u.getHomeLng());
         return dto;
     }
 

@@ -19,4 +19,6 @@ public class UpdateMerchantRequest {
     @NotNull private Boolean isOpen;
     @NotNull @Min(1) @Max(1440) private Integer prepTimeMin;
     @NotNull @Min(1) @Max(1440) private Integer prepTimeMax;
+    private Double lat;
+    private Double lng;
 }

@@ -1,6 +1,7 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
+import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.ServicePackage;
 import com.kanto_jobs.kanto_jobs.domain.ServiceProvider;
@@ -75,6 +76,7 @@ public class ServiceProviderController {
         if (providerRepo.findByOwnerId(owner.getId()).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have a service provider profile");
         }
+        GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
         ServiceProvider provider = ServiceProvider.builder()
                 .owner(owner)
                 .name(request.getName().trim())
@@ -87,6 +89,8 @@ public class ServiceProviderController {
                 .responseTimeEstimate(request.getResponseTimeEstimate())
                 .startingRate(request.getStartingRate() != null ? request.getStartingRate() : 350.0)
                 .gigPostCost(request.getGigPostCost())
+                .lat(request.getLat())
+                .lng(request.getLng())
                 .build();
         providerRepo.save(provider);
         return ServiceProviderMapper.toDto(provider, true);
@@ -96,6 +100,11 @@ public class ServiceProviderController {
     @Transactional
     public ServiceProviderDTO update(@PathVariable Long id, @Valid @RequestBody UpdateServiceProviderRequest request) {
         ServiceProvider provider = getOwnedProvider(id);
+        GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
+        if (request.getLat() != null) { // omitted pin keeps the existing one
+            provider.setLat(request.getLat());
+            provider.setLng(request.getLng());
+        }
         provider.setName(request.getName().trim());
         provider.setBio(request.getBio());
         provider.setThumbnailImage(request.getThumbnailImage());

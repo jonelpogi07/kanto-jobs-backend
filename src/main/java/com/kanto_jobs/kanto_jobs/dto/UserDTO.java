@@ -30,4 +30,7 @@ public class UserDTO {
     private Integer completedGigs;
     private Boolean isNegotiable;
     private Boolean phoneVerified;
+    // Only populated on /users/me responses; never on public profiles.
+    private Double homeLat;
+    private Double homeLng;
 }

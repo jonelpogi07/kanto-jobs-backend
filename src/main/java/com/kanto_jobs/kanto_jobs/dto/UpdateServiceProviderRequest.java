@@ -17,4 +17,6 @@ public class UpdateServiceProviderRequest {
     @NotNull private Boolean isAvailable;
     @Size(max = 120) private String responseTimeEstimate;
     @NotNull @DecimalMin("0.0") private Double startingRate;
+    private Double lat;
+    private Double lng;
 }

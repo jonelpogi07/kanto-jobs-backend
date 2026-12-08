@@ -1,6 +1,7 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
+import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.Merchant;
 import com.kanto_jobs.kanto_jobs.domain.MerchantCategory;
@@ -83,6 +84,7 @@ public class MerchantController {
         if (merchantRepo.findByOwnerId(owner.getId()).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have a merchant profile");
         }
+        GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
         List<MerchantCategory> categories = request.getCategories();
         Merchant merchant = Merchant.builder()
                 .owner(owner)
@@ -96,6 +98,8 @@ public class MerchantController {
                 .prepTimeMin(request.getPrepTimeMin() != null ? request.getPrepTimeMin() : 15)
                 .prepTimeMax(request.getPrepTimeMax() != null ? request.getPrepTimeMax() : 20)
                 .gigPostCost(request.getGigPostCost())
+                .lat(request.getLat())
+                .lng(request.getLng())
                 .build();
         merchantRepo.save(merchant);
         return MerchantMapper.toDto(merchant, true);
@@ -104,7 +108,12 @@ public class MerchantController {
     @PutMapping("/{id}")
     @Transactional
     public MerchantDTO update(@PathVariable Long id, @Valid @RequestBody UpdateMerchantRequest request) {
+        GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
         Merchant merchant = getOwnedMerchant(id);
+        if (request.getLat() != null) { // omitted pin keeps the existing one
+            merchant.setLat(request.getLat());
+            merchant.setLng(request.getLng());
+        }
         merchant.setName(request.getName().trim());
         merchant.setTagline(request.getTagline());
         merchant.setBannerImage(request.getBannerImage());
