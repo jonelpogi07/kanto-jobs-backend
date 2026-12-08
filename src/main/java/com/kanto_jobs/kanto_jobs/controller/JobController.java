@@ -417,7 +417,8 @@ public class JobController {
     @Transactional
     @PutMapping("/{id}")
     public JobPostDTO update(@PathVariable Long id, @jakarta.validation.Valid @RequestBody UpdateJobPostRequest req) {
-        JobPost j = jobRepo.findById(id).orElseThrow();
+        // Row lock: a concurrent apply must not be overwritten by this full-row save.
+        JobPost j = jobRepo.findByIdForUpdate(id).orElseThrow();
         User currentUserObj = currentUser.requireNonAdmin();
         if (!j.getPoster().getId().equals(currentUserObj.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(

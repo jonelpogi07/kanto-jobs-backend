@@ -120,6 +120,16 @@ class JobControllerTricycleTest {
     }
 
     @Test
+    void secondApplyKeepsExistingLock() {
+        JobPost job = tricycleJob(DispatchStage.LOCKED);
+        job.setDispatchToda(toda);
+        applyAs(driverUser, job, toda, true);
+        when(applications.existsByJobId(5L)).thenReturn(true);
+        controller.apply(5L, null);
+        verify(dispatch, never()).lockOnFirstApply(any(), any());
+    }
+
+    @Test
     void broadcastApplyLocksToApplicantsToda() {
         JobPost job = tricycleJob(DispatchStage.BROADCAST);
         applyAs(driverUser, job, otherToda, true);
@@ -169,7 +179,7 @@ class JobControllerTricycleTest {
         JobPost job = tricycleJob(DispatchStage.LOCKED);
         job.setApplicantCount(1);
         when(currentUser.requireNonAdmin()).thenReturn(poster);
-        when(jobs.findById(5L)).thenReturn(Optional.of(job));
+        when(jobs.findByIdForUpdate(5L)).thenReturn(Optional.of(job));
         ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> controller.update(5L, edit()));
         assertEquals(409, e.getStatusCode().value());
         assertEquals("This gig already has applicants", e.getReason());
@@ -182,7 +192,7 @@ class JobControllerTricycleTest {
         job.setBarangay("Orig"); job.setCity("OrigCity"); job.setPickupLat(1.0);
         when(currentUser.requireNonAdmin()).thenReturn(poster);
         when(currentUser.getOrNull()).thenReturn(poster);
-        when(jobs.findById(5L)).thenReturn(Optional.of(job));
+        when(jobs.findByIdForUpdate(5L)).thenReturn(Optional.of(job));
         controller.update(5L, edit());
         assertEquals(99.0, job.getAmount());
         assertEquals("New desc", job.getDescription());
