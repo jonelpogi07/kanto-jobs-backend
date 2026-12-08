@@ -50,7 +50,7 @@ public class ServiceProviderController {
 
     @GetMapping("/me")
     public ServiceProviderDTO mine() {
-        Long ownerId = currentUser.get().getId();
+        Long ownerId = currentUser.requireNonAdmin().getId();
         return providerRepo.findWithPackagesById(providerRepo.findByOwnerId(ownerId)
                 .map(ServiceProvider::getId).orElse(-1L))
             .map(provider -> ServiceProviderMapper.toDto(provider, true))
@@ -60,7 +60,8 @@ public class ServiceProviderController {
     @GetMapping("/{id}")
     public ServiceProviderDTO get(@PathVariable Long id) {
         ServiceProvider provider = providerRepo.findWithPackagesById(id).orElseThrow();
-        if ((!Boolean.TRUE.equals(provider.getIsVerified()) || !Boolean.TRUE.equals(provider.getIsActive()))
+        if ((!Boolean.TRUE.equals(provider.getIsVerified()) || !Boolean.TRUE.equals(provider.getIsActive())
+                || provider.getOwner().getRole() == Role.ADMIN)
                 && !canManageHiddenProfile(provider.getOwner().getId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }

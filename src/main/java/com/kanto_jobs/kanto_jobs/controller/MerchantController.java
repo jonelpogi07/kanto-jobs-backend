@@ -58,7 +58,7 @@ public class MerchantController {
 
     @GetMapping("/me")
     public MerchantDTO mine() {
-        Long ownerId = currentUser.get().getId();
+        Long ownerId = currentUser.requireNonAdmin().getId();
         return merchantRepo.findWithProductsById(merchantRepo.findByOwnerId(ownerId)
                 .map(Merchant::getId).orElse(-1L))
             .map(merchant -> MerchantMapper.toDto(merchant, true))
@@ -68,7 +68,8 @@ public class MerchantController {
     @GetMapping("/{id}")
     public MerchantDTO get(@PathVariable Long id) {
         Merchant merchant = merchantRepo.findWithProductsById(id).orElseThrow();
-        if ((!Boolean.TRUE.equals(merchant.getIsVerified()) || !Boolean.TRUE.equals(merchant.getIsActive()))
+        if ((!Boolean.TRUE.equals(merchant.getIsVerified()) || !Boolean.TRUE.equals(merchant.getIsActive())
+                || merchant.getOwner().getRole() == Role.ADMIN)
                 && !canManageHiddenProfile(merchant.getOwner().getId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }

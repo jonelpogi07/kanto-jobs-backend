@@ -78,7 +78,7 @@ class GigcoinTopupServiceTest {
     @Test
     void createPricesGigCoinsOnTheServer() {
         User caller = user(3L, "caller@test.invalid");
-        when(currentUser.get()).thenReturn(caller);
+        when(currentUser.requireNonAdmin()).thenReturn(caller);
         when(settingsService.getGcashGigCoinsPerPhp()).thenReturn(3);
         when(topupRepo.existsByReferenceNumberAndStatusIn(anyString(), anyList())).thenReturn(false);
         when(topupRepo.save(any())).thenAnswer(call -> call.getArgument(0));

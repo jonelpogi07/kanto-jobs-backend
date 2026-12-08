@@ -32,7 +32,7 @@ public class ReviewController {
             @PathVariable Review.WorkType workType,
             @PathVariable Long workId,
             @jakarta.validation.Valid @RequestBody CreateReviewRequest req) {
-        User rater = currentUser.get();
+        User rater = currentUser.requireNonAdmin();
         if (req.getRating() == null || req.getRating() < 1 || req.getRating() > 5) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "Rating must be between 1 and 5");

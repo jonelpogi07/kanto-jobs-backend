@@ -84,7 +84,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
            "AND (LOWER(TRIM(u.city)) = LOWER(TRIM(:city)) " +
            "     OR LOWER(TRIM(u.city)) LIKE CONCAT(LOWER(TRIM(:city)), '%') " +
            "     OR LOWER(TRIM(:city)) LIKE CONCAT(LOWER(TRIM(u.city)), '%')))) " +
-           "AND u.id <> :currentUserId")
+           "AND u.id <> :currentUserId AND u.role <> com.kanto_jobs.kanto_jobs.domain.Role.ADMIN " +
+           // Store and partner-service owners belong in the Merchant and Services tabs.
+           "AND NOT EXISTS (SELECT 1 FROM Merchant m WHERE m.owner = u) " +
+           "AND NOT EXISTS (SELECT 1 FROM ServiceProvider p WHERE p.owner = u)")
     List<User> findNearbyByBarangayAndCity(@Param("barangay") String barangay,
                                            @Param("city") String city,
                                            @Param("currentUserId") Long currentUserId,

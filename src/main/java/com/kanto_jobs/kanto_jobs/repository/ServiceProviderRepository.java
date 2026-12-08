@@ -49,7 +49,7 @@ public interface ServiceProviderRepository extends JpaRepository<ServiceProvider
                                       Pageable pageable);
 
     @Query("SELECT p FROM ServiceProvider p WHERE " +
-            "p.isVerified = true AND p.isActive = true AND " +
+            "p.isVerified = true AND p.isActive = true AND p.owner.role <> com.kanto_jobs.kanto_jobs.domain.Role.ADMIN AND " +
             "(:q = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :q, '%')) " +
             "OR LOWER(COALESCE(p.bio, '')) LIKE LOWER(CONCAT('%', :q, '%'))) " +
             "AND (:category IS NULL OR p.category = :category) " +

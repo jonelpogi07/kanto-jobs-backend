@@ -39,7 +39,7 @@ class CurrentUserTest {
 
         assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
         assertEquals(
-            "Admin accounts are not allowed to post gigs, apply to gigs, or manage gig applications",
+            "Admin accounts can only use the Admin portal",
             exception.getReason());
     }
 

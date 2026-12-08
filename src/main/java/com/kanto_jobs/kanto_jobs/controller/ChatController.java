@@ -32,7 +32,7 @@ public class ChatController {
 
     @GetMapping("/threads")
     public List<ChatThreadDTO> threads() {
-        User u = currentUser.get();
+        User u = currentUser.requireNonAdmin();
         List<ChatThreadDTO> threads = new ArrayList<>();
         
         // Application-based threads
@@ -137,7 +137,7 @@ public class ChatController {
 
     @GetMapping("/threads/{threadId}/messages")
     public List<ChatMessageDTO> messages(@PathVariable Long threadId, @RequestParam(required = false) Long afterId) {
-        User user = currentUser.get();
+        User user = currentUser.requireNonAdmin();
         Application application = requireParticipant(threadId, user);
         requireScreeningUnlockedForPoster(application, user);
         org.springframework.data.domain.Pageable page = org.springframework.data.domain.PageRequest.of(0, 200);
@@ -196,7 +196,7 @@ public class ChatController {
     @PostMapping("/threads/{threadId}/messages")
     public ChatMessageDTO send(@PathVariable Long threadId,
                                @jakarta.validation.Valid @RequestBody com.kanto_jobs.kanto_jobs.dto.SendMessageRequest body) {
-        User u = currentUser.get();
+        User u = currentUser.requireNonAdmin();
         Application application = requireParticipant(threadId, u);
         requireScreeningUnlockedForPoster(application, u);
         if (application != null
@@ -220,7 +220,7 @@ public class ChatController {
 
     @PostMapping("/threads/{threadId}/read")
     public void markAsRead(@PathVariable Long threadId, @RequestBody(required = false) java.util.Map<String, Long> body) {
-        User u = currentUser.get();
+        User u = currentUser.requireNonAdmin();
         Application application = requireParticipant(threadId, u);
         requireScreeningUnlockedForPoster(application, u);
         Long lastReadId = body != null ? body.get("lastReadId") : null;
@@ -242,7 +242,7 @@ public class ChatController {
     public ReportDTO reportThread(
             @PathVariable Long threadId,
             @Valid @RequestBody CreateChatReportRequest request) {
-        return reportService.createChatReport(currentUser.get(), threadId, request);
+        return reportService.createChatReport(currentUser.requireNonAdmin(), threadId, request);
     }
 
     private Application requireParticipant(Long threadId, User user) {

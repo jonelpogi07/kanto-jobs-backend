@@ -23,7 +23,7 @@ public class ReportController {
     public Page<ReportDTO> list(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        User u = currentUser.get();
+        User u = currentUser.requireNonAdmin();
         PageRequest pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50));
         return reportRepo.findPageForUser(u.getId(), pageable).map(reportService::toDto);
     }
@@ -31,7 +31,7 @@ public class ReportController {
     @GetMapping("/{id}")
     public ReportDTO get(@PathVariable Long id) {
         Report r = reportRepo.findById(id).orElseThrow();
-        User u = currentUser.get();
+        User u = currentUser.requireNonAdmin();
         if (!r.getReporter().getId().equals(u.getId()) && !r.getTargetUser().getId().equals(u.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Not authorized to view this report");
@@ -41,7 +41,7 @@ public class ReportController {
 
     @PostMapping
     public ReportDTO create(@RequestBody CreateReportRequest req) {
-        User u = currentUser.get();
+        User u = currentUser.requireNonAdmin();
         return reportService.createReport(u, req);
     }
 }

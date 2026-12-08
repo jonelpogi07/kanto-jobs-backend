@@ -35,7 +35,7 @@ public class CurrentUser {
         if (user.getRole() == Role.ADMIN) {
             throw new ResponseStatusException(
                 HttpStatus.FORBIDDEN,
-                "Admin accounts are not allowed to post gigs, apply to gigs, or manage gig applications");
+                "Admin accounts can only use the Admin portal");
         }
         return user;
     }

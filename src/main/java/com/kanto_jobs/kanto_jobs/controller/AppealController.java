@@ -52,7 +52,7 @@ public class AppealController {
             }
         }
         Report r = reportRepo.findById(reportId).orElseThrow();
-        User u = currentUser.get();
+        User u = currentUser.requireNonAdmin();
         if (r.getType() == ReportType.CHAT_REPORT) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "Chat reports are reviewed by admins and cannot be appealed");

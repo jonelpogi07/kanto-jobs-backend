@@ -49,7 +49,7 @@ public interface MerchantRepository extends JpaRepository<Merchant, Long> {
                                Pageable pageable);
 
     @Query("SELECT m FROM Merchant m WHERE " +
-            "m.isVerified = true AND m.isActive = true AND " +
+            "m.isVerified = true AND m.isActive = true AND m.owner.role <> com.kanto_jobs.kanto_jobs.domain.Role.ADMIN AND " +
             "(:q = '' OR LOWER(m.name) LIKE LOWER(CONCAT('%', :q, '%')) " +
             "OR LOWER(COALESCE(m.tagline, '')) LIKE LOWER(CONCAT('%', :q, '%'))) " +
             "AND (:filterByCategory = false OR " +

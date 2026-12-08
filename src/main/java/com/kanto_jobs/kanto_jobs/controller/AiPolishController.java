@@ -24,7 +24,7 @@ public class AiPolishController {
 
     @PostMapping("/polish-gig")
     public PolishGigResponse polishGig(@Valid @RequestBody PolishGigRequest request) {
-        Long userId = currentUser.get().getId();
+        Long userId = currentUser.requireNonAdmin().getId();
         long today = java.time.LocalDate.now().toEpochDay();
         long[] bucket = DAILY.computeIfAbsent(userId, k -> new long[]{today, 0});
         synchronized (bucket) {

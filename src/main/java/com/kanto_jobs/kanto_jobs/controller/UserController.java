@@ -125,8 +125,12 @@ public class UserController {
     public Object byId(@PathVariable Long id) {
         User user = userRepository.findById(id).orElseThrow();
         User viewer = currentUser.getOrNull();
-        boolean privileged = viewer != null
-            && (viewer.getRole() == com.kanto_jobs.kanto_jobs.domain.Role.ADMIN || viewer.getId().equals(user.getId()));
+        boolean viewerIsAdmin = viewer != null && viewer.getRole() == com.kanto_jobs.kanto_jobs.domain.Role.ADMIN;
+        // Admin accounts have no public marketplace profile.
+        if (user.getRole() == com.kanto_jobs.kanto_jobs.domain.Role.ADMIN && !viewerIsAdmin) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
+        }
+        boolean privileged = viewerIsAdmin || (viewer != null && viewer.getId().equals(user.getId()));
         // Contact details (email/phone/Viber/Messenger) are only for the owner and admins.
         return privileged ? toDto(user) : UserMapper.toSummary(user);
     }

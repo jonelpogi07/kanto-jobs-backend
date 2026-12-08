@@ -85,6 +85,22 @@ class JobControllerTest {
     }
 
     @Test
+    void adminPostedJobIsHiddenFromNonAdmins() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        JobController controller = controller(jobRepository, mock(ServiceProviderRepository.class), currentUser);
+        JobPost adminJob = JobPost.builder().id(8L)
+            .poster(User.builder().id(1L).role(com.kanto_jobs.kanto_jobs.domain.Role.ADMIN).build())
+            .build();
+        when(jobRepository.findById(8L)).thenReturn(Optional.of(adminJob));
+        when(currentUser.getOrNull()).thenReturn(User.builder().id(21L).build());
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class, () -> controller.get(8L));
+
+        assertEquals(404, error.getStatusCode().value());
+    }
+
+    @Test
     void directJobIsHiddenFromUnrelatedViewers() {
         JobPostRepository jobRepository = mock(JobPostRepository.class);
         ServiceProviderRepository serviceProviderRepository = mock(ServiceProviderRepository.class);

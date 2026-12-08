@@ -31,7 +31,7 @@ public class GigcoinTopupService {
     private final com.kanto_jobs.kanto_jobs.common.CurrentUser currentUser;
     @Transactional
     public TopupRequestDTO create(CreateTopupRequest request) {
-        User user = currentUser.get();
+        User user = currentUser.requireNonAdmin();
         String referenceNumber = request.getReferenceNumber() != null ? request.getReferenceNumber().trim() : "";
 
         // One GCash reference is one real payment; it must not fund a second account.
@@ -59,7 +59,7 @@ public class GigcoinTopupService {
 
     @Transactional(readOnly = true)
     public List<TopupRequestDTO> mine() {
-        User user = currentUser.get();
+        User user = currentUser.requireNonAdmin();
         return topupRepo.findByUserIdOrderByCreatedAtDesc(user.getId(), PageRequest.of(0, 50)).stream()
             .map(this::toDto)
             .toList();

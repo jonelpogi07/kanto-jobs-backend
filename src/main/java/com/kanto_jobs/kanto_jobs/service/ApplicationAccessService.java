@@ -49,7 +49,7 @@ public class ApplicationAccessService {
 
     public JobPost getJobForPoster(Long jobId) {
         JobPost job = jobRepo.findById(jobId).orElseThrow();
-        User u = currentUser.get();
+        User u = currentUser.requireNonAdmin();
         if (!job.getPoster().getId().equals(u.getId())) {
             throw new ResponseStatusException(FORBIDDEN, "Only the poster can access this job");
         }
@@ -76,6 +76,6 @@ public class ApplicationAccessService {
     }
 
     public User currentUser() {
-        return currentUser.get();
+        return currentUser.requireNonAdmin();
     }
 }

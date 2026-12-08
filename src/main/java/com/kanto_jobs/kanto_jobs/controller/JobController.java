@@ -396,7 +396,7 @@ public class JobController {
     @PutMapping("/{id}")
     public JobPostDTO update(@PathVariable Long id, @jakarta.validation.Valid @RequestBody UpdateJobPostRequest req) {
         JobPost j = jobRepo.findById(id).orElseThrow();
-        User currentUserObj = currentUser.get();
+        User currentUserObj = currentUser.requireNonAdmin();
         if (!j.getPoster().getId().equals(currentUserObj.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the owner can edit this gig");
@@ -418,7 +418,7 @@ public class JobController {
     public Page<JobPostDTO> mine(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        User viewer = currentUser.get();
+        User viewer = currentUser.requireNonAdmin();
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50), Sort.by(Sort.Order.desc("createdAt")));
         // Viewer resolved once: resolving it per row cost a query per gig.
         return jobRepo.findByPosterId(viewer.getId(), pageable).map(j -> toDto(j, viewer));
@@ -428,7 +428,7 @@ public class JobController {
     @PostMapping("/{id}/complete")
     public JobPostDTO complete(@PathVariable Long id) {
         JobPost j = jobRepo.findByIdForUpdate(id).orElseThrow();
-        User viewer = currentUser.get();
+        User viewer = currentUser.requireNonAdmin();
         boolean authorized = j.getPoster().getId().equals(viewer.getId()) || viewer.getRole() == Role.ADMIN;
         if (!authorized && j.getTargetProviderId() != null) {
             authorized = serviceProviderRepo.existsByIdAndOwnerId(j.getTargetProviderId(), viewer.getId());
@@ -488,7 +488,7 @@ public class JobController {
     public JobPostDTO cancel(@PathVariable Long id) {
         JobPost j = jobRepo.findByIdForUpdate(id).orElseThrow();
         // Only the poster can cancel
-        User poster = currentUser.get();
+        User poster = currentUser.requireNonAdmin();
         if (!j.getPoster().getId().equals(poster.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can cancel this gig");
@@ -559,7 +559,7 @@ public class JobController {
     @PostMapping("/{id}/report-no-show")
     public JobPostDTO reportNoShow(@PathVariable Long id) {
         JobPost j = jobRepo.findByIdForUpdate(id).orElseThrow();
-        User u = currentUser.get();
+        User u = currentUser.requireNonAdmin();
         // Check if user is the poster
         if (!j.getPoster().getId().equals(u.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(
@@ -825,6 +825,10 @@ public class JobController {
     }
 
     private boolean canView(JobPost job) {
+        if (job.getPoster() != null && job.getPoster().getRole() == Role.ADMIN) {
+            User viewer = currentUser.getOrNull();
+            return viewer != null && viewer.getRole() == Role.ADMIN;
+        }
         if (job.getVisibility() == null || job.getVisibility() == GigVisibility.PUBLIC) return true;
         User viewer = currentUser.getOrNull();
         if (viewer == null) return false;
