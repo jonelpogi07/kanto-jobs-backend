@@ -35,6 +35,18 @@ public class SystemSettings {
     @Column(nullable = false)
     @Builder.Default
     private Boolean servicesEnabled = true;
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    @Builder.Default
+    private Boolean tricycleEnabled = true;
+    @Column(nullable = false, columnDefinition = "integer default 10")
+    @Builder.Default
+    private Integer tricycleScreeningUnlockCost = 10;
+    @Column(nullable = false, columnDefinition = "integer default 2")
+    @Builder.Default
+    private Integer tricycleDispatchMinutes = 2;
+    @Column(nullable = false, columnDefinition = "double precision default 10")
+    @Builder.Default
+    private Double tricycleMaxRadiusKm = 10.0;
 
     @Column(length = 1000)
     private String gcashQrUrl;

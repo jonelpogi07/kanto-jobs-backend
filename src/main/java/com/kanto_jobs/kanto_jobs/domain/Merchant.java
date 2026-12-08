@@ -47,6 +47,8 @@ public class Merchant {
     private String barangay;
     @Column(nullable = false, length = 120)
     private String city;
+    private Double lat;
+    private Double lng;
     @Column(name = "is_open", nullable = false)
     @Builder.Default
     private Boolean isOpen = true;

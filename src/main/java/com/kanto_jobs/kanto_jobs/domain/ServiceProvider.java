@@ -39,6 +39,8 @@ public class ServiceProvider {
     private String barangay;
     @Column(nullable = false, length = 120)
     private String city;
+    private Double lat;
+    private Double lng;
     @Column(name = "is_available", nullable = false)
     @Builder.Default
     private Boolean isAvailable = true;

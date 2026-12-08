@@ -25,6 +25,8 @@ public class User {
     private String phone;
     private String barangay;
     private String city;
+    private Double homeLat;
+    private Double homeLng;
     @Column(columnDefinition = "TEXT")
     private String profileImage;
     private String bio;
