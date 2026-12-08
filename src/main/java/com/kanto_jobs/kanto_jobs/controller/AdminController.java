@@ -80,6 +80,10 @@ public class AdminController {
             if (request.getMinGigRate() != null) settings.setMinGigRate(request.getMinGigRate());
             if (request.getMerchantsEnabled() != null) settings.setMerchantsEnabled(request.getMerchantsEnabled());
             if (request.getServicesEnabled() != null) settings.setServicesEnabled(request.getServicesEnabled());
+            if (request.getTricycleEnabled() != null) settings.setTricycleEnabled(request.getTricycleEnabled());
+            if (request.getTricycleScreeningUnlockCost() != null) settings.setTricycleScreeningUnlockCost(request.getTricycleScreeningUnlockCost());
+            if (request.getTricycleDispatchMinutes() != null) settings.setTricycleDispatchMinutes(request.getTricycleDispatchMinutes());
+            if (request.getTricycleMaxRadiusKm() != null) settings.setTricycleMaxRadiusKm(request.getTricycleMaxRadiusKm());
             if (request.getGcashQrUrl() != null) settings.setGcashQrUrl(request.getGcashQrUrl());
             if (request.getDisplayQrUrl() != null) settings.setDisplayQrUrl(request.getDisplayQrUrl());
             if (request.getGcashAccountName() != null) settings.setGcashAccountName(request.getGcashAccountName());
@@ -271,6 +275,10 @@ public class AdminController {
             .minGigRate(settings.getMinGigRate())
             .merchantsEnabled(Boolean.TRUE.equals(settings.getMerchantsEnabled()))
             .servicesEnabled(Boolean.TRUE.equals(settings.getServicesEnabled()))
+            .tricycleEnabled(Boolean.TRUE.equals(settings.getTricycleEnabled()))
+            .tricycleScreeningUnlockCost(settings.getTricycleScreeningUnlockCost())
+            .tricycleDispatchMinutes(settings.getTricycleDispatchMinutes())
+            .tricycleMaxRadiusKm(settings.getTricycleMaxRadiusKm())
             .gcashQrUrl(settings.getGcashQrUrl())
             .displayQrUrl(settings.getDisplayQrUrl())
             .gcashAccountName(settings.getGcashAccountName())

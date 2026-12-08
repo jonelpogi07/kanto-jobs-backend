@@ -15,6 +15,10 @@ public class SystemSettingsDTO {
     int minGigRate;
     boolean merchantsEnabled;
     boolean servicesEnabled;
+    boolean tricycleEnabled;
+    int tricycleScreeningUnlockCost;
+    int tricycleDispatchMinutes;
+    double tricycleMaxRadiusKm;
     String gcashQrUrl;
     String displayQrUrl;
     String gcashAccountName;

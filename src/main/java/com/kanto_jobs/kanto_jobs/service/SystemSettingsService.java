@@ -30,13 +30,22 @@ public class SystemSettingsService {
     public SystemSettings update(java.util.function.UnaryOperator<SystemSettings> mutator) {
         SystemSettings settings = getOrCreate();
         SystemSettings updated = mutator.apply(settings);
-        validate(updated);
+        try {
+            validate(updated);
+        } catch (RuntimeException e) {
+            cached = null; // mutator already changed the cached entity; reload from DB next read
+            throw e;
+        }
         SystemSettings saved = repo.save(updated);
         cached = saved;
         return saved;
     }
 
     public void validate(SystemSettings settings) {
+        if (settings.getTricycleScreeningUnlockCost() == null || settings.getTricycleScreeningUnlockCost() < 10) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Tricycle screening fee must be at least 10 GigCoins");
+        }
         if (settings.getGcashGigCoinsPerPhp() == null || settings.getGcashGigCoinsPerPhp() < 1
             || settings.getGcashGigCoinsPerPhp() > 1000
             || settings.getNewAccountFreeGigCoins() == null || settings.getNewAccountFreeGigCoins() < 0 || settings.getNewAccountFreeGigCoins() > 1000
@@ -52,6 +61,10 @@ public class SystemSettingsService {
     public int getGcashGigCoinsPerPhp() { return getOrCreate().getGcashGigCoinsPerPhp(); }
     public int getStandardGigPostCost() { return getOrCreate().getStandardGigPostCost(); }
     public int getStandardScreeningUnlockCost() { return getOrCreate().getStandardScreeningUnlockCost(); }
+    public boolean isTricycleEnabled() { return Boolean.TRUE.equals(getOrCreate().getTricycleEnabled()); }
+    public int getTricycleScreeningUnlockCost() { return getOrCreate().getTricycleScreeningUnlockCost(); }
+    public int getTricycleDispatchMinutes() { return getOrCreate().getTricycleDispatchMinutes(); }
+    public double getTricycleMaxRadiusKm() { return getOrCreate().getTricycleMaxRadiusKm(); }
     public int getMinGigRate() { return getOrCreate().getMinGigRate(); }
     public boolean isMerchantsEnabled() { return Boolean.TRUE.equals(getOrCreate().getMerchantsEnabled()); }
     public boolean isServicesEnabled() { return Boolean.TRUE.equals(getOrCreate().getServicesEnabled()); }

@@ -19,6 +19,13 @@ public class UpdateSystemSettingsRequest {
     private Integer minGigRate;
     private Boolean merchantsEnabled;
     private Boolean servicesEnabled;
+    private Boolean tricycleEnabled;
+    @Min(10) @Max(1000)
+    private Integer tricycleScreeningUnlockCost;
+    @Min(1) @Max(30)
+    private Integer tricycleDispatchMinutes;
+    @jakarta.validation.constraints.DecimalMin("1") @jakarta.validation.constraints.DecimalMax("50")
+    private Double tricycleMaxRadiusKm;
     @jakarta.validation.constraints.Size(max = 1000)
     private String gcashQrUrl;
     @jakarta.validation.constraints.Size(max = 1000)

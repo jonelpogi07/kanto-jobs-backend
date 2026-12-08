@@ -82,10 +82,65 @@ class AdminControllerTest {
         assertEquals(2L, result.getCatalogItemCount());
     }
 
+    @Test
+    void tricycleSettingsUpdate() {
+        SystemSettingsService service = realSettingsService();
+        AdminController controller = controller(mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), service);
+        com.kanto_jobs.kanto_jobs.dto.UpdateSystemSettingsRequest request = new com.kanto_jobs.kanto_jobs.dto.UpdateSystemSettingsRequest();
+        request.setTricycleScreeningUnlockCost(15);
+        request.setTricycleDispatchMinutes(3);
+        request.setTricycleMaxRadiusKm(8.0);
+        request.setTricycleEnabled(false);
+
+        com.kanto_jobs.kanto_jobs.dto.SystemSettingsDTO dto = controller.updateSettings(request);
+
+        assertEquals(15, service.getTricycleScreeningUnlockCost());
+        assertEquals(3, service.getTricycleDispatchMinutes());
+        assertEquals(8.0, service.getTricycleMaxRadiusKm());
+        assertEquals(false, service.isTricycleEnabled());
+        assertEquals(15, dto.getTricycleScreeningUnlockCost());
+        assertEquals(8.0, dto.getTricycleMaxRadiusKm());
+    }
+
+    @Test
+    void tricycleFeeBelowTenRejected() {
+        SystemSettingsService service = realSettingsService();
+        AdminController controller = controller(mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), service);
+        com.kanto_jobs.kanto_jobs.dto.UpdateSystemSettingsRequest request = new com.kanto_jobs.kanto_jobs.dto.UpdateSystemSettingsRequest();
+        request.setTricycleScreeningUnlockCost(9);
+
+        org.springframework.web.server.ResponseStatusException ex = org.junit.jupiter.api.Assertions.assertThrows(
+            org.springframework.web.server.ResponseStatusException.class, () -> controller.updateSettings(request));
+
+        assertEquals(400, ex.getStatusCode().value());
+        assertEquals("Tricycle screening fee must be at least 10 GigCoins", ex.getReason());
+        assertEquals(10, service.getTricycleScreeningUnlockCost());
+    }
+
+    private SystemSettingsService realSettingsService() {
+        SystemSettingsRepository repo = mock(SystemSettingsRepository.class);
+        when(repo.findFirstByOrderByIdAsc()).thenAnswer(i -> Optional.of(
+            com.kanto_jobs.kanto_jobs.domain.SystemSettings.builder().build()));
+        when(repo.save(any())).thenAnswer(i -> i.getArgument(0));
+        return new SystemSettingsService(repo);
+    }
+
     private AdminController controller(MerchantRepository merchants,
                                         MerchantProductRepository products,
                                         ServiceProviderRepository providers,
                                         ServicePackageRepository packages) {
+        return controller(merchants, products, providers, packages, mock(SystemSettingsService.class));
+    }
+
+    private AdminController controller(MerchantRepository merchants,
+                                        MerchantProductRepository products,
+                                        ServiceProviderRepository providers,
+                                        ServicePackageRepository packages,
+                                        SystemSettingsService settings) {
+        CurrentUser currentUser = mock(CurrentUser.class);
+        when(currentUser.get()).thenReturn(User.builder().email("admin@example.com").build());
         return new AdminController(
             mock(UserRepository.class),
             mock(JobPostRepository.class),
@@ -97,11 +152,11 @@ class AdminControllerTest {
             products,
             providers,
             packages,
-                        mock(SystemSettingsService.class),
+            settings,
             mock(com.kanto_jobs.kanto_jobs.service.GigCoinLedgerService.class),
             mock(com.kanto_jobs.kanto_jobs.service.GigCoinRefundService.class),
             mock(com.kanto_jobs.kanto_jobs.service.AdminAuditService.class),
-            mock(CurrentUser.class),
+            currentUser,
             mock(GigsterServiceRepository.class)
         );
     }
