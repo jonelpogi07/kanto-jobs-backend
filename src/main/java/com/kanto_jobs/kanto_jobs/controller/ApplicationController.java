@@ -44,9 +44,22 @@ public class ApplicationController {
                                       @RequestParam(defaultValue = "0") int page,
                                       @RequestParam(defaultValue = "20") int size) {
         JobPost job = accessService.getJobForPoster(jobId);
-        requireScreeningUnlocked(job);
+        boolean locked = job.getSourceType() != GigSourceType.SERVICE && !Boolean.TRUE.equals(job.getIsScreened());
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50), Sort.by(Sort.Order.desc("createdAt")));
-        return appRepo.findByJobId(jobId, pageable).map(this::toDto);
+        return appRepo.findByJobId(jobId, pageable).map(a -> locked ? redactBeforeScreening(toDto(a)) : toDto(a));
+    }
+
+    /** Before screening is unlocked the poster sees counter offers and track record, not who the applicant is. */
+    private static ApplicationDTO redactBeforeScreening(ApplicationDTO dto) {
+        ApplicantDTO u = dto.getApplicant();
+        u.setId(null);          // would lead to the public profile (name, photo)
+        u.setFullName("Applicant");
+        u.setAvatarUrl(null);
+        dto.setPitch(null);     // free text, may contain phone numbers or social handles
+        dto.getOfferHistory().forEach(e -> e.setNote(null)); // same for offer notes
+        dto.setApplicantContact(null);
+        dto.setPosterContact(null);
+        return dto;
     }
 
     private ApplicationDTO toDto(Application a) {
@@ -89,6 +102,9 @@ public class ApplicationController {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.CONFLICT, "This application can no longer be accepted");
         }
+        if (a.getOfferStatus() == OfferStatus.PENDING_POSTER || a.getOfferStatus() == OfferStatus.PENDING_APPLICANT) {
+            throw conflict("A price is still being negotiated. Accept it or send a counteroffer instead.");
+        }
         // Two-way accept: the poster's accept is an offer. The gigster confirms in
         // /respond-invitation, which sets ACCEPTED and moves the gig to IN_PROGRESS.
         a.setStatus(ApplicationStatus.OFFERED);
@@ -98,36 +114,128 @@ public class ApplicationController {
     }
 
     /**
-     * Client agrees to the gigster's quotation and sends the offer. The quoted price only becomes
-     * the gig budget when the gigster accepts (see respondInvitation), so a dead offer leaves the
-     * posted budget untouched.
+     * The party whose turn it is accepts the price on the table.
+     * Poster accepting the gigster's price sends the usual hire offer (OFFERED); the price only becomes
+     * the budget when the gigster confirms in respondInvitation, so a dead offer leaves the budget untouched.
+     * Gigster accepting the poster's counteroffer hires them at that price right away: the poster already offered it.
      */
     @Transactional
-    @PostMapping("/{id}/accept-quotation")
-    public ApplicationDTO acceptQuotation(@PathVariable Long id) {
-        Application a = accessService.getApplicationForPoster(id);
-        JobPost j = jobRepo.findByIdForUpdate(a.getJob().getId()).orElseThrow();
-        requireScreeningUnlocked(j);
-        if (a.getQuoteAmount() == null) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.BAD_REQUEST, "This applicant did not send a quotation");
+    @PostMapping("/{id}/accept-offer")
+    public ApplicationDTO acceptOffer(@PathVariable Long id, @RequestBody OfferActionRequest body) {
+        Negotiation n = lockNegotiation(id, body, true);
+        Application a = n.application();
+        a.closeOffer(OfferEntry.Status.ACCEPTED);
+        if (n.role() == OfferEntry.Party.POSTER) {
+            // Remember the budget the agreed price replaces: restored if this offer dies before the gigster accepts.
+            a.setAgreedFromAmount(n.job().getAmount());
+            a.setStatus(ApplicationStatus.OFFERED);
+            appRepo.save(a);
+            chatNotificationService.postOfferNotice(a);
+        } else {
+            hire(a, n.job(), a.getQuoteAmount());
+            chatNotificationService.postCounterOfferAcceptedNotice(a);
         }
-        if (j.getStatus() != JobStatus.OPEN
-                || (j.getAcceptedApplicationId() != null && !j.getAcceptedApplicationId().equals(a.getId()))) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.CONFLICT, "This gig is no longer available");
-        }
-        if (a.getStatus() != ApplicationStatus.PENDING && a.getStatus() != ApplicationStatus.SCREENING) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.CONFLICT, "This application can no longer be accepted");
-        }
-        // Remember the budget the quoted price replaces: it is applied on acceptance and
-        // restored if this offer dies before the gigster accepts.
-        a.setAgreedFromAmount(j.getAmount());
-        a.setStatus(ApplicationStatus.OFFERED);
-        appRepo.save(a);
-        chatNotificationService.postOfferNotice(a);
         return toDto(a);
+    }
+
+    /** The party whose turn it is answers with a new price. Capped at MAX_OFFER_ROUNDS counteroffers. */
+    @Transactional
+    @PostMapping("/{id}/counter-offer")
+    public ApplicationDTO counterOffer(@PathVariable Long id, @RequestBody OfferActionRequest body) {
+        Negotiation n = lockNegotiation(id, body, true);
+        Application a = n.application();
+        int round = a.getOfferRound() != null ? a.getOfferRound() : 0;
+        if (round >= ApplicationMapper.MAX_OFFER_ROUNDS) {
+            throw conflict("Counteroffer limit reached. Accept or decline the current price.");
+        }
+        double amount = validOfferAmount(body.amount());
+        if (a.getQuoteAmount() != null && amount == a.getQuoteAmount()) {
+            throw badRequest("That is already the price on the table. Accept it instead.");
+        }
+        String note = body.note() == null || body.note().isBlank() ? null : body.note().trim();
+        if (note != null && note.length() > 500) throw badRequest("Note must be 500 characters or fewer");
+        a.setOfferRound(round + 1);
+        a.propose(n.role(), amount, note);
+        appRepo.save(a);
+        chatNotificationService.postCounterOfferNotice(a);
+        return toDto(a);
+    }
+
+    /** Takes back your own pending counteroffer; the other party's previous price is back on the table. */
+    @Transactional
+    @PostMapping("/{id}/withdraw-offer")
+    public ApplicationDTO withdrawOffer(@PathVariable Long id, @RequestBody OfferActionRequest body) {
+        Negotiation n = lockNegotiation(id, body, false);
+        if (!n.application().withdrawOffer()) {
+            throw conflict("There is no earlier price to go back to. Withdraw the application instead.");
+        }
+        appRepo.save(n.application());
+        return toDto(n.application());
+    }
+
+    private record Negotiation(Application application, JobPost job, OfferEntry.Party role) {}
+
+    /**
+     * Locks the application, then the gig (same order as cancel), and checks that the negotiation is open,
+     * that the caller may act (myTurn: they are the receiver; otherwise: they sent the pending price)
+     * and that the offer they saw is still the one on the table.
+     */
+    private Negotiation lockNegotiation(Long id, OfferActionRequest body, boolean myTurn) {
+        Application a = appRepo.findByIdForUpdate(id).orElseThrow(() ->
+            new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+        OfferEntry.Party role;
+        if (accessService.isPoster(a)) role = OfferEntry.Party.POSTER;
+        else if (accessService.isApplicant(a)) role = OfferEntry.Party.APPLICANT;
+        else throw new org.springframework.web.server.ResponseStatusException(
+            org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster or the applicant can negotiate");
+        JobPost job = jobRepo.findByIdForUpdate(a.getJob().getId()).orElseThrow();
+        if (job.getStatus() != JobStatus.OPEN
+                || (job.getAcceptedApplicationId() != null && !job.getAcceptedApplicationId().equals(a.getId()))) {
+            throw conflict("This gig is no longer available");
+        }
+        if (role == OfferEntry.Party.POSTER) requireScreeningUnlocked(job);
+        if (a.getStatus() != ApplicationStatus.PENDING && a.getStatus() != ApplicationStatus.SCREENING) {
+            throw conflict("This application is no longer open for negotiation");
+        }
+        OfferStatus s = a.getOfferStatus();
+        if (s != OfferStatus.PENDING_POSTER && s != OfferStatus.PENDING_APPLICANT) {
+            throw conflict("There is no price waiting for a reply");
+        }
+        OfferEntry.Party receiver = s == OfferStatus.PENDING_POSTER ? OfferEntry.Party.POSTER : OfferEntry.Party.APPLICANT;
+        if (myTurn != (role == receiver)) {
+            throw conflict(myTurn ? "Waiting for the other side to reply to your price" : "Only the sender can withdraw this price");
+        }
+        if (body == null || body.offerId() == null || !body.offerId().equals(a.activeOfferId())) {
+            throw conflict("This offer has changed. Refresh to see the latest price.");
+        }
+        return new Negotiation(a, job, role);
+    }
+
+    private static double validOfferAmount(Double raw) {
+        if (raw == null || !Double.isFinite(raw) || raw < 1 || raw > 1_000_000) {
+            throw badRequest("Offer must be between 1 and 1,000,000");
+        }
+        return Math.round(raw * 100) / 100.0;
+    }
+
+    private static org.springframework.web.server.ResponseStatusException conflict(String message) {
+        return new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, message);
+    }
+
+    private static org.springframework.web.server.ResponseStatusException badRequest(String message) {
+        return new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, message);
+    }
+
+    /** Hires the gigster: one accepted application per gig, enforced by the caller holding the gig lock. */
+    private void hire(Application a, JobPost job, Double agreedPrice) {
+        a.setStatus(ApplicationStatus.ACCEPTED);
+        if (agreedPrice != null) job.setAmount(agreedPrice);
+        a.setAgreedFromAmount(null);
+        appRepo.save(a);
+        job.setAcceptedApplicationId(a.getId());
+        job.setStatus(JobStatus.IN_PROGRESS);
+        job.setUpdatedAt(ManilaTime.now());
+        jobRepo.save(job);
     }
 
     /** Reverts the gig budget to the pre-quotation amount when a quotation offer dies while the gig is still open. */
@@ -151,6 +259,7 @@ public class ApplicationController {
         JobPost job = jobRepo.findByIdForUpdate(a.getJob().getId()).orElseThrow();
         requireScreeningUnlocked(job);
         a.setStatus(ApplicationStatus.REJECTED);
+        a.closeOffer(OfferEntry.Status.REJECTED);
         restoreBudgetIfQuotationOfferDied(a, job);
         appRepo.save(a);
         decrementApplicantCount(job);
@@ -164,6 +273,8 @@ public class ApplicationController {
         boolean wasAccepted = a.getStatus() == ApplicationStatus.ACCEPTED;
         JobPost job = jobRepo.findByIdForUpdate(a.getJob().getId()).orElseThrow();
         a.setStatus(ApplicationStatus.CANCELLED);
+        // Declining the poster's counteroffer rejects it; otherwise the gigster withdraws their own price.
+        a.closeOffer(a.getOfferStatus() == OfferStatus.PENDING_APPLICANT ? OfferEntry.Status.REJECTED : OfferEntry.Status.WITHDRAWN);
         boolean budgetRestored = restoreBudgetIfQuotationOfferDied(a, job);
         appRepo.save(a);
         if (budgetRestored) chatNotificationService.postOfferEndedNotice(a, false);
@@ -226,17 +337,8 @@ public class ApplicationController {
                     org.springframework.http.HttpStatus.CONFLICT, "This gig is no longer available");
             }
             requireScreeningUnlocked(job);
-            a.setStatus(ApplicationStatus.ACCEPTED);
             // The agreed quotation price becomes the budget only now that the gigster accepted.
-            if (a.getAgreedFromAmount() != null && a.getQuoteAmount() != null) {
-                job.setAmount(a.getQuoteAmount());
-                a.setAgreedFromAmount(null);
-            }
-            appRepo.save(a);
-            job.setAcceptedApplicationId(a.getId());
-            job.setStatus(JobStatus.IN_PROGRESS);
-            job.setUpdatedAt(ManilaTime.now());
-            jobRepo.save(job);
+            hire(a, job, a.getAgreedFromAmount() != null ? a.getQuoteAmount() : null);
             chatNotificationService.postInvitationAcceptedNotice(a);
         } else if ("decline".equalsIgnoreCase(response)) {
             boolean budgetRestored = restoreBudgetIfQuotationOfferDied(a, a.getJob());

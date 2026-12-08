@@ -3,6 +3,7 @@ package com.kanto_jobs.kanto_jobs.mapper;
 import com.kanto_jobs.kanto_jobs.domain.Application;
 import com.kanto_jobs.kanto_jobs.domain.ApplicationStatus;
 import com.kanto_jobs.kanto_jobs.domain.JobPost;
+import com.kanto_jobs.kanto_jobs.domain.OfferEntry;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.dto.*;
 import java.util.List;
@@ -80,6 +81,17 @@ public final class ApplicationMapper {
             .posterContact(posterContact)
             .createdAt(a.getCreatedAt())
             .reportedByMe(a.getReportedByMe() != null && a.getReportedByMe())
+            .offerBy(a.getOfferBy())
+            .offerStatus(a.getOfferStatus())
+            .offerRound(a.getOfferRound() != null ? a.getOfferRound() : 0)
+            .maxOfferRounds(MAX_OFFER_ROUNDS)
+            .activeOfferId(a.activeOfferId())
+            // Copies: callers may redact these without touching the entity.
+            .offerHistory(a.getOfferHistory() == null ? List.of()
+                : a.getOfferHistory().stream().map(OfferEntry::copy).toList())
             .build();
     }
+
+    /** Counteroffers allowed per poster–applicant pair. */
+    public static final int MAX_OFFER_ROUNDS = 5;
 }

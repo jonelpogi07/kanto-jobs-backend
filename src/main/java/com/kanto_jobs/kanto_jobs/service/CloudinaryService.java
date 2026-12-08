@@ -4,7 +4,9 @@ import com.cloudinary.Cloudinary;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;
@@ -22,10 +24,11 @@ public class CloudinaryService {
     public record UploadResult(String secureUrl, String publicId) {}
 
     public UploadResult upload(MultipartFile file, String folder) {
-        if (file == null || file.isEmpty()) throw new IllegalArgumentException("File must not be empty");
-        if (file.getSize() > MAX_SIZE) throw new IllegalArgumentException("File too large (max 8 MB)");
+        if (file == null || file.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "File must not be empty");
+        if (file.getSize() > MAX_SIZE) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "File too large (max 8 MB)");
         String ct = file.getContentType();
-        if (ct == null || !ALLOWED.contains(ct.toLowerCase())) throw new IllegalArgumentException("Unsupported image type");
+        if (ct == null || !ALLOWED.contains(ct.toLowerCase()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported image type. Please use JPG, PNG, WebP or GIF.");
         try {
             log.info("Cloudinary upload starting folder={} contentType={} sizeBytes={}", folder, ct, file.getSize());
             @SuppressWarnings("unchecked")

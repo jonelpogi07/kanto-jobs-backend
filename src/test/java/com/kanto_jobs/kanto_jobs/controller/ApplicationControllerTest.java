@@ -1,7 +1,9 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
 import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.dto.OfferActionRequest;
 import com.kanto_jobs.kanto_jobs.repository.*;
+import org.springframework.web.server.ResponseStatusException;
 import com.kanto_jobs.kanto_jobs.service.ApplicationAccessService;
 import com.kanto_jobs.kanto_jobs.service.ChatNotificationService;
 import org.junit.jupiter.api.Test;
@@ -10,6 +12,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
 class ApplicationControllerTest {
@@ -49,6 +52,12 @@ class ApplicationControllerTest {
             when(jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(job));
             return this;
         }
+
+        void as(User user) {
+            when(access.isPoster(application)).thenReturn(user == poster);
+            when(access.isApplicant(application)).thenReturn(user == gigster);
+            when(access.currentUser()).thenReturn(user);
+        }
     }
 
     @Test
@@ -64,20 +73,99 @@ class ApplicationControllerTest {
         verify(f.notifications).postInvitationAcceptedNotice(f.application);
     }
 
+    /** Gigster applied asking 1800 on a 1500 gig; the current user is {@code actor}. */
+    private static Fixture negotiation(User actor) {
+        Fixture f = new Fixture(ApplicationStatus.SCREENING);
+        f.application.propose(OfferEntry.Party.APPLICANT, 1800.0, null);
+        when(f.applications.findByIdForUpdate(45L)).thenReturn(java.util.Optional.of(f.application));
+        when(f.jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(f.job));
+        f.as(actor);
+        return f;
+    }
+
     @Test
     void acceptingTheQuotationSendsAnOfferWithoutTouchingTheBudget() {
-        Fixture f = new Fixture(ApplicationStatus.PENDING);
-        f.application.setQuoteAmount(1800.0);
-        when(f.access.getApplicationForPoster(45L)).thenReturn(f.application);
-        when(f.jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(f.job));
+        Fixture f = negotiation(poster);
 
-        f.controller.acceptQuotation(45L);
+        f.controller.acceptOffer(45L, new OfferActionRequest(0, null, null));
 
         assertEquals(1500.0, f.job.getAmount());
         assertEquals(1500.0, f.application.getAgreedFromAmount());
         assertEquals(ApplicationStatus.OFFERED, f.application.getStatus());
+        assertEquals(OfferStatus.ACCEPTED, f.application.getOfferStatus());
         assertEquals(JobStatus.OPEN, f.job.getStatus());
         verify(f.notifications).postOfferNotice(f.application);
+    }
+
+    @Test
+    void counterOffersAlternateTurnsAndSupersedeThePreviousPrice() {
+        Fixture f = negotiation(poster);
+
+        f.controller.counterOffer(45L, new OfferActionRequest(0, 1650.0, "Pickup only"));
+
+        assertEquals(OfferStatus.PENDING_APPLICANT, f.application.getOfferStatus());
+        assertEquals(1650.0, f.application.getQuoteAmount());
+        assertEquals(1, f.application.getOfferRound());
+        assertEquals(OfferEntry.Status.SUPERSEDED, f.application.getOfferHistory().get(0).getStatus());
+        assertEquals(1500.0, f.job.getAmount());
+        // Not the poster's turn any more.
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.counterOffer(45L, new OfferActionRequest(1, 1600.0, null)));
+
+        f.as(gigster);
+        // A stale screen still showing the opening price cannot act on it.
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.counterOffer(45L, new OfferActionRequest(0, 1700.0, null)));
+        f.controller.counterOffer(45L, new OfferActionRequest(1, 1700.0, null));
+
+        assertEquals(OfferStatus.PENDING_POSTER, f.application.getOfferStatus());
+        assertEquals(2, f.application.activeOfferId());
+    }
+
+    @Test
+    void gigsterAcceptingTheCounterofferHiresAtThatPrice() {
+        Fixture f = negotiation(poster);
+        f.controller.counterOffer(45L, new OfferActionRequest(0, 1650.0, null));
+        f.as(gigster);
+
+        f.controller.acceptOffer(45L, new OfferActionRequest(1, null, null));
+
+        assertEquals(ApplicationStatus.ACCEPTED, f.application.getStatus());
+        assertEquals(JobStatus.IN_PROGRESS, f.job.getStatus());
+        assertEquals(45L, f.job.getAcceptedApplicationId());
+        assertEquals(1650.0, f.job.getAmount());
+        assertEquals(OfferEntry.Status.ACCEPTED, f.application.getOfferHistory().get(1).getStatus());
+        verify(f.notifications).postCounterOfferAcceptedNotice(f.application);
+    }
+
+    @Test
+    void withdrawingACounterofferPutsThePreviousPriceBack() {
+        Fixture f = negotiation(poster);
+        f.controller.counterOffer(45L, new OfferActionRequest(0, 1650.0, null));
+
+        f.controller.withdrawOffer(45L, new OfferActionRequest(1, null, null));
+
+        assertEquals(OfferStatus.PENDING_POSTER, f.application.getOfferStatus());
+        assertEquals(1800.0, f.application.getQuoteAmount());
+        assertEquals(OfferEntry.Status.WITHDRAWN, f.application.getOfferHistory().get(1).getStatus());
+        assertEquals(0, f.application.activeOfferId());
+    }
+
+    @Test
+    void counterOffersStopAtTheRoundCap() {
+        Fixture f = negotiation(poster);
+        f.application.setOfferRound(5);
+
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.counterOffer(45L, new OfferActionRequest(0, 1650.0, null)));
+    }
+
+    @Test
+    void sendingABudgetOfferIsBlockedWhileAPriceIsOnTheTable() {
+        Fixture f = negotiation(poster);
+        when(f.access.getApplicationForPoster(45L)).thenReturn(f.application);
+
+        assertThrows(ResponseStatusException.class, () -> f.controller.accept(45L));
     }
 
     @Test

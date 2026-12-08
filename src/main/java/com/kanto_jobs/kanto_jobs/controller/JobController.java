@@ -530,8 +530,9 @@ public class JobController {
     }
         Application a = Application.builder().job(j).applicant(u)
             .pitch(body != null ? body.getOrDefault("pitch","") : "")
-            .quoteAmount(parseQuote(body != null ? body.get("quoteAmount") : null))
             .build();
+        Double quote = parseQuote(body != null ? body.get("quoteAmount") : null);
+        if (quote != null) a.propose(OfferEntry.Party.APPLICANT, quote, null); // opens the price negotiation
         applicationRepo.save(a);
         j.setApplicantCount((j.getApplicantCount()==null?0:j.getApplicantCount())+1);
         jobRepo.save(j);

@@ -178,6 +178,44 @@ public class ChatNotificationService {
         saveSystemEvent(threadId, body, data);
     }
 
+    /** A new price is on the table: tells the other side it is their turn. */
+    @Transactional
+    public void postCounterOfferNotice(Application application) {
+        Long threadId = application.getId();
+        JobPost job = application.getJob();
+        boolean fromPoster = application.getOfferBy() == OfferEntry.Party.POSTER;
+        User sender = fromPoster ? job.getPoster() : application.getApplicant();
+        Map<String, Object> data = new LinkedHashMap<>();
+        // Offer id in the key: every counteroffer is its own event, not a duplicate.
+        data.put("eventKey", "counter-offer:" + threadId + ":" + application.activeOfferId());
+        data.put("applicationId", threadId);
+        data.put("jobId", job.getId());
+        data.put("jobTitle", job.getTitle());
+        data.put("amount", application.getQuoteAmount());
+        data.put("offerBy", application.getOfferBy().name());
+        saveSystemEvent(threadId, fullName(sender) + " sent a counteroffer of " + peso(application.getQuoteAmount())
+            + " for \"" + job.getTitle() + "\". Open My Gigs to accept, counter or decline.", data);
+    }
+
+    /** The gigster accepted the poster's counteroffer, which hires them at that price. */
+    @Transactional
+    public void postCounterOfferAcceptedNotice(Application application) {
+        Long threadId = application.getId();
+        JobPost job = application.getJob();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventKey", "counter-offer-accepted:" + threadId);
+        data.put("applicationId", threadId);
+        data.put("jobId", job.getId());
+        data.put("jobTitle", job.getTitle());
+        data.put("amount", application.getQuoteAmount());
+        saveSystemEvent(threadId, fullName(application.getApplicant()) + " accepted your counteroffer of "
+            + peso(application.getQuoteAmount()) + " for \"" + job.getTitle() + "\". The gig is now in progress.", data);
+    }
+
+    private static String peso(Double amount) {
+        return amount == null ? "" : "₱" + String.format("%,.0f", amount);
+    }
+
     /** The gigster dropped an offer that carried an agreed price, so the client's budget was restored. */
     @Transactional
     public void postOfferEndedNotice(Application application, boolean declined) {
