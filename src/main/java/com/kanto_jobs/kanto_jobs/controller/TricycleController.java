@@ -52,6 +52,12 @@ public class TricycleController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Location pin is required");
         }
         GeoUtil.requireValidPin(req.getDropoff().getLat(), req.getDropoff().getLng(), true);
+        boolean pasakay = req.getMode() == TricycleMode.PASAKAY;
+        if (pasakay && GeoUtil.haversineKm(req.getPickup().getLat(), req.getPickup().getLng(),
+                req.getDropoff().getLat(), req.getDropoff().getLng()) * 1000 < 50) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "Pickup and drop-off are less than 50 m apart — move the drop-off pin.");
+        }
         jobController.validateImages(req.getImages());
 
         String title = req.getTitle() != null && !req.getTitle().isBlank() ? req.getTitle().trim()
@@ -88,8 +94,9 @@ public class TricycleController {
         dispatchService.start(job);
         jobRepo.save(job);
         if (user.getHomeLat() == null || user.getHomeLng() == null) {
-            user.setHomeLat(req.getDropoff().getLat());
-            user.setHomeLng(req.getDropoff().getLng());
+            var home = pasakay ? req.getPickup() : req.getDropoff();
+            user.setHomeLat(home.getLat());
+            user.setHomeLng(home.getLng());
             userRepo.save(user);
         }
         return jobController.toDto(job, user);

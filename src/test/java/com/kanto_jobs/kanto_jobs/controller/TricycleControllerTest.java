@@ -117,6 +117,40 @@ class TricycleControllerTest {
     }
 
     @Test
+    void createPasakaySavesPickupAsHome() {
+        controller.create(request(TricycleMode.PASAKAY));
+        assertEquals(15.49, user.getHomeLat());
+        assertEquals(120.59, user.getHomeLng());
+    }
+
+    @Test
+    void createDoesNotOverwriteExistingHomePin() {
+        user.setHomeLat(1.0);
+        user.setHomeLng(2.0);
+        controller.create(request(TricycleMode.PASAKAY));
+        assertEquals(1.0, user.getHomeLat());
+        verify(userRepo, never()).save(any());
+    }
+
+    @Test
+    void createPasakayRejectsPinsUnder50m() {
+        CreateTricycleGigRequest r = request(TricycleMode.PASAKAY);
+        r.setDropoff(new PinDTO(15.4902, 120.59, "Same")); // ~22 m
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> controller.create(r));
+        assertEquals(400, e.getStatusCode().value());
+        assertEquals("Pickup and drop-off are less than 50 m apart — move the drop-off pin.", e.getReason());
+        verify(jobRepo, never()).save(any());
+    }
+
+    @Test
+    void createPabiliAllowsSamePickupAndDropoff() {
+        CreateTricycleGigRequest r = request(TricycleMode.PABILI);
+        r.setPickup(new PinDTO(15.50, 120.60, null));
+        controller.create(r);
+        verify(jobRepo).save(any());
+    }
+
+    @Test
     void feedForbiddenForNonDriver() {
         when(access.activeDriver(user)).thenReturn(Optional.empty());
         ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> controller.feed(null, 0, 20));
