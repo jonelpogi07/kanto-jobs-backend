@@ -7,6 +7,7 @@ import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.DriverReviewRequest;
 import com.kanto_jobs.kanto_jobs.dto.RegisterTodaRequest;
 import com.kanto_jobs.kanto_jobs.dto.TricycleDriverRequest;
+import com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest;
 import com.kanto_jobs.kanto_jobs.repository.TodaRepository;
 import com.kanto_jobs.kanto_jobs.repository.TricycleDriverRepository;
 import lombok.RequiredArgsConstructor;
@@ -163,6 +164,109 @@ public class TricycleApprovalService {
         }
         d.setTodaReviewedAt(ManilaTime.now());
         d.setUpdatedAt(ManilaTime.now());
+        return drivers.save(d);
+    }
+
+    private static String requireReasonUnlessLenient(TricycleModerationRequest req) {
+        String reason = req.getReason() == null ? null : req.getReason().trim();
+        boolean needs = req.getAction() == TricycleModerationRequest.Action.REJECT
+                || req.getAction() == TricycleModerationRequest.Action.SUSPEND;
+        if (needs && (reason == null || reason.isEmpty()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A reason is required");
+        return reason == null || reason.isEmpty() ? null : reason;
+    }
+
+    private static void requireState(boolean ok) {
+        if (!ok) throw conflict("This application can't be changed now");
+    }
+
+    @Transactional
+    public Toda adminModerateToda(Long todaId, TricycleModerationRequest req, String adminEmail) {
+        Toda t = todas.findById(todaId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "TODA not found"));
+        String reason = requireReasonUnlessLenient(req);
+        TodaStatus s = t.getStatus();
+        TricycleDriver pd = drivers.findByUserId(t.getPresident().getId()).orElse(null);
+        var now = ManilaTime.now();
+        switch (req.getAction()) {
+            case APPROVE -> {
+                requireState(s == TodaStatus.PENDING);
+                t.setStatus(TodaStatus.APPROVED);
+                t.setRejectionReason(null);
+                if (pd != null) approveDriver(pd, adminEmail, now);
+            }
+            case REJECT -> {
+                requireState(s == TodaStatus.PENDING);
+                t.setStatus(TodaStatus.REJECTED);
+                t.setRejectionReason(reason);
+                if (pd != null) {
+                    pd.setStatus(TricycleDriverStatus.REJECTED);
+                    pd.setRejectedBy(RejectedBy.ADMIN);
+                    pd.setRejectionReason(reason);
+                    stampAdmin(pd, adminEmail, now);
+                }
+            }
+            case SUSPEND -> {
+                requireState(s == TodaStatus.APPROVED);
+                t.setStatus(TodaStatus.SUSPENDED);
+                t.setRejectionReason(reason);
+            }
+            case REINSTATE -> {
+                requireState(s == TodaStatus.SUSPENDED);
+                t.setStatus(TodaStatus.APPROVED);
+                t.setRejectionReason(null);
+            }
+        }
+        t.setReviewedBy(adminEmail);
+        t.setReviewedAt(now);
+        t.setUpdatedAt(now);
+        if (pd != null) drivers.save(pd);
+        return todas.save(t);
+    }
+
+    private static void stampAdmin(TricycleDriver d, String adminEmail, java.time.LocalDateTime now) {
+        d.setAdminReviewedBy(adminEmail);
+        d.setAdminReviewedAt(now);
+        d.setUpdatedAt(now);
+    }
+
+    private static void approveDriver(TricycleDriver d, String adminEmail, java.time.LocalDateTime now) {
+        d.setStatus(TricycleDriverStatus.APPROVED);
+        d.setRejectedBy(null);
+        d.setRejectionReason(null);
+        stampAdmin(d, adminEmail, now);
+    }
+
+    @Transactional
+    public TricycleDriver adminModerateDriver(Long driverId, TricycleModerationRequest req, String adminEmail) {
+        TricycleDriver d = drivers.findById(driverId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Driver not found"));
+        String reason = requireReasonUnlessLenient(req);
+        TricycleDriverStatus s = d.getStatus();
+        var now = ManilaTime.now();
+        switch (req.getAction()) {
+            case APPROVE -> {
+                requireState(s == TricycleDriverStatus.PENDING_ADMIN);
+                approveDriver(d, adminEmail, now);
+            }
+            case REJECT -> {
+                requireState(s == TricycleDriverStatus.PENDING_TODA || s == TricycleDriverStatus.PENDING_ADMIN);
+                d.setStatus(TricycleDriverStatus.REJECTED);
+                d.setRejectedBy(RejectedBy.ADMIN);
+                d.setRejectionReason(reason);
+            }
+            case SUSPEND -> {
+                requireState(s == TricycleDriverStatus.APPROVED);
+                d.setStatus(TricycleDriverStatus.SUSPENDED);
+                d.setRejectionReason(reason);
+            }
+            case REINSTATE -> {
+                requireState(s == TricycleDriverStatus.SUSPENDED);
+                d.setStatus(TricycleDriverStatus.APPROVED);
+                d.setRejectionReason(null);
+            }
+        }
+        stampAdmin(d, adminEmail, now);
         return drivers.save(d);
     }
 }

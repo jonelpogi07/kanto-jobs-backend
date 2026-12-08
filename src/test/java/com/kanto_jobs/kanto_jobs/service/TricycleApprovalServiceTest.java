@@ -160,4 +160,81 @@ class TricycleApprovalServiceTest {
         when(drivers.existsByTodaIdAndBodyNumberAndStatusNotAndIdNot(eq(5L), eq("7"), any(), anyLong())).thenReturn(true);
         assertEquals(TricycleDriverStatus.PENDING_TODA, svc.applyAsDriver(driverUser, driverReq(6L)).getStatus());
     }
+
+    private com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest mod(com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest.Action a, String reason) {
+        var r = new com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest();
+        r.setAction(a); r.setReason(reason);
+        return r;
+    }
+
+    private static final com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest.Action APPROVE = com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest.Action.APPROVE;
+    private static final com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest.Action REJECT = com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest.Action.REJECT;
+    private static final com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest.Action SUSPEND = com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest.Action.SUSPEND;
+    private static final com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest.Action REINSTATE = com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest.Action.REINSTATE;
+
+    @Test
+    void adminApproveTodaApprovesPresidentDriver() {
+        Toda t = toda(5L, TodaStatus.PENDING);
+        TricycleDriver pd = driver(8L, president, t, TricycleDriverStatus.PENDING_ADMIN);
+        when(todas.findById(5L)).thenReturn(Optional.of(t));
+        when(drivers.findByUserId(1L)).thenReturn(Optional.of(pd));
+        svc.adminModerateToda(5L, mod(APPROVE, null), "admin@x.com");
+        assertEquals(TodaStatus.APPROVED, t.getStatus());
+        assertEquals("admin@x.com", t.getReviewedBy());
+        assertNotNull(t.getReviewedAt());
+        assertEquals(TricycleDriverStatus.APPROVED, pd.getStatus());
+    }
+
+    @Test
+    void adminRejectTodaRejectsPresidentDriver() {
+        Toda t = toda(5L, TodaStatus.PENDING);
+        TricycleDriver pd = driver(8L, president, t, TricycleDriverStatus.PENDING_ADMIN);
+        when(todas.findById(5L)).thenReturn(Optional.of(t));
+        when(drivers.findByUserId(1L)).thenReturn(Optional.of(pd));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> svc.adminModerateToda(5L, mod(REJECT, " "), "a"));
+        svc.adminModerateToda(5L, mod(REJECT, "bad permit"), "a");
+        assertEquals(TodaStatus.REJECTED, t.getStatus());
+        assertEquals("bad permit", t.getRejectionReason());
+        assertEquals(TricycleDriverStatus.REJECTED, pd.getStatus());
+        assertEquals(RejectedBy.ADMIN, pd.getRejectedBy());
+    }
+
+    @Test
+    void adminTodaIllegalTransitionConflicts() {
+        Toda t = toda(5L, TodaStatus.APPROVED);
+        when(todas.findById(5L)).thenReturn(Optional.of(t));
+        assertStatus(HttpStatus.CONFLICT, () -> svc.adminModerateToda(5L, mod(APPROVE, null), "a"));
+        assertStatus(HttpStatus.NOT_FOUND, () -> svc.adminModerateToda(99L, mod(APPROVE, null), "a"));
+    }
+
+    @Test
+    void adminCannotApproveDriverStillPendingToda() {
+        TricycleDriver d = driver(8L, driverUser, toda(5L, TodaStatus.APPROVED), TricycleDriverStatus.PENDING_TODA);
+        when(drivers.findById(8L)).thenReturn(Optional.of(d));
+        assertStatus(HttpStatus.CONFLICT, () -> svc.adminModerateDriver(8L, mod(APPROVE, null), "a"));
+    }
+
+    @Test
+    void adminRejectsDriverAtEitherPendingStage() {
+        for (TricycleDriverStatus s : new TricycleDriverStatus[]{TricycleDriverStatus.PENDING_TODA, TricycleDriverStatus.PENDING_ADMIN}) {
+            TricycleDriver d = driver(8L, driverUser, toda(5L, TodaStatus.APPROVED), s);
+            when(drivers.findById(8L)).thenReturn(Optional.of(d));
+            svc.adminModerateDriver(8L, mod(REJECT, "no"), "a");
+            assertEquals(TricycleDriverStatus.REJECTED, d.getStatus());
+            assertEquals(RejectedBy.ADMIN, d.getRejectedBy());
+            assertEquals("a", d.getAdminReviewedBy());
+        }
+    }
+
+    @Test
+    void adminSuspendAndReinstateDriver() {
+        TricycleDriver d = driver(8L, driverUser, toda(5L, TodaStatus.APPROVED), TricycleDriverStatus.APPROVED);
+        when(drivers.findById(8L)).thenReturn(Optional.of(d));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> svc.adminModerateDriver(8L, mod(SUSPEND, null), "a"));
+        svc.adminModerateDriver(8L, mod(SUSPEND, "complaints"), "a");
+        assertEquals(TricycleDriverStatus.SUSPENDED, d.getStatus());
+        svc.adminModerateDriver(8L, mod(REINSTATE, null), "a");
+        assertEquals(TricycleDriverStatus.APPROVED, d.getStatus());
+        assertNull(d.getRejectionReason());
+    }
 }

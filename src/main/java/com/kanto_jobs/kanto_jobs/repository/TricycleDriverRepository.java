@@ -15,4 +15,5 @@ public interface TricycleDriverRepository extends JpaRepository<TricycleDriver, 
     boolean existsByTodaIdAndBodyNumberAndStatusNotAndIdNot(Long todaId, String bodyNumber, TricycleDriverStatus status, Long id);
     boolean existsByPlateNumberAndStatusNotAndIdNot(String plateNumber, TricycleDriverStatus status, Long id);
     Page<TricycleDriver> findByStatus(TricycleDriverStatus status, Pageable pageable);
+    long countByStatus(TricycleDriverStatus status);
 }

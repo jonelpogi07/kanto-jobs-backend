@@ -35,6 +35,9 @@ public class AdminOverviewDTO {
     private Long pendingServiceProviders;
     private Long urgentGigsToday;
 
+    private Long pendingTodas;
+    private Long pendingTricycleDrivers;
+
     // Application counts
     private Long totalApplications;
     private Map<ApplicationStatus, Long> applicationsByStatus;

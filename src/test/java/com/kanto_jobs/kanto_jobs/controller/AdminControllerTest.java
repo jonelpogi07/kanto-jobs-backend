@@ -83,6 +83,36 @@ class AdminControllerTest {
     }
 
     @Test
+    void todaModerationWritesAuditEntry() {
+        var approvals = mock(com.kanto_jobs.kanto_jobs.service.TricycleApprovalService.class);
+        var audit = mock(com.kanto_jobs.kanto_jobs.service.AdminAuditService.class);
+        var toda = com.kanto_jobs.kanto_jobs.domain.Toda.builder().id(4L).president(User.builder().id(1L).build()).build();
+        when(approvals.adminModerateToda(eq(4L), any(), eq("admin@example.com"))).thenReturn(toda);
+        AdminController c = controller(mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), mock(SystemSettingsService.class), approvals, audit);
+        var req = new com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest();
+        req.setAction(com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest.Action.APPROVE);
+        c.moderateToda(4L, req);
+        verify(audit).record(eq("MODERATE_TODA"), eq("TODA"), eq(4L), contains("APPROVE"));
+    }
+
+    @Test
+    void driverModerationWritesAuditEntry() {
+        var approvals = mock(com.kanto_jobs.kanto_jobs.service.TricycleApprovalService.class);
+        var audit = mock(com.kanto_jobs.kanto_jobs.service.AdminAuditService.class);
+        var d = com.kanto_jobs.kanto_jobs.domain.TricycleDriver.builder().id(6L).user(User.builder().id(2L).build())
+            .toda(com.kanto_jobs.kanto_jobs.domain.Toda.builder().id(4L).build()).build();
+        when(approvals.adminModerateDriver(eq(6L), any(), eq("admin@example.com"))).thenReturn(d);
+        AdminController c = controller(mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), mock(SystemSettingsService.class), approvals, audit);
+        var req = new com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest();
+        req.setAction(com.kanto_jobs.kanto_jobs.dto.TricycleModerationRequest.Action.REJECT);
+        req.setReason("x");
+        c.moderateTricycleDriver(6L, req);
+        verify(audit).record(eq("MODERATE_TRICYCLE_DRIVER"), eq("TRICYCLE_DRIVER"), eq(6L), contains("REJECT"));
+    }
+
+    @Test
     void tricycleSettingsUpdate() {
         SystemSettingsService service = realSettingsService();
         AdminController controller = controller(mock(MerchantRepository.class), mock(MerchantProductRepository.class),
@@ -139,6 +169,18 @@ class AdminControllerTest {
                                         ServiceProviderRepository providers,
                                         ServicePackageRepository packages,
                                         SystemSettingsService settings) {
+        return controller(merchants, products, providers, packages, settings,
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleApprovalService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.AdminAuditService.class));
+    }
+
+    private AdminController controller(MerchantRepository merchants,
+                                        MerchantProductRepository products,
+                                        ServiceProviderRepository providers,
+                                        ServicePackageRepository packages,
+                                        SystemSettingsService settings,
+                                        com.kanto_jobs.kanto_jobs.service.TricycleApprovalService approvals,
+                                        com.kanto_jobs.kanto_jobs.service.AdminAuditService audit) {
         CurrentUser currentUser = mock(CurrentUser.class);
         when(currentUser.get()).thenReturn(User.builder().email("admin@example.com").build());
         return new AdminController(
@@ -155,9 +197,12 @@ class AdminControllerTest {
             settings,
             mock(com.kanto_jobs.kanto_jobs.service.GigCoinLedgerService.class),
             mock(com.kanto_jobs.kanto_jobs.service.GigCoinRefundService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.AdminAuditService.class),
+            audit,
             currentUser,
-            mock(GigsterServiceRepository.class)
+            mock(GigsterServiceRepository.class),
+            approvals,
+            mock(TodaRepository.class),
+            mock(TricycleDriverRepository.class)
         );
     }
 }

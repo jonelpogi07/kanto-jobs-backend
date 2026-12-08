@@ -61,6 +61,9 @@ public class AdminController {
     private final com.kanto_jobs.kanto_jobs.service.AdminAuditService adminAuditService;
     private final com.kanto_jobs.kanto_jobs.common.CurrentUser currentUser;
     private final GigsterServiceRepository gigsterServiceRepository;
+    private final com.kanto_jobs.kanto_jobs.service.TricycleApprovalService tricycleApprovals;
+    private final TodaRepository todaRepo;
+    private final TricycleDriverRepository tricycleDriverRepo;
 
     @GetMapping("/settings")
     @PreAuthorize("hasRole('ADMIN')")
@@ -167,6 +170,8 @@ public class AdminController {
         Double completedValue = jobRepo.sumCompletedGigValue();
 
         return AdminOverviewDTO.builder()
+            .pendingTodas(todaRepo.countByStatus(TodaStatus.PENDING))
+            .pendingTricycleDrivers(tricycleDriverRepo.countByStatus(TricycleDriverStatus.PENDING_ADMIN))
             .totalUsers(userRepo.count())
             .activeUsers(userRepo.countByEnabledTrue())
             .suspendedUsers(userRepo.countByEnabledFalse())
@@ -230,6 +235,57 @@ public class AdminController {
         adminAuditService.record("MODERATE_MERCHANT", "MERCHANT", id,
             "verified=" + request.getIsVerified() + " active=" + request.getIsActive());
         return toAdminMerchantDto(merchantRepo.save(merchant), false);
+    }
+
+    @GetMapping("/todas")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Page<TodaDTO> todas(@RequestParam(required = false) TodaStatus status,
+                               @RequestParam(defaultValue = "0") int page) {
+        PageRequest pr = PageRequest.of(Math.max(page, 0), 20, Sort.by(Sort.Order.desc("createdAt")));
+        return (status == null ? todaRepo.findAll(pr) : todaRepo.findByStatus(status, pr)).map(this::toTodaDto);
+    }
+
+    @GetMapping("/todas/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public TodaDTO toda(@PathVariable Long id) {
+        return toTodaDto(todaRepo.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "TODA not found")));
+    }
+
+    @PatchMapping("/todas/{id}/moderation")
+    @PreAuthorize("hasRole('ADMIN')")
+    public TodaDTO moderateToda(@PathVariable Long id, @Valid @RequestBody TricycleModerationRequest request) {
+        Toda t = tricycleApprovals.adminModerateToda(id, request, currentUser.get().getEmail());
+        adminAuditService.record("MODERATE_TODA", "TODA", id, "action=" + request.getAction() + reasonSuffix(request));
+        return toTodaDto(t);
+    }
+
+    @GetMapping("/tricycle-drivers")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Page<TricycleDriverDTO> tricycleDrivers(@RequestParam(required = false) TricycleDriverStatus status,
+                                                   @RequestParam(required = false) Long todaId,
+                                                   @RequestParam(defaultValue = "0") int page) {
+        PageRequest pr = PageRequest.of(Math.max(page, 0), 20, Sort.by(Sort.Order.desc("createdAt")));
+        Page<TricycleDriver> result = todaId != null
+            ? (status == null ? tricycleDriverRepo.findByTodaId(todaId, pr) : tricycleDriverRepo.findByTodaIdAndStatus(todaId, status, pr))
+            : (status == null ? tricycleDriverRepo.findAll(pr) : tricycleDriverRepo.findByStatus(status, pr));
+        return result.map(TricycleDriverDTO::from);
+    }
+
+    @PatchMapping("/tricycle-drivers/{id}/moderation")
+    @PreAuthorize("hasRole('ADMIN')")
+    public TricycleDriverDTO moderateTricycleDriver(@PathVariable Long id, @Valid @RequestBody TricycleModerationRequest request) {
+        TricycleDriver d = tricycleApprovals.adminModerateDriver(id, request, currentUser.get().getEmail());
+        adminAuditService.record("MODERATE_TRICYCLE_DRIVER", "TRICYCLE_DRIVER", id, "action=" + request.getAction() + reasonSuffix(request));
+        return TricycleDriverDTO.from(d);
+    }
+
+    private static String reasonSuffix(TricycleModerationRequest r) {
+        return r.getReason() == null || r.getReason().isBlank() ? "" : " reason=" + r.getReason().trim();
+    }
+
+    private TodaDTO toTodaDto(Toda t) {
+        return TodaDTO.from(t, tricycleDriverRepo.findByUserId(t.getPresident().getId()).orElse(null));
     }
 
     @GetMapping("/service-providers")
