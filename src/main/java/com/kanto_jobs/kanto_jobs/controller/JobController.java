@@ -57,6 +57,8 @@ public class JobController {
     private final GigsterServiceRepository gigsterServiceRepo;
     private final SystemSettingsService systemSettingsService;
     private final GigCoinLedgerService gigCoinLedgerService;
+    private final com.kanto_jobs.kanto_jobs.service.TricycleDispatchService dispatchService;
+    private final com.kanto_jobs.kanto_jobs.service.TricycleAccessService accessService;
 
     @GetMapping
     public Page<JobPostDTO> search(
@@ -164,12 +166,19 @@ public class JobController {
         if (!systemSettingsService.isMerchantsEnabled()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Merchant gigs are currently disabled");
         }
+        if (!systemSettingsService.isTricycleEnabled()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Tricycle delivery is currently disabled");
+        }
+        com.kanto_jobs.kanto_jobs.common.GeoUtil.requireValidPin(req.getDropoff().getLat(), req.getDropoff().getLng(), true);
         Merchant merchant = merchantRepo.findWithProductsById(req.getMerchantId()).orElseThrow();
         if (!Boolean.TRUE.equals(merchant.getIsVerified()) || !Boolean.TRUE.equals(merchant.getIsActive())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This merchant is not currently approved for orders");
         }
         if (!Boolean.TRUE.equals(merchant.getIsOpen())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This merchant is currently closed");
+        }
+        if (merchant.getLat() == null || merchant.getLng() == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This store hasn't set its location yet");
         }
         User authenticated = currentUser.requireNonAdmin();
         User poster = userRepo.findById(authenticated.getId()).orElseThrow();
@@ -218,7 +227,12 @@ public class JobController {
             .orderItems(orderItems)
             .itemSubtotal(itemSubtotal)
             .serviceFee(runnerFee)
+            .tricycleMode(TricycleMode.PADELIVER)
+            .pickupLat(merchant.getLat()).pickupLng(merchant.getLng()).pickupLabel(merchant.getName())
+            .dropoffLat(req.getDropoff().getLat()).dropoffLng(req.getDropoff().getLng())
+            .dropoffLabel(req.getDropoff().getLabel())
             .build();
+        dispatchService.start(job);
         jobRepo.save(job);
         return toDto(job);
     }
@@ -708,7 +722,7 @@ public class JobController {
             .build();
     }
 
-    private void validateImages(List<String> images) {
+    public void validateImages(List<String> images) {
         if (images == null) return;
         for (String image : images) {
             if (image != null && image.startsWith("data:image/")) {
@@ -846,7 +860,7 @@ public class JobController {
         return toDto(j, currentUser.getOrNull());
     }
 
-    private JobPostDTO toDto(JobPost j, User viewer) {
+    public JobPostDTO toDto(JobPost j, User viewer) {
         String first = j.getPoster().getFirstName() != null ? j.getPoster().getFirstName() : "";
         String last = j.getPoster().getLastName() != null ? j.getPoster().getLastName() : "";
         UserSummaryDTO poster = UserSummaryDTO.builder().id(j.getPoster().getId())
@@ -861,6 +875,7 @@ public class JobController {
             reportedByMe = reportRepo.existsByIdAndReporterId(j.getReportId(), viewer.getId());
         }
         
+        boolean seesPins = j.getTricycleMode() != null && canSeePins(j, viewer);
         return JobPostDTO.builder().id(j.getId()).title(j.getTitle()).description(j.getDescription())
             .category(j.getCategory()).compensationType(j.getCompensationType()).amount(j.getAmount())
             .paymentMethods(j.getPaymentMethods()).barangay(j.getBarangay()).city(j.getCity()).landmark(j.getLandmark())
@@ -879,6 +894,20 @@ public class JobController {
             .screeningUnlockCost(j.getSourceType() == GigSourceType.SERVICE ? 0 : resolveScreeningUnlockCost(j))
             .screeningFeePaid(j.getScreeningFeePaid())
             .screeningUnlockedAt(j.getScreeningUnlockedAt())
+            .tricycleMode(j.getTricycleMode())
+            .pickup(seesPins ? new PinDTO(j.getPickupLat(), j.getPickupLng(), j.getPickupLabel()) : null)
+            .dropoff(seesPins ? new PinDTO(j.getDropoffLat(), j.getDropoffLng(), j.getDropoffLabel()) : null)
+            .dispatchStage(j.getDispatchStage())
+            .dispatchTodaName(j.getDispatchToda() != null ? j.getDispatchToda().getName() : null)
+            .dispatchExpiresAt(j.getDispatchExpiresAt())
             .build();
+    }
+
+    private boolean canSeePins(JobPost j, User viewer) {
+        if (viewer == null) return false;
+        if (viewer.getRole() == Role.ADMIN || j.getPoster().getId().equals(viewer.getId())) return true;
+        if (applicationRepo.existsByJobIdAndApplicantId(j.getId(), viewer.getId())) return true;
+        return accessService.activeDriver(viewer)
+            .map(d -> accessService.isOfferedTo(j, d.getToda().getId())).orElse(false);
     }
 }

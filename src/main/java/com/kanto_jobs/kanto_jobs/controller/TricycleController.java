@@ -1,0 +1,116 @@
+package com.kanto_jobs.kanto_jobs.controller;
+
+import com.kanto_jobs.kanto_jobs.common.CurrentUser;
+import com.kanto_jobs.kanto_jobs.common.GeoUtil;
+import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.dto.CreateTricycleGigRequest;
+import com.kanto_jobs.kanto_jobs.dto.JobPostDTO;
+import com.kanto_jobs.kanto_jobs.repository.JobPostRepository;
+import com.kanto_jobs.kanto_jobs.repository.UserRepository;
+import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
+import com.kanto_jobs.kanto_jobs.service.TricycleAccessService;
+import com.kanto_jobs.kanto_jobs.service.TricycleDispatchService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/v1/tricycle")
+@RequiredArgsConstructor
+public class TricycleController {
+    private final CurrentUser currentUser;
+    private final SystemSettingsService settings;
+    private final TricycleDispatchService dispatchService;
+    private final TricycleAccessService accessService;
+    private final JobPostRepository jobRepo;
+    private final UserRepository userRepo;
+    private final JobController jobController;
+
+    @Transactional
+    @PostMapping("/gigs")
+    public JobPostDTO create(@Valid @RequestBody CreateTricycleGigRequest req) {
+        User user = currentUser.requireNonAdmin();
+        if (!settings.isTricycleEnabled()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Tricycle gigs are currently disabled");
+        }
+        if (req.getMode() == TricycleMode.PADELIVER) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Padeliver gigs are created from a merchant order");
+        }
+        if (req.getAmount() < settings.getMinGigRate()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "The minimum gig rate is " + settings.getMinGigRate());
+        }
+        GeoUtil.requireValidPin(req.getPickup().getLat(), req.getPickup().getLng(), true);
+        if (req.getDropoff() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Location pin is required");
+        }
+        GeoUtil.requireValidPin(req.getDropoff().getLat(), req.getDropoff().getLng(), true);
+        jobController.validateImages(req.getImages());
+
+        String title = req.getTitle() != null && !req.getTitle().isBlank() ? req.getTitle().trim()
+            : req.getMode() == TricycleMode.PASAKAY
+                ? "Pasakay: " + req.getPickup().getLabel() + " → " + req.getDropoff().getLabel()
+                : "Pabili: " + req.getDescription().substring(0, Math.min(40, req.getDescription().length()));
+        JobPost job = JobPost.builder()
+            .title(title.length() <= 120 ? title : title.substring(0, 120))
+            .description(req.getDescription())
+            .category(JobCategory.ERRANDS_DELIVERY)
+            .compensationType(CompensationType.FIXED)
+            .amount(req.getAmount())
+            .paymentMethods(req.getPaymentMethods() != null && !req.getPaymentMethods().isEmpty()
+                ? req.getPaymentMethods() : List.of(PaymentMethod.CASH))
+            .barangay(req.getBarangay() != null ? req.getBarangay() : user.getBarangay())
+            .city(req.getCity() != null ? req.getCity() : user.getCity())
+            .landmark(req.getLandmark())
+            .timing(req.getTiming() != null ? req.getTiming() : JobTiming.FLEXIBLE)
+            .scheduledAt(req.getScheduledAt())
+            .images(req.getImages())
+            .isNegotiable(Boolean.TRUE.equals(req.getIsNegotiable()))
+            .poster(user)
+            .status(JobStatus.OPEN)
+            .sourceType(GigSourceType.STANDARD)
+            .visibility(GigVisibility.PUBLIC)
+            .gigPostCost(0)
+            .isScreened(false)
+            .tricycleMode(req.getMode())
+            .pickupLat(req.getPickup().getLat()).pickupLng(req.getPickup().getLng())
+            .pickupLabel(req.getPickup().getLabel())
+            .dropoffLat(req.getDropoff().getLat()).dropoffLng(req.getDropoff().getLng())
+            .dropoffLabel(req.getDropoff().getLabel())
+            .build();
+        dispatchService.start(job);
+        jobRepo.save(job);
+        if (user.getHomeLat() == null || user.getHomeLng() == null) {
+            user.setHomeLat(req.getDropoff().getLat());
+            user.setHomeLng(req.getDropoff().getLng());
+            userRepo.save(user);
+        }
+        return jobController.toDto(job, user);
+    }
+
+    @Transactional(readOnly = true)
+    @GetMapping("/feed")
+    public Page<JobPostDTO> feed(@RequestParam(required = false) TricycleMode mode,
+                                 @RequestParam(defaultValue = "0") int page,
+                                 @RequestParam(defaultValue = "20") int size) {
+        User user = currentUser.requireNonAdmin();
+        TricycleDriver driver = accessService.activeDriver(user).orElseThrow(() ->
+            new ResponseStatusException(HttpStatus.FORBIDDEN, "Only Partner Tricycle drivers can apply"));
+        Toda toda = driver.getToda();
+        return jobRepo.findTricycleFeed(toda.getId(), mode, user.getId(),
+                PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 50)))
+            .map(j -> {
+                JobPostDTO dto = jobController.toDto(j, user);
+                dto.setDistanceKm(Math.round(GeoUtil.haversineKm(toda.getLat(), toda.getLng(),
+                    j.getPickupLat(), j.getPickupLng()) * 10) / 10.0);
+                return dto;
+            });
+    }
+}

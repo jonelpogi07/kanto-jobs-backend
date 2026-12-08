@@ -1,0 +1,125 @@
+package com.kanto_jobs.kanto_jobs.controller;
+
+import com.kanto_jobs.kanto_jobs.common.CurrentUser;
+import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.dto.CreateTricycleGigRequest;
+import com.kanto_jobs.kanto_jobs.dto.JobPostDTO;
+import com.kanto_jobs.kanto_jobs.dto.PinDTO;
+import com.kanto_jobs.kanto_jobs.repository.JobPostRepository;
+import com.kanto_jobs.kanto_jobs.repository.UserRepository;
+import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
+import com.kanto_jobs.kanto_jobs.service.TricycleAccessService;
+import com.kanto_jobs.kanto_jobs.service.TricycleDispatchService;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+class TricycleControllerTest {
+    private final CurrentUser currentUser = mock(CurrentUser.class);
+    private final SystemSettingsService settings = mock(SystemSettingsService.class);
+    private final TricycleAccessService access = mock(TricycleAccessService.class);
+    private final JobPostRepository jobRepo = mock(JobPostRepository.class);
+    private final UserRepository userRepo = mock(UserRepository.class);
+    private final JobController jobController = mock(JobController.class);
+    private final TricycleDispatchService dispatch = mock(TricycleDispatchService.class);
+    private final TricycleController controller =
+        new TricycleController(currentUser, settings, dispatch, access, jobRepo, userRepo, jobController);
+    private final User user = User.builder().id(5L).build();
+
+    TricycleControllerTest() {
+        when(currentUser.requireNonAdmin()).thenReturn(user);
+        when(settings.isTricycleEnabled()).thenReturn(true);
+        when(settings.getMinGigRate()).thenReturn(20);
+        when(jobController.toDto(any(), any())).thenReturn(new JobPostDTO());
+    }
+
+    private static CreateTricycleGigRequest request(TricycleMode mode) {
+        CreateTricycleGigRequest r = new CreateTricycleGigRequest();
+        r.setMode(mode);
+        r.setDescription("Ride to the market");
+        r.setPickup(new PinDTO(15.49, 120.59, "Plaza"));
+        r.setDropoff(new PinDTO(15.50, 120.60, "Market"));
+        r.setAmount(50.0);
+        return r;
+    }
+
+    @Test
+    void createPasakayStartsDispatch() {
+        doAnswer(i -> {
+            JobPost j = i.getArgument(0);
+            j.setDispatchStage(DispatchStage.SEQUENTIAL);
+            return null;
+        }).when(dispatch).start(any());
+
+        controller.create(request(TricycleMode.PASAKAY));
+
+        ArgumentCaptor<JobPost> saved = ArgumentCaptor.forClass(JobPost.class);
+        verify(jobRepo).save(saved.capture());
+        JobPost job = saved.getValue();
+        assertEquals(DispatchStage.SEQUENTIAL, job.getDispatchStage());
+        assertEquals(JobCategory.ERRANDS_DELIVERY, job.getCategory());
+        assertEquals(TricycleMode.PASAKAY, job.getTricycleMode());
+        assertEquals("Pasakay: Plaza → Market", job.getTitle());
+        assertEquals(0, job.getGigPostCost());
+    }
+
+    private void assertStatus(int status, org.junit.jupiter.api.function.Executable e) {
+        assertEquals(status, assertThrows(ResponseStatusException.class, e).getStatusCode().value());
+    }
+
+    @Test
+    void createRejectsPadeliverMode() {
+        assertStatus(400, () -> controller.create(request(TricycleMode.PADELIVER)));
+    }
+
+    @Test
+    void createRejectsWhenTricycleDisabled() {
+        when(settings.isTricycleEnabled()).thenReturn(false);
+        assertStatus(409, () -> controller.create(request(TricycleMode.PASAKAY)));
+    }
+
+    @Test
+    void createRejectsBelowMinRate() {
+        CreateTricycleGigRequest r = request(TricycleMode.PABILI);
+        r.setAmount(10.0);
+        assertStatus(400, () -> controller.create(r));
+        verify(jobRepo, never()).save(any());
+    }
+
+    @Test
+    void createSavesHomePinWhenMissing() {
+        controller.create(request(TricycleMode.PABILI));
+        assertEquals(15.50, user.getHomeLat());
+        assertEquals(120.60, user.getHomeLng());
+        verify(userRepo).save(user);
+    }
+
+    @Test
+    void feedForbiddenForNonDriver() {
+        when(access.activeDriver(user)).thenReturn(Optional.empty());
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> controller.feed(null, 0, 20));
+        assertEquals(403, e.getStatusCode().value());
+        assertEquals("Only Partner Tricycle drivers can apply", e.getReason());
+    }
+
+    @Test
+    void feedReturnsDistance() {
+        Toda toda = Toda.builder().id(3L).lat(15.0).lng(120.0).build();
+        when(access.activeDriver(user)).thenReturn(Optional.of(TricycleDriver.builder().toda(toda).build()));
+        JobPost job = JobPost.builder().id(1L).pickupLat(15.0).pickupLng(120.1).build();
+        when(jobRepo.findTricycleFeed(eq(3L), isNull(), eq(5L), any())).thenReturn(new PageImpl<>(List.of(job)));
+
+        JobPostDTO dto = controller.feed(null, 0, 20).getContent().get(0);
+
+        assertEquals(10.7, dto.getDistanceKm());
+    }
+}

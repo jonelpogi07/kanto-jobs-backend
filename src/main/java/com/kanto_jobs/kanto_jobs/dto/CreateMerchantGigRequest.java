@@ -24,4 +24,5 @@ public class CreateMerchantGigRequest {
     private LocalDateTime scheduledAt;
     private String estimatedDuration;
     private Boolean isNegotiable;
+    @Valid @NotNull private PinDTO dropoff;
 }

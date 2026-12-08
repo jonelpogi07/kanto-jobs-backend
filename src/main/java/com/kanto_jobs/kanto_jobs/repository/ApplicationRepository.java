@@ -25,6 +25,7 @@ public interface ApplicationRepository extends JpaRepository<Application, Long>,
     boolean existsByJobId(Long jobId);
     boolean existsByJobIdAndStatusIn(Long jobId, Collection<ApplicationStatus> statuses);
     boolean existsByJobIdAndApplicantIdAndStatusIn(Long jobId, Long applicantId, Collection<ApplicationStatus> statuses);
+    boolean existsByJobIdAndApplicantId(Long jobId, Long applicantId);
     long countByJobId(Long jobId);
     Optional<Application> findFirstByJobIdAndApplicantIdAndStatusInOrderByCreatedAtDesc(
             Long jobId, Long applicantId, Collection<ApplicationStatus> statuses);
