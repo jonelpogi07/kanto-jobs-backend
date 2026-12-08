@@ -84,6 +84,9 @@ public class UserController {
     @Transactional
     public GigsterServiceDTO addGigsterService(@Valid @RequestBody GigsterServiceRequest req) {
         User owner = currentUser.requireNonAdmin();
+        if (req.getSkill() == com.kanto_jobs.kanto_jobs.domain.JobCategory.ERRANDS_DELIVERY) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, JobController.ERRANDS_MSG);
+        }
         GigsterService service = GigsterService.builder()
             .owner(owner)
             .name(req.getName().trim())
@@ -101,8 +104,12 @@ public class UserController {
     @PutMapping("/me/gigster-services/{id}")
     @Transactional
     public GigsterServiceDTO updateGigsterService(@PathVariable Long id, @Valid @RequestBody GigsterServiceRequest req) {
+        User owner = currentUser.requireNonAdmin();
+        if (req.getSkill() == com.kanto_jobs.kanto_jobs.domain.JobCategory.ERRANDS_DELIVERY) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, JobController.ERRANDS_MSG);
+        }
         GigsterService service = gigsterServiceRepository
-            .findByIdAndOwnerId(id, currentUser.requireNonAdmin().getId()).orElseThrow();
+            .findByIdAndOwnerId(id, owner.getId()).orElseThrow();
         service.setName(req.getName().trim());
         service.setSkill(req.getSkill());
         service.setDescription(req.getDescription());

@@ -403,14 +403,16 @@ class JobControllerTest {
     void dtoHidesPinsFromStranger() {
         JobPostRepository jobRepository = mock(JobPostRepository.class);
         CurrentUser currentUser = mock(CurrentUser.class);
-        JobController controller = controller(jobRepository, mock(ServiceProviderRepository.class), currentUser);
+        var access = mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class);
+        JobController controller = controller(jobRepository, mock(ServiceProviderRepository.class), currentUser, access);
         JobPost job = JobPost.builder().id(8L).poster(User.builder().id(22L).build())
             .tricycleMode(com.kanto_jobs.kanto_jobs.domain.TricycleMode.PASAKAY)
             .pickupLat(15.0).pickupLng(120.0).dropoffLat(15.1).dropoffLng(120.1).build();
         when(jobRepository.findById(8L)).thenReturn(Optional.of(job));
 
         when(currentUser.getOrNull()).thenReturn(User.builder().id(21L).build());
-        var stranger = controller.get(8L);
+        // canView now 404s strangers for tricycle gigs, so exercise the DTO directly
+        var stranger = controller.toDto(job, User.builder().id(21L).build());
         assertEquals(com.kanto_jobs.kanto_jobs.domain.TricycleMode.PASAKAY, stranger.getTricycleMode());
         assertEquals(null, stranger.getPickup());
         assertEquals(null, stranger.getDropoff());
@@ -421,6 +423,12 @@ class JobControllerTest {
 
     private JobController controller(JobPostRepository jobRepository, ServiceProviderRepository serviceProviderRepository,
                                      CurrentUser currentUser) {
+        return controller(jobRepository, serviceProviderRepository, currentUser,
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+    }
+
+    private JobController controller(JobPostRepository jobRepository, ServiceProviderRepository serviceProviderRepository,
+                                     CurrentUser currentUser, com.kanto_jobs.kanto_jobs.service.TricycleAccessService access) {
         return new JobController(
             jobRepository,
             mock(UserRepository.class),
@@ -435,7 +443,7 @@ class JobControllerTest {
             mock(ServicePackageRepository.class),
             gigsterServices(),
             mock(SystemSettingsService.class),
-            mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+            mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), access);
     }
 
     private static GigsterServiceRepository gigsterServices() {

@@ -42,6 +42,8 @@ import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 @RequestMapping("/api/v1/jobs")
 @RequiredArgsConstructor
 public class JobController {
+    public static final String ERRANDS_MSG = "Errands and delivery are handled by Tricycle — post a Pabili instead";
+
     private static final Logger log = LoggerFactory.getLogger(JobController.class);
     private final JobPostRepository jobRepo;
     private final UserRepository userRepo;
@@ -145,6 +147,9 @@ public class JobController {
     @PostMapping
     public JobPostDTO create(@jakarta.validation.Valid @RequestBody CreateJobPostRequest req) {
         User u = currentUser.requireNonAdmin();
+        if (req.getCategory() == JobCategory.ERRANDS_DELIVERY) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ERRANDS_MSG);
+        }
         validateImages(req.getImages());
         log.info("Creating gig with {} image(s)", req.getImages() != null ? req.getImages().size() : 0);
         
@@ -341,6 +346,9 @@ public class JobController {
             if (item == null || !Boolean.TRUE.equals(item.getIsActive())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "A selected service is unavailable");
             }
+            if (item.getSkill() == JobCategory.ERRANDS_DELIVERY) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ERRANDS_MSG);
+            }
             total = total.add(BigDecimal.valueOf(item.getRate()));
             selectedServices.add(new OrderItem(item.getId(), item.getName(), 1, item.getRate(), null));
         }
@@ -403,7 +411,7 @@ public class JobController {
             .map(GigsterService::getSkill)
             .filter(Objects::nonNull)
             .findFirst()
-            .orElse(JobCategory.ERRANDS_DELIVERY);
+            .orElse(JobCategory.OTHER);
     }
 
     @Transactional
@@ -414,6 +422,23 @@ public class JobController {
         if (!j.getPoster().getId().equals(currentUserObj.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the owner can edit this gig");
+        }
+        if (j.getTricycleMode() != null) {
+            if (j.getApplicantCount() != null && j.getApplicantCount() > 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "This gig already has applicants");
+            }
+            // Tricycle gigs: only these fields are editable; category, mode and pins are fixed.
+            j.setDescription(req.getDescription()); j.setAmount(req.getAmount());
+            j.setIsNegotiable(req.getIsNegotiable()); j.setTiming(req.getTiming());
+            j.setScheduledAt(req.getScheduledAt()); j.setPaymentMethods(req.getPaymentMethods());
+            validateImages(req.getImages());
+            j.setImages(req.getImages());
+            j.setUpdatedAt(ManilaTime.now());
+            jobRepo.save(j);
+            return toDto(j);
+        }
+        if (req.getCategory() == JobCategory.ERRANDS_DELIVERY) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ERRANDS_MSG);
         }
         j.setTitle(req.getTitle()); j.setDescription(req.getDescription()); j.setCategory(req.getCategory());
         j.setCompensationType(req.getCompensationType()); j.setAmount(req.getAmount()); j.setPaymentMethods(req.getPaymentMethods());
@@ -520,6 +545,7 @@ public class JobController {
         }
         
         j.setStatus(JobStatus.CANCELLED); 
+        j.setDispatchExpiresAt(null);
         j.setUpdatedAt(ManilaTime.now());
         jobRepo.save(j);
         return toDto(j);
@@ -530,7 +556,18 @@ public class JobController {
     public ApplicationDTO apply(@PathVariable Long id, @RequestBody(required = false) java.util.Map<String,String> body) {
     User u = currentUser.requireNonAdmin();
     JobPost j = jobRepo.findByIdForUpdate(id).orElseThrow();
-    if (!canView(j)) {
+    Toda driverToda = null;
+    if (j.getTricycleMode() != null) {
+        if (j.getPoster().getId().equals(u.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can't apply to your own gig");
+        }
+        TricycleDriver driver = accessService.activeDriver(u).orElseThrow(() ->
+            new ResponseStatusException(HttpStatus.FORBIDDEN, "Only Partner Tricycle drivers can apply"));
+        if (!accessService.isOfferedTo(j, driver.getToda().getId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This gig is no longer offered to your TODA");
+        }
+        driverToda = driver.getToda();
+    } else if (!canView(j)) {
         throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
     Application existing = applicationRepo.findFirstByJobIdAndApplicantIdAndStatusInOrderByCreatedAtDesc(
@@ -542,6 +579,9 @@ public class JobController {
     if (existing != null) {
         return toApplicationDto(existing);
     }
+        if (driverToda != null && !applicationRepo.existsByJobId(id)) {
+            dispatchService.lockOnFirstApply(j, driverToda);
+        }
         Application a = Application.builder().job(j).applicant(u)
             .pitch(body != null ? body.getOrDefault("pitch","") : "")
             .build();
@@ -623,6 +663,9 @@ public class JobController {
         if (!j.getPoster().getId().equals(poster.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can invite gigsters to this gig");
+        }
+        if (j.getTricycleMode() != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tricycle gigs can't be sent to gigsters");
         }
         Object rawId = body != null ? body.get("id") : null;
         if (!(rawId instanceof Number)) {
@@ -821,6 +864,7 @@ public class JobController {
     }
 
     private int resolveScreeningUnlockCost(JobPost job) {
+        if (job.getTricycleMode() != null) return systemSettingsService.getTricycleScreeningUnlockCost();
         if (job.getSourceType() == GigSourceType.MERCHANT && job.getTargetProviderId() != null) {
             Integer customCost = merchantRepo.findById(job.getTargetProviderId())
                 .map(Merchant::getScreeningUnlockCost)
@@ -839,6 +883,14 @@ public class JobController {
     }
 
     private boolean canView(JobPost job) {
+        if (job.getTricycleMode() != null) {
+            User viewer = currentUser.getOrNull();
+            if (viewer == null) return false;
+            if (viewer.getRole() == Role.ADMIN || job.getPoster().getId().equals(viewer.getId())
+                || applicationRepo.existsByJobIdAndApplicantId(job.getId(), viewer.getId())) return true;
+            return accessService.activeDriver(viewer)
+                .filter(d -> accessService.isOfferedTo(job, d.getToda().getId())).isPresent();
+        }
         if (job.getPoster() != null && job.getPoster().getRole() == Role.ADMIN) {
             User viewer = currentUser.getOrNull();
             return viewer != null && viewer.getRole() == Role.ADMIN;

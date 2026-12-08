@@ -93,6 +93,7 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
     @EntityGraph(attributePaths = {"poster"})
     @Query("SELECT j FROM JobPost j WHERE j.status = com.kanto_jobs.kanto_jobs.domain.JobStatus.OPEN " +
             "AND j.poster.role <> com.kanto_jobs.kanto_jobs.domain.Role.ADMIN " +
+            "AND j.tricycleMode IS NULL " +
             "AND (:q = '' OR LOWER(j.title) LIKE LOWER(CONCAT('%', :q, '%')) " +
             "OR LOWER(j.description) LIKE LOWER(CONCAT('%', :q, '%'))) " +
             "AND (:category IS NULL OR j.category = :category) " +
