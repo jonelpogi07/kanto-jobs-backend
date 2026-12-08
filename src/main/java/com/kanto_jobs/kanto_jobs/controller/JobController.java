@@ -564,7 +564,8 @@ public class JobController {
         }
         TricycleDriver driver = accessService.activeDriver(u).orElseThrow(() ->
             new ResponseStatusException(HttpStatus.FORBIDDEN, "Only Partner Tricycle drivers can apply"));
-        if (!accessService.isOfferedTo(j, driver.getToda().getId())) {
+        // Cancel/start leave dispatch fields set, so status must be checked too.
+        if (j.getStatus() != JobStatus.OPEN || !accessService.isOfferedTo(j, driver.getToda().getId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This gig is no longer offered to your TODA");
         }
         driverToda = driver.getToda();

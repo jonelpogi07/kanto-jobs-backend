@@ -120,6 +120,18 @@ class JobControllerTricycleTest {
     }
 
     @Test
+    void applyToCancelledTricycleGigGets409() {
+        JobPost job = tricycleJob(DispatchStage.SEQUENTIAL);
+        job.setDispatchToda(toda);
+        job.setStatus(JobStatus.CANCELLED);
+        applyAs(driverUser, job, toda, true);
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> controller.apply(5L, null));
+        assertEquals(409, e.getStatusCode().value());
+        assertEquals("This gig is no longer offered to your TODA", e.getReason());
+        verify(dispatch, never()).lockOnFirstApply(any(), any());
+    }
+
+    @Test
     void secondApplyKeepsExistingLock() {
         JobPost job = tricycleJob(DispatchStage.LOCKED);
         job.setDispatchToda(toda);
