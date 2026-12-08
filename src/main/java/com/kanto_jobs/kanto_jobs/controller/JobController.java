@@ -457,11 +457,15 @@ public class JobController {
     @GetMapping("/mine")
     public Page<JobPostDTO> mine(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Boolean tricycle) {
         User viewer = currentUser.requireNonAdmin();
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50), Sort.by(Sort.Order.desc("createdAt")));
+        Page<JobPost> jobs = tricycle == null ? jobRepo.findByPosterId(viewer.getId(), pageable)
+            : tricycle ? jobRepo.findByPosterIdAndTricycleModeIsNotNull(viewer.getId(), pageable)
+            : jobRepo.findByPosterIdAndTricycleModeIsNull(viewer.getId(), pageable);
         // Viewer resolved once: resolving it per row cost a query per gig.
-        return jobRepo.findByPosterId(viewer.getId(), pageable).map(j -> toDto(j, viewer));
+        return jobs.map(j -> toDto(j, viewer));
     }
 
     @Transactional

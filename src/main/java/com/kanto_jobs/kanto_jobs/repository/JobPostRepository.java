@@ -23,6 +23,8 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
 
     @EntityGraph(attributePaths = {"poster"})
     Page<JobPost> findByPosterId(Long posterId, Pageable pageable);
+    Page<JobPost> findByPosterIdAndTricycleModeIsNotNull(Long posterId, Pageable pageable);
+    Page<JobPost> findByPosterIdAndTricycleModeIsNull(Long posterId, Pageable pageable);
 
     long countByStatus(JobStatus status);
     long countBySourceType(GigSourceType sourceType);

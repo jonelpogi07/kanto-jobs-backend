@@ -421,6 +421,24 @@ class JobControllerTest {
         assertEquals(15.0, controller.get(8L).getPickup().getLat());
     }
 
+    @Test
+    void mineFiltersByTricycle() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        JobController controller = controller(jobRepository, mock(ServiceProviderRepository.class), currentUser);
+        when(currentUser.requireNonAdmin()).thenReturn(User.builder().id(21L).build());
+        when(jobRepository.findByPosterIdAndTricycleModeIsNotNull(eq(21L), any())).thenReturn(org.springframework.data.domain.Page.empty());
+        when(jobRepository.findByPosterIdAndTricycleModeIsNull(eq(21L), any())).thenReturn(org.springframework.data.domain.Page.empty());
+        when(jobRepository.findByPosterId(eq(21L), any())).thenReturn(org.springframework.data.domain.Page.empty());
+
+        controller.mine(0, 20, true);
+        verify(jobRepository).findByPosterIdAndTricycleModeIsNotNull(eq(21L), any());
+        controller.mine(0, 20, false);
+        verify(jobRepository).findByPosterIdAndTricycleModeIsNull(eq(21L), any());
+        controller.mine(0, 20, null);
+        verify(jobRepository).findByPosterId(eq(21L), any());
+    }
+
     private JobController controller(JobPostRepository jobRepository, ServiceProviderRepository serviceProviderRepository,
                                      CurrentUser currentUser) {
         return controller(jobRepository, serviceProviderRepository, currentUser,
