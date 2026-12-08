@@ -240,9 +240,15 @@ public class AdminController {
     @GetMapping("/todas")
     @PreAuthorize("hasRole('ADMIN')")
     public Page<TodaDTO> todas(@RequestParam(required = false) TodaStatus status,
+                               @RequestParam(required = false) String q,
                                @RequestParam(defaultValue = "0") int page) {
         PageRequest pr = PageRequest.of(Math.max(page, 0), 20, Sort.by(Sort.Order.desc("createdAt")));
-        return (status == null ? todaRepo.findAll(pr) : todaRepo.findByStatus(status, pr)).map(this::toTodaDto);
+        String term = q == null ? "" : q.trim();
+        Page<Toda> result = term.isEmpty()
+            ? (status == null ? todaRepo.findAll(pr) : todaRepo.findByStatus(status, pr))
+            : (status == null ? todaRepo.findByNameContainingIgnoreCase(term, pr)
+                : todaRepo.findByStatusAndNameContainingIgnoreCase(status, term, pr));
+        return result.map(this::toTodaDto);
     }
 
     @GetMapping("/todas/{id}")

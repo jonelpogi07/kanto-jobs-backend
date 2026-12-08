@@ -149,6 +149,39 @@ class AdminControllerTest {
         assertEquals(10, service.getTricycleScreeningUnlockCost());
     }
 
+    @Test
+    void adminTodasFiltersByName() {
+        TodaRepository repo = mock(TodaRepository.class);
+        var empty = org.springframework.data.domain.Page.<com.kanto_jobs.kanto_jobs.domain.Toda>empty();
+        when(repo.findByNameContainingIgnoreCase(any(), any())).thenReturn(empty);
+        when(repo.findByStatusAndNameContainingIgnoreCase(any(), any(), any())).thenReturn(empty);
+        when(repo.findAll(any(org.springframework.data.domain.Pageable.class))).thenReturn(empty);
+        AdminController c = controller(mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), mock(SystemSettingsService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleApprovalService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.AdminAuditService.class), repo);
+
+        c.todas(null, " sample ", 0);
+        verify(repo).findByNameContainingIgnoreCase(eq("sample"), any());
+        verify(repo, never()).findByStatusAndNameContainingIgnoreCase(any(), any(), any());
+        verify(repo, never()).findAll(any(org.springframework.data.domain.Pageable.class));
+        verify(repo, never()).findByStatus(any(), any(org.springframework.data.domain.Pageable.class));
+        clearInvocations(repo);
+
+        c.todas(com.kanto_jobs.kanto_jobs.domain.TodaStatus.APPROVED, "x", 0);
+        verify(repo).findByStatusAndNameContainingIgnoreCase(eq(com.kanto_jobs.kanto_jobs.domain.TodaStatus.APPROVED), eq("x"), any());
+        verify(repo, never()).findByNameContainingIgnoreCase(any(), any());
+        verify(repo, never()).findAll(any(org.springframework.data.domain.Pageable.class));
+        verify(repo, never()).findByStatus(any(), any(org.springframework.data.domain.Pageable.class));
+        clearInvocations(repo);
+
+        c.todas(null, "  ", 0);
+        verify(repo).findAll(any(org.springframework.data.domain.Pageable.class));
+        verify(repo, never()).findByNameContainingIgnoreCase(any(), any());
+        verify(repo, never()).findByStatusAndNameContainingIgnoreCase(any(), any(), any());
+        verify(repo, never()).findByStatus(any(), any(org.springframework.data.domain.Pageable.class));
+    }
+
     private SystemSettingsService realSettingsService() {
         SystemSettingsRepository repo = mock(SystemSettingsRepository.class);
         when(repo.findFirstByOrderByIdAsc()).thenAnswer(i -> Optional.of(
@@ -181,6 +214,17 @@ class AdminControllerTest {
                                         SystemSettingsService settings,
                                         com.kanto_jobs.kanto_jobs.service.TricycleApprovalService approvals,
                                         com.kanto_jobs.kanto_jobs.service.AdminAuditService audit) {
+        return controller(merchants, products, providers, packages, settings, approvals, audit, mock(TodaRepository.class));
+    }
+
+    private AdminController controller(MerchantRepository merchants,
+                                        MerchantProductRepository products,
+                                        ServiceProviderRepository providers,
+                                        ServicePackageRepository packages,
+                                        SystemSettingsService settings,
+                                        com.kanto_jobs.kanto_jobs.service.TricycleApprovalService approvals,
+                                        com.kanto_jobs.kanto_jobs.service.AdminAuditService audit,
+                                        TodaRepository todas) {
         CurrentUser currentUser = mock(CurrentUser.class);
         when(currentUser.get()).thenReturn(User.builder().email("admin@example.com").build());
         return new AdminController(
@@ -201,7 +245,7 @@ class AdminControllerTest {
             currentUser,
             mock(GigsterServiceRepository.class),
             approvals,
-            mock(TodaRepository.class),
+            todas,
             mock(TricycleDriverRepository.class)
         );
     }

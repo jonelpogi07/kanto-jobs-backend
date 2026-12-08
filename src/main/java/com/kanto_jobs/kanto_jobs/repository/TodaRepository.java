@@ -13,6 +13,8 @@ public interface TodaRepository extends JpaRepository<Toda, Long> {
     Optional<Toda> findByPresidentId(Long presidentId);
     List<Toda> findByStatus(TodaStatus status);
     Page<Toda> findByStatus(TodaStatus status, Pageable pageable);
+    Page<Toda> findByNameContainingIgnoreCase(String q, Pageable pageable);
+    Page<Toda> findByStatusAndNameContainingIgnoreCase(TodaStatus status, String q, Pageable pageable);
     long countByStatus(TodaStatus status);
     boolean existsByNameIgnoreCaseAndCityIgnoreCaseAndIdNot(String name, String city, Long id);
 }
