@@ -18,6 +18,7 @@ import com.kanto_jobs.kanto_jobs.domain.ServiceCategory;
 import com.kanto_jobs.kanto_jobs.domain.ServicePackage;
 import com.kanto_jobs.kanto_jobs.domain.ServiceProvider;
 import com.kanto_jobs.kanto_jobs.domain.User;
+import com.kanto_jobs.kanto_jobs.domain.GigsterService;
 import com.kanto_jobs.kanto_jobs.dto.CreateMerchantGigRequest;
 import com.kanto_jobs.kanto_jobs.dto.CreateOrderItemRequest;
 import com.kanto_jobs.kanto_jobs.dto.CreateServiceGigRequest;
@@ -33,6 +34,8 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -437,6 +440,118 @@ class JobControllerTest {
         verify(jobRepository).findByPosterIdAndTricycleModeIsNull(eq(21L), any());
         controller.mine(0, 20, null);
         verify(jobRepository).findByPosterId(eq(21L), any());
+    }
+
+    @Test
+    void searchPassesScheduleNegotiableAndNowToRepository() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        JobController controller = controller(jobRepository, mock(ServiceProviderRepository.class), currentUser);
+        when(jobRepository.searchOpenJobs(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
+            .thenReturn(org.springframework.data.domain.Page.empty());
+
+        controller.search(null, null, null, null, null, null, java.util.List.of(JobTiming.URGENT), true, 0, 20);
+        controller.search(null, null, null, null, null, null, java.util.List.of(), null, 0, 20);
+
+        verify(jobRepository).searchOpenJobs(eq(""), isNull(), eq(""), eq(""), isNull(), isNull(),
+            eq(java.util.List.of(JobTiming.URGENT)), eq(true), any(java.time.LocalDateTime.class), isNull(), isNull(), eq(false), any());
+        // An empty schedule list means "any schedule", not "no schedule".
+        verify(jobRepository).searchOpenJobs(eq(""), isNull(), eq(""), eq(""), isNull(), isNull(),
+            isNull(), isNull(), any(java.time.LocalDateTime.class), isNull(), isNull(), eq(false), any());
+    }
+
+    @Test
+    void applicantCountExcludesCancelledPitches() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        JobController controller = controllerWith(jobRepository, applicationRepository, mock(UserRepository.class),
+            currentUser, mock(SystemSettingsService.class));
+        JobPost job = JobPost.builder().id(9L).poster(User.builder().id(22L).build())
+            .visibility(GigVisibility.PUBLIC).status(JobStatus.OPEN).build();
+        when(jobRepository.findById(9L)).thenReturn(Optional.of(job));
+        when(applicationRepository.countByJobId(9L)).thenReturn(2L);
+        when(applicationRepository.countByJobIdAndStatusNot(9L, ApplicationStatus.CANCELLED)).thenReturn(1L);
+
+        assertEquals(1, controller.get(9L).getApplicantCount());
+    }
+
+    @Test
+    void quoteBelowMinimumGigRateIsRefused() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        SystemSettingsService settings = mock(SystemSettingsService.class);
+        when(settings.getMinGigRate()).thenReturn(20);
+        JobController controller = controllerWith(jobRepository, applicationRepository, mock(UserRepository.class), currentUser, settings);
+        JobPost job = JobPost.builder().id(8L).poster(User.builder().id(22L).build())
+            .visibility(GigVisibility.PUBLIC).status(JobStatus.OPEN).build();
+        when(currentUser.requireNonAdmin()).thenReturn(User.builder().id(15L).build());
+        when(jobRepository.findByIdForUpdate(8L)).thenReturn(Optional.of(job));
+        when(applicationRepository.findFirstByJobIdAndApplicantIdAndStatusInOrderByCreatedAtDesc(any(), any(), anyCollection()))
+            .thenReturn(Optional.empty());
+        when(applicationRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+            () -> controller.apply(8L, Map.of("pitch", "hi", "quoteAmount", "19")));
+        assertEquals(400, error.getStatusCode().value());
+        assertEquals("Your price must be between \u20b120 and \u20b11,000,000", error.getReason());
+        controller.apply(8L, Map.of("pitch", "hi", "quoteAmount", "20"));
+    }
+
+    @Test
+    void secondOpenBookingOfSameServiceIsRefused() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        GigsterServiceRepository services = mock(GigsterServiceRepository.class);
+        User poster = User.builder().id(21L).build();
+        User gigster = User.builder().id(30L).firstName("Ron").lastName("Cruz").build();
+        when(currentUser.requireNonAdmin()).thenReturn(poster);
+        when(userRepository.findById(30L)).thenReturn(Optional.of(gigster));
+        when(services.findByOwnerIdOrderBySortOrderAscIdAsc(30L)).thenReturn(java.util.List.of(
+            GigsterService.builder().id(5L).owner(gigster).name("Linis").skill(JobCategory.CLEANING).rate(300.0).build(),
+            GigsterService.builder().id(6L).owner(gigster).name("Ayos").skill(JobCategory.HOME_REPAIR).rate(400.0).build()));
+        JobPost open = JobPost.builder().id(27L).poster(poster).targetGigsterId(30L).status(JobStatus.OPEN)
+            .orderItems(new java.util.ArrayList<>(java.util.List.of(new com.kanto_jobs.kanto_jobs.domain.OrderItem(5L, "Linis", 1, 300.0, null))))
+            .build();
+        when(jobRepository.findByPosterIdAndTargetGigsterIdAndStatusIn(eq(21L), eq(30L), anyCollection()))
+            .thenReturn(java.util.List.of(open));
+        JobController controller = new JobController(
+            jobRepository, userRepository, applicationRepository, mock(ReportRepository.class), mock(ReviewRepository.class),
+            currentUser, mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), services,
+            mock(SystemSettingsService.class), mock(GigCoinLedgerService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+            () -> controller.createFromGigster(booking(5L)));
+        assertEquals(409, error.getStatusCode().value());
+        assertEquals("You already have an open booking for this service with Ron Cruz", error.getReason());
+        controller.createFromGigster(booking(6L));
+        verify(jobRepository, times(1)).save(any());
+    }
+
+    private static com.kanto_jobs.kanto_jobs.dto.CreateGigsterBookingRequest booking(Long serviceId) {
+        var req = new com.kanto_jobs.kanto_jobs.dto.CreateGigsterBookingRequest();
+        req.setGigsterId(30L);
+        req.setServiceIds(java.util.List.of(serviceId));
+        req.setPaymentMethods(java.util.List.of(PaymentMethod.CASH));
+        req.setBarangay("Anupul");
+        req.setCity("Bamban");
+        req.setTiming(JobTiming.FLEXIBLE);
+        return req;
+    }
+
+    private JobController controllerWith(JobPostRepository jobRepository, ApplicationRepository applicationRepository,
+                                         UserRepository userRepository, CurrentUser currentUser, SystemSettingsService settings) {
+        return new JobController(
+            jobRepository, userRepository, applicationRepository, mock(ReportRepository.class), mock(ReviewRepository.class),
+            currentUser, mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices(),
+            settings, mock(GigCoinLedgerService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
     }
 
     private JobController controller(JobPostRepository jobRepository, ServiceProviderRepository serviceProviderRepository,

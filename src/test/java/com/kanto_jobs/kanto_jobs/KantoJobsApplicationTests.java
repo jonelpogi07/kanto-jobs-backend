@@ -24,6 +24,9 @@ class KantoJobsApplicationTests {
 	@Autowired
 	private UserRepository userRepository;
 
+	@Autowired
+	private com.kanto_jobs.kanto_jobs.repository.JobPostRepository jobPostRepository;
+
 	@Test
 	void contextLoads() {
 	}
@@ -110,5 +113,37 @@ class KantoJobsApplicationTests {
 		assertTrue(allLocations.stream().anyMatch(user -> user.getId().equals(sanNicolasGigster.getId())));
 		assertTrue(anupulOnly.stream().anyMatch(user -> user.getId().equals(anupulGigster.getId())));
 		assertTrue(anupulOnly.stream().noneMatch(user -> user.getId().equals(sanNicolasGigster.getId())));
+	}
+
+	@Test
+	@Transactional
+	void openGigSearchHidesOnlyPastDueScheduledGigs() {
+		String suffix = UUID.randomUUID().toString();
+		User poster = userRepository.save(User.builder()
+			.email("past-due-" + suffix + "@test.invalid").password("test")
+			.firstName("Past").lastName("Due").role(Role.USER).build());
+		LocalDateTime now = ManilaTime.now();
+		var noTiming = jobPostRepository.save(gig(poster, suffix + " no timing", null, now.minusDays(1)));
+		var pastScheduled = jobPostRepository.save(gig(poster, suffix + " past", com.kanto_jobs.kanto_jobs.domain.JobTiming.SCHEDULED, now.minusMinutes(1)));
+		var futureScheduled = jobPostRepository.save(gig(poster, suffix + " future", com.kanto_jobs.kanto_jobs.domain.JobTiming.SCHEDULED, now.plusDays(1)));
+
+		var ids = jobPostRepository.searchOpenJobs(suffix, null, "", "", null, null, null, null, now, null, null, false,
+				PageRequest.of(0, 20)).map(com.kanto_jobs.kanto_jobs.domain.JobPost::getId).getContent();
+
+		assertTrue(ids.contains(noTiming.getId()), "a gig with no timing is not past due");
+		assertTrue(ids.contains(futureScheduled.getId()));
+		assertTrue(!ids.contains(pastScheduled.getId()), "a scheduled gig whose time passed is hidden");
+	}
+
+	private static com.kanto_jobs.kanto_jobs.domain.JobPost gig(User poster, String title,
+			com.kanto_jobs.kanto_jobs.domain.JobTiming timing, LocalDateTime scheduledAt) {
+		return com.kanto_jobs.kanto_jobs.domain.JobPost.builder()
+			.title(title).description("QA past-due check").poster(poster)
+			.category(com.kanto_jobs.kanto_jobs.domain.JobCategory.CLEANING)
+			.compensationType(com.kanto_jobs.kanto_jobs.domain.CompensationType.FIXED).amount(100.0)
+			.barangay("Anupul").city("Bamban").timing(timing).scheduledAt(scheduledAt)
+			.status(com.kanto_jobs.kanto_jobs.domain.JobStatus.OPEN)
+			.visibility(com.kanto_jobs.kanto_jobs.domain.GigVisibility.PUBLIC)
+			.build();
 	}
 }

@@ -70,6 +70,8 @@ public class JobController {
             @RequestParam(required = false) String city,
             @RequestParam(required = false) Double minPay,
             @RequestParam(required = false) List<CompensationType> compensationTypes,
+            @RequestParam(required = false) List<JobTiming> timing,
+            @RequestParam(required = false) Boolean isNegotiable,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = PageRequest.of(
@@ -89,6 +91,9 @@ public class JobController {
                 city != null && !city.isBlank() ? city : "",
                 minPay,
                 compensationTypes,
+                timing == null || timing.isEmpty() ? null : timing,
+                isNegotiable,
+                ManilaTime.now(),
                 viewer != null ? viewer.getId() : null,
                 providerId,
                 isAdmin,
@@ -358,6 +363,14 @@ public class JobController {
         }
         String gigsterName = ((gigster.getFirstName() != null ? gigster.getFirstName() : "") + " "
             + (gigster.getLastName() != null ? gigster.getLastName() : "")).trim();
+        boolean alreadyBooked = jobRepo.findByPosterIdAndTargetGigsterIdAndStatusIn(
+                poster.getId(), gigster.getId(), List.of(JobStatus.OPEN, JobStatus.IN_PROGRESS)).stream()
+            .flatMap(open -> open.getOrderItems().stream())
+            .anyMatch(item -> selectedIds.contains(item.getProductId()));
+        if (alreadyBooked) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "You already have an open booking for this service with " + gigsterName);
+        }
         String serviceNames = selectedServices.stream().map(OrderItem::getProductName).collect(Collectors.joining(", "));
         JobPost job = JobPost.builder()
             .title(truncateTitle(gigsterName + ": " + serviceNames))
@@ -601,7 +614,7 @@ public class JobController {
     }
 
     /** Optional price the gigster asks for; blank means "at the posted budget". */
-    private static Double parseQuote(String raw) {
+    private Double parseQuote(String raw) {
         if (raw == null || raw.isBlank()) return null;
         double value;
         try {
@@ -609,8 +622,9 @@ public class JobController {
         } catch (NumberFormatException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quotation must be a number");
         }
-        if (!Double.isFinite(value) || value < 1 || value > 1_000_000) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quotation must be between 1 and 1,000,000");
+        int min = systemSettingsService.getMinGigRate();
+        if (!Double.isFinite(value) || value < min || value > 1_000_000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Your price must be between ₱" + min + " and ₱1,000,000");
         }
         return Math.round(value * 100) / 100.0;
     }
@@ -939,7 +953,7 @@ public class JobController {
             .paymentMethods(j.getPaymentMethods()).barangay(j.getBarangay()).city(j.getCity()).landmark(j.getLandmark())
             .timing(j.getTiming())
             .scheduledAt(j.getScheduledAt()).estimatedDuration(j.getEstimatedDuration()).status(j.getStatus())
-            .poster(poster).applicantCount((int) applicationRepo.countByJobId(j.getId())).acceptedApplicationId(j.getAcceptedApplicationId())
+            .poster(poster).applicantCount((int) applicationRepo.countByJobIdAndStatusNot(j.getId(), ApplicationStatus.CANCELLED)).acceptedApplicationId(j.getAcceptedApplicationId())
             .images(j.getImages()).createdAt(j.getCreatedAt()).updatedAt(j.getUpdatedAt())
             .isNegotiable(j.getIsNegotiable()).reportedByMe(reportedByMe)
             .sourceType(j.getSourceType() != null ? j.getSourceType() : GigSourceType.STANDARD)

@@ -25,6 +25,7 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
     Page<JobPost> findByPosterId(Long posterId, Pageable pageable);
     Page<JobPost> findByPosterIdAndTricycleModeIsNotNull(Long posterId, Pageable pageable);
     Page<JobPost> findByPosterIdAndTricycleModeIsNull(Long posterId, Pageable pageable);
+    List<JobPost> findByPosterIdAndTargetGigsterIdAndStatusIn(Long posterId, Long targetGigsterId, java.util.Collection<com.kanto_jobs.kanto_jobs.domain.JobStatus> statuses);
 
     long countByStatus(JobStatus status);
     long countBySourceType(GigSourceType sourceType);
@@ -103,6 +104,12 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
             "AND (:city = '' OR LOWER(TRIM(j.city)) = LOWER(TRIM(:city))) " +
             "AND (:minPay IS NULL OR j.amount >= :minPay) " +
             "AND (:compensationTypes IS NULL OR j.compensationType IN :compensationTypes) " +
+            "AND (:timings IS NULL OR j.timing IN :timings) " +
+            "AND (:negotiableOnly IS NULL OR :negotiableOnly = false OR j.isNegotiable = true) " +
+            // A scheduled gig whose time has passed can no longer be done; keep it out of the feed.
+            // Written without NOT(...) so a NULL timing or date keeps the gig instead of making the row unknown.
+            "AND (j.timing IS NULL OR j.timing <> com.kanto_jobs.kanto_jobs.domain.JobTiming.SCHEDULED " +
+            "  OR j.scheduledAt IS NULL OR j.scheduledAt >= :now) " +
             "AND (j.visibility IS NULL OR j.visibility = com.kanto_jobs.kanto_jobs.domain.GigVisibility.PUBLIC " +
             "  OR :isAdmin = true OR j.poster.id = :viewerId " +
             "  OR (:providerId IS NOT NULL AND j.targetProviderId = :providerId))")
@@ -112,6 +119,9 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
                                  @Param("city") String city,
                                  @Param("minPay") Double minPay,
                                  @Param("compensationTypes") List<com.kanto_jobs.kanto_jobs.domain.CompensationType> compensationTypes,
+                                 @Param("timings") List<com.kanto_jobs.kanto_jobs.domain.JobTiming> timings,
+                                 @Param("negotiableOnly") Boolean negotiableOnly,
+                                 @Param("now") java.time.LocalDateTime now,
                                  @Param("viewerId") Long viewerId,
                                  @Param("providerId") Long providerId,
                                  @Param("isAdmin") boolean isAdmin,
