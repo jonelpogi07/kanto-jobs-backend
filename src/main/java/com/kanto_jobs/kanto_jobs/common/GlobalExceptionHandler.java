@@ -24,6 +24,28 @@ public class GlobalExceptionHandler {
             "path", req.getRequestURI()));
     }
 
+    // Client mistakes: answer 400/404 instead of falling through to the 500 catch-all.
+    @ExceptionHandler({
+        org.springframework.http.converter.HttpMessageNotReadableException.class,
+        org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+        org.springframework.web.bind.MissingServletRequestParameterException.class})
+    public ResponseEntity<Map<String,Object>> badRequest(Exception ex, HttpServletRequest req) {
+        String reason;
+        if (ex instanceof org.springframework.web.method.annotation.MethodArgumentTypeMismatchException mismatch) {
+            reason = "Invalid value for " + mismatch.getName();
+        } else if (ex instanceof org.springframework.web.bind.MissingServletRequestParameterException missing) {
+            reason = "Missing parameter " + missing.getParameterName();
+        } else {
+            reason = "Request body is invalid";
+        }
+        return handle(new ResponseStatusException(HttpStatus.BAD_REQUEST, reason), req);
+    }
+
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<Map<String,Object>> noRoute(org.springframework.web.servlet.resource.NoResourceFoundException ex, HttpServletRequest req) {
+        return handle(new ResponseStatusException(HttpStatus.NOT_FOUND), req);
+    }
+
     @ExceptionHandler(java.util.NoSuchElementException.class)
     public ResponseEntity<Map<String,Object>> notFound(java.util.NoSuchElementException ex, HttpServletRequest req) {
         return handle(new ResponseStatusException(HttpStatus.NOT_FOUND), req);
