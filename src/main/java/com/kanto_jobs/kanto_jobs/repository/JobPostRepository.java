@@ -25,6 +25,7 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
     Page<JobPost> findByPosterId(Long posterId, Pageable pageable);
     Page<JobPost> findByPosterIdAndTricycleModeIsNotNull(Long posterId, Pageable pageable);
     Page<JobPost> findByPosterIdAndTricycleModeIsNull(Long posterId, Pageable pageable);
+    List<JobPost> findByPosterIdAndTargetGigsterIdAndStatusIn(Long posterId, Long targetGigsterId, java.util.Collection<com.kanto_jobs.kanto_jobs.domain.JobStatus> statuses);
 
     long countByStatus(JobStatus status);
     long countBySourceType(GigSourceType sourceType);
