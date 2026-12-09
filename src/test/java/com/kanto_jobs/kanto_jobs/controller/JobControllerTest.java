@@ -27,6 +27,7 @@ import com.kanto_jobs.kanto_jobs.service.ChatNotificationService;
 import com.kanto_jobs.kanto_jobs.service.GigCoinLedgerService;
 import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
@@ -509,7 +510,7 @@ class JobControllerTest {
         User poster = User.builder().id(21L).build();
         User gigster = User.builder().id(30L).firstName("Ron").lastName("Cruz").build();
         when(currentUser.requireNonAdmin()).thenReturn(poster);
-        when(userRepository.findById(30L)).thenReturn(Optional.of(gigster));
+        when(userRepository.findByIdForUpdate(30L)).thenReturn(Optional.of(gigster));
         when(services.findByOwnerIdOrderBySortOrderAscIdAsc(30L)).thenReturn(java.util.List.of(
             GigsterService.builder().id(5L).owner(gigster).name("Linis").skill(JobCategory.CLEANING).rate(300.0).build(),
             GigsterService.builder().id(6L).owner(gigster).name("Ayos").skill(JobCategory.HOME_REPAIR).rate(400.0).build()));
@@ -531,6 +532,28 @@ class JobControllerTest {
         assertEquals("You already have an open booking for this service with Ron Cruz", error.getReason());
         controller.createFromGigster(booking(6L));
         verify(jobRepository, times(1)).save(any());
+        // The gigster row is locked before the duplicate check, so a second tap waits for the first booking.
+        InOrder order = inOrder(userRepository, jobRepository);
+        order.verify(userRepository).findByIdForUpdate(30L);
+        order.verify(jobRepository).findByPosterIdAndTargetGigsterIdAndStatusIn(eq(21L), eq(30L), anyCollection());
+    }
+
+    @Test
+    void inviteToDirectBookingIsRefused() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        JobController controller = controllerWith(jobRepository, mock(ApplicationRepository.class),
+            mock(UserRepository.class), currentUser, mock(SystemSettingsService.class));
+        JobPost direct = JobPost.builder().id(27L).poster(User.builder().id(21L).build())
+            .visibility(GigVisibility.DIRECT).targetGigsterId(30L).status(JobStatus.OPEN).build();
+        when(currentUser.requireNonAdmin()).thenReturn(User.builder().id(21L).build());
+        when(jobRepository.findByIdForUpdate(27L)).thenReturn(Optional.of(direct));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+            () -> controller.inviteGigster(27L, Map.of("id", 31L)));
+
+        assertEquals(400, error.getStatusCode().value());
+        assertEquals("You can't invite gigsters to a direct booking", error.getReason());
     }
 
     private static com.kanto_jobs.kanto_jobs.dto.CreateGigsterBookingRequest booking(Long serviceId) {
