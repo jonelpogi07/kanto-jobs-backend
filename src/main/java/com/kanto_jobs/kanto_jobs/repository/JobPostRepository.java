@@ -107,7 +107,9 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
             "AND (:timings IS NULL OR j.timing IN :timings) " +
             "AND (:negotiableOnly IS NULL OR :negotiableOnly = false OR j.isNegotiable = true) " +
             // A scheduled gig whose time has passed can no longer be done; keep it out of the feed.
-            "AND NOT (j.timing = com.kanto_jobs.kanto_jobs.domain.JobTiming.SCHEDULED AND j.scheduledAt IS NOT NULL AND j.scheduledAt < :now) " +
+            // Written without NOT(...) so a NULL timing or date keeps the gig instead of making the row unknown.
+            "AND (j.timing IS NULL OR j.timing <> com.kanto_jobs.kanto_jobs.domain.JobTiming.SCHEDULED " +
+            "  OR j.scheduledAt IS NULL OR j.scheduledAt >= :now) " +
             "AND (j.visibility IS NULL OR j.visibility = com.kanto_jobs.kanto_jobs.domain.GigVisibility.PUBLIC " +
             "  OR :isAdmin = true OR j.poster.id = :viewerId " +
             "  OR (:providerId IS NOT NULL AND j.targetProviderId = :providerId))")
