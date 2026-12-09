@@ -79,6 +79,19 @@ public interface UserRepository extends JpaRepository<User, Long> {
                                  @Param("timeEndInclusive") boolean timeEndInclusive,
                                  Pageable pageable);
 
+    /** Gigsters with a home pin inside a box. The caller filters the box by exact distance. */
+    @Query("SELECT u FROM User u WHERE u.homeLat IS NOT NULL AND u.homeLng IS NOT NULL " +
+           "AND u.homeLat BETWEEN :minLat AND :maxLat " +
+           "AND u.homeLng BETWEEN :minLng AND :maxLng " +
+           "AND u.id <> :currentUserId AND u.role <> com.kanto_jobs.kanto_jobs.domain.Role.ADMIN " +
+           "AND NOT EXISTS (SELECT 1 FROM Merchant m WHERE m.owner = u) " +
+           "AND NOT EXISTS (SELECT 1 FROM ServiceProvider p WHERE p.owner = u)")
+    List<User> findByHomePinInBox(@Param("minLat") double minLat,
+                                  @Param("maxLat") double maxLat,
+                                  @Param("minLng") double minLng,
+                                  @Param("maxLng") double maxLng,
+                                  @Param("currentUserId") Long currentUserId);
+
     @Query("SELECT u FROM User u WHERE (:anyLocation = true OR (" +
            "LOWER(TRIM(u.barangay)) = LOWER(TRIM(:barangay)) " +
            "AND (LOWER(TRIM(u.city)) = LOWER(TRIM(:city)) " +

@@ -2,6 +2,7 @@ package com.kanto_jobs.kanto_jobs.controller;
 
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
+import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
 import com.kanto_jobs.kanto_jobs.mapper.ApplicationMapper;
@@ -26,6 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,6 +45,11 @@ import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 @RequiredArgsConstructor
 public class JobController {
     public static final String ERRANDS_MSG = "Errands and delivery are handled by Tricycle — post a Pabili instead";
+
+    /** Radius for the post-gig nearby search. The Explore tab sends its own default. */
+    private static final double DEFAULT_RADIUS_KM = 1.0;
+    private static final double MIN_RADIUS_KM = 0.5;
+    private static final double MAX_RADIUS_KM = 20.0;
 
     private static final Logger log = LoggerFactory.getLogger(JobController.class);
     private final JobPostRepository jobRepo;
@@ -157,11 +164,13 @@ public class JobController {
         }
         validateImages(req.getImages());
         log.info("Creating gig with {} image(s)", req.getImages() != null ? req.getImages().size() : 0);
-        
+        PinDTO pin = resolveGigPin(req.getLocationLat(), req.getLocationLng(), u);
+
         JobPost j = JobPost.builder()
             .title(req.getTitle()).description(req.getDescription()).category(req.getCategory())
             .compensationType(req.getCompensationType()).amount(req.getAmount()).paymentMethods(req.getPaymentMethods())
             .barangay(req.getBarangay()).city(req.getCity()).landmark(req.getLandmark())
+            .locationLat(pin.getLat()).locationLng(pin.getLng())
             .timing(req.getTiming())
             .scheduledAt(req.getScheduledAt()).estimatedDuration(req.getEstimatedDuration())
             .images(req.getImages()).isNegotiable(req.getIsNegotiable())
@@ -373,6 +382,7 @@ public class JobController {
                 "You already have an open booking for this service with " + gigsterName);
         }
         String serviceNames = selectedServices.stream().map(OrderItem::getProductName).collect(Collectors.joining(", "));
+        PinDTO pin = resolveGigPin(req.getLocationLat(), req.getLocationLng(), poster);
         JobPost job = JobPost.builder()
             .title(truncateTitle(gigsterName + ": " + serviceNames))
             .description("Direct booking with " + gigsterName + ".")
@@ -383,6 +393,7 @@ public class JobController {
             .barangay(req.getBarangay().trim())
             .city(req.getCity().trim())
             .landmark(req.getLandmark())
+            .locationLat(pin.getLat()).locationLng(pin.getLng())
             .timing(req.getTiming())
             .scheduledAt(req.getScheduledAt())
             .estimatedDuration(req.getEstimatedDuration())
@@ -732,19 +743,42 @@ public class JobController {
         User current = currentUser.getOrNull();
         Long currentUserId = current != null ? current.getId() : -1L;
         boolean anyLocation = Boolean.TRUE.equals(req.getAnyLocation());
-        String barangay = anyLocation ? "" : req.getBarangay() != null ? req.getBarangay()
-            : (current != null ? current.getBarangay() : null);
-        String city = anyLocation ? "" : req.getCity() != null ? req.getCity()
-            : (current != null ? current.getCity() : null);
-        if (!anyLocation && (barangay == null || barangay.isBlank() || city == null || city.isBlank())) {
-            return new SearchNearbyGigstersResponse(List.of(), 0);
+
+        // The gig pin wins, then the caller's home pin, then today's barangay text match.
+        Double centreLat = req.getLat() != null ? req.getLat()
+            : (current != null ? current.getHomeLat() : null);
+        Double centreLng = req.getLng() != null ? req.getLng()
+            : (current != null ? current.getHomeLng() : null);
+        if ((centreLat == null) != (centreLng == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid location pin");
         }
-        List<User> users = userRepo.findNearbyByBarangayAndCity(
-                barangay != null ? barangay : "",
-                city != null ? city : "",
-                currentUserId,
-                anyLocation
-            );
+
+        List<User> users;
+        if (anyLocation) {
+            users = userRepo.findNearbyByBarangayAndCity("", "", currentUserId, true);
+        } else if (centreLat != null) {
+            double radiusKm = clampRadius(req.getRadiusKm());
+            double latDelta = radiusKm / 111.0;
+            double lngDelta = radiusKm / (111.0 * Math.max(0.01, Math.cos(Math.toRadians(centreLat))));
+            users = userRepo.findByHomePinInBox(
+                    centreLat - latDelta, centreLat + latDelta,
+                    centreLng - lngDelta, centreLng + lngDelta,
+                    currentUserId)
+                .stream()
+                .filter(u -> u.getHomeLat() != null && u.getHomeLng() != null)
+                .filter(u -> GeoUtil.haversineKm(centreLat, centreLng, u.getHomeLat(), u.getHomeLng()) <= radiusKm)
+                .toList();
+        } else {
+            String barangay = req.getBarangay() != null ? req.getBarangay()
+                : (current != null ? current.getBarangay() : null);
+            String city = req.getCity() != null ? req.getCity()
+                : (current != null ? current.getCity() : null);
+            if (barangay == null || barangay.isBlank() || city == null || city.isBlank()) {
+                return new SearchNearbyGigstersResponse(List.of(), 0);
+            }
+            users = userRepo.findNearbyByBarangayAndCity(barangay, city, currentUserId, false);
+        }
+
         Map<Long, List<GigsterService>> servicesByOwner = users.isEmpty() ? Map.of()
             : gigsterServiceRepo.findByOwnerIdInAndIsActiveTrueOrderBySortOrderAscIdAsc(
                     users.stream().map(User::getId).toList())
@@ -756,12 +790,38 @@ public class JobController {
                     && service.getSkill().name().equals(normalizeCategoryToken(req.getCategory()))))
             .map(u -> {
                 List<GigsterService> services = servicesByOwner.getOrDefault(u.getId(), List.of());
-                return toNearbyGigsterDto(u,
+                NearbyGigsterDTO dto = toNearbyGigsterDto(u,
                     services.stream().map(GigsterServiceMapper::toDto).toList(),
                     GigsterServiceMapper.skillNames(services));
+                dto.setDistanceKm(centreLat == null || u.getHomeLat() == null || u.getHomeLng() == null
+                    ? null
+                    : roundKm(GeoUtil.haversineKm(centreLat, centreLng, u.getHomeLat(), u.getHomeLng())));
+                return dto;
             })
+            .sorted(Comparator.comparing(NearbyGigsterDTO::getDistanceKm,
+                Comparator.nullsLast(Comparator.naturalOrder())))
             .collect(Collectors.toList());
         return new SearchNearbyGigstersResponse(gigsters, gigsters.size());
+    }
+
+    /** Optional gig pin: the request wins, then the poster's home pin. */
+    private PinDTO resolveGigPin(Double lat, Double lng, User poster) {
+        GeoUtil.requireValidPin(lat, lng, false);
+        if (lat != null) return new PinDTO(lat, lng, null);
+        if (poster.getHomeLat() != null && poster.getHomeLng() != null) {
+            return new PinDTO(poster.getHomeLat(), poster.getHomeLng(), null);
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            "Set your home location before posting a gig");
+    }
+
+    private static double clampRadius(Double requested) {
+        double radius = requested == null ? DEFAULT_RADIUS_KM : requested;
+        return Math.max(MIN_RADIUS_KM, Math.min(MAX_RADIUS_KM, radius));
+    }
+
+    private static Double roundKm(double km) {
+        return Math.round(km * 10) / 10.0;
     }
 
     /** Tolerates legacy labels like "Errands & Delivery" or "beauty grooming". */
@@ -770,6 +830,7 @@ public class JobController {
     }
 
     private NearbyGigsterDTO toNearbyGigsterDto(User u, List<GigsterServiceDTO> services, List<String> skills) {
+        // distanceKm is set by the caller, which knows the search centre.
         String fullName = ((u.getFirstName() != null ? u.getFirstName() : "") + " " +
             (u.getLastName() != null ? u.getLastName() : "")).trim();
         return NearbyGigsterDTO.builder()
@@ -954,6 +1015,14 @@ public class JobController {
         }
         
         boolean seesPins = j.getTricycleMode() != null && canSeePins(j, viewer);
+        boolean seesGigPin = j.getLocationLat() != null && canSeePins(j, viewer);
+        Double viewerDistanceKm = null;
+        if (j.getTricycleMode() == null && viewer != null
+                && viewer.getHomeLat() != null && viewer.getHomeLng() != null
+                && j.getLocationLat() != null && j.getLocationLng() != null) {
+            viewerDistanceKm = roundKm(GeoUtil.haversineKm(
+                viewer.getHomeLat(), viewer.getHomeLng(), j.getLocationLat(), j.getLocationLng()));
+        }
         return JobPostDTO.builder().id(j.getId()).title(j.getTitle()).description(j.getDescription())
             .category(j.getCategory()).compensationType(j.getCompensationType()).amount(j.getAmount())
             .paymentMethods(j.getPaymentMethods()).barangay(j.getBarangay()).city(j.getCity()).landmark(j.getLandmark())
@@ -973,6 +1042,8 @@ public class JobController {
             .screeningFeePaid(j.getScreeningFeePaid())
             .screeningUnlockedAt(j.getScreeningUnlockedAt())
             .tricycleMode(j.getTricycleMode())
+            .location(seesGigPin ? new PinDTO(j.getLocationLat(), j.getLocationLng(), null) : null)
+            .distanceKm(viewerDistanceKm)
             .pickup(seesPins ? new PinDTO(j.getPickupLat(), j.getPickupLng(), j.getPickupLabel()) : null)
             .dropoff(seesPins ? new PinDTO(j.getDropoffLat(), j.getDropoffLng(), j.getDropoffLabel()) : null)
             .dispatchStage(j.getDispatchStage())

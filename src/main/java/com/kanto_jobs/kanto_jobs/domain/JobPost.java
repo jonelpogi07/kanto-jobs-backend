@@ -32,6 +32,9 @@ public class JobPost {
     private String barangay;
     private String city;
     private String landmark;
+    /** Map pin of the gig. Null on old gigs that only have barangay text. */
+    private Double locationLat;
+    private Double locationLng;
     @Enumerated(EnumType.STRING)
     private JobTiming timing;
     private LocalDateTime scheduledAt;

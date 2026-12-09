@@ -37,7 +37,11 @@ public class CreateJobPostRequest {
     private String city;
     
     private String landmark;
-    
+
+    /** Optional. Defaults to the poster's home pin. */
+    private Double locationLat;
+    private Double locationLng;
+
     @NotNull
     private JobTiming timing;
     

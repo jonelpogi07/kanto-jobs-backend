@@ -19,4 +19,6 @@ public class NearbyGigsterDTO {
     private com.kanto_jobs.kanto_jobs.domain.GigsterRateType rateType;
     private Boolean isNegotiable;
     private java.util.List<GigsterServiceDTO> services;
+    /** Straight-line km from the search centre. Null when the search fell back to barangay text. */
+    private Double distanceKm;
 }

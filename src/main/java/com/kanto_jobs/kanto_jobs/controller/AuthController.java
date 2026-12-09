@@ -36,10 +36,16 @@ public class AuthController {
     public AuthResponse register(@Valid @RequestBody RegisterRequest req) {
         if (userRepository.existsByEmail(req.getEmail())) throw new ResponseStatusException(HttpStatus.CONFLICT, "email exists");
         if (req.getPhone() != null && !req.getPhone().isBlank() && userRepository.existsByPhone(req.getPhone().trim())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Phone number is already registered");
+        if (req.getHomeLat() == null && req.getHomeLng() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Set your home location to finish signing up");
+        }
+        com.kanto_jobs.kanto_jobs.common.GeoUtil.requireValidPin(req.getHomeLat(), req.getHomeLng(), true);
         int freeCoins = systemSettingsService.getNewAccountFreeGigCoins();
         User u = User.builder().email(req.getEmail()).password(passwordEncoder.encode(req.getPassword()))
             .firstName(req.getFirstName()).lastName(req.getLastName()).phone(req.getPhone())
-            .barangay(req.getBarangay()).city(req.getCity()).gigCoins(freeCoins).build();
+            .barangay(req.getBarangay()).city(req.getCity())
+            .homeLat(req.getHomeLat()).homeLng(req.getHomeLng())
+            .gigCoins(freeCoins).build();
         userRepository.save(u);
         gigCoinLedgerService.creditUser(u, freeCoins, TransactionType.SIGNUP_BONUS,
             "Welcome bonus: " + freeCoins + " free GigCoins", null, "system");
