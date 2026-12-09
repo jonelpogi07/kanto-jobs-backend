@@ -70,6 +70,8 @@ public class JobController {
             @RequestParam(required = false) String city,
             @RequestParam(required = false) Double minPay,
             @RequestParam(required = false) List<CompensationType> compensationTypes,
+            @RequestParam(required = false) List<JobTiming> timing,
+            @RequestParam(required = false) Boolean isNegotiable,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = PageRequest.of(
@@ -89,6 +91,9 @@ public class JobController {
                 city != null && !city.isBlank() ? city : "",
                 minPay,
                 compensationTypes,
+                timing == null || timing.isEmpty() ? null : timing,
+                isNegotiable,
+                ManilaTime.now(),
                 viewer != null ? viewer.getId() : null,
                 providerId,
                 isAdmin,

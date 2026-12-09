@@ -103,6 +103,10 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
             "AND (:city = '' OR LOWER(TRIM(j.city)) = LOWER(TRIM(:city))) " +
             "AND (:minPay IS NULL OR j.amount >= :minPay) " +
             "AND (:compensationTypes IS NULL OR j.compensationType IN :compensationTypes) " +
+            "AND (:timings IS NULL OR j.timing IN :timings) " +
+            "AND (:negotiableOnly IS NULL OR :negotiableOnly = false OR j.isNegotiable = true) " +
+            // A scheduled gig whose time has passed can no longer be done; keep it out of the feed.
+            "AND NOT (j.timing = com.kanto_jobs.kanto_jobs.domain.JobTiming.SCHEDULED AND j.scheduledAt IS NOT NULL AND j.scheduledAt < :now) " +
             "AND (j.visibility IS NULL OR j.visibility = com.kanto_jobs.kanto_jobs.domain.GigVisibility.PUBLIC " +
             "  OR :isAdmin = true OR j.poster.id = :viewerId " +
             "  OR (:providerId IS NOT NULL AND j.targetProviderId = :providerId))")
@@ -112,6 +116,9 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
                                  @Param("city") String city,
                                  @Param("minPay") Double minPay,
                                  @Param("compensationTypes") List<com.kanto_jobs.kanto_jobs.domain.CompensationType> compensationTypes,
+                                 @Param("timings") List<com.kanto_jobs.kanto_jobs.domain.JobTiming> timings,
+                                 @Param("negotiableOnly") Boolean negotiableOnly,
+                                 @Param("now") java.time.LocalDateTime now,
                                  @Param("viewerId") Long viewerId,
                                  @Param("providerId") Long providerId,
                                  @Param("isAdmin") boolean isAdmin,

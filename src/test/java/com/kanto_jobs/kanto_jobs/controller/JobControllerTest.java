@@ -33,6 +33,8 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -437,6 +439,24 @@ class JobControllerTest {
         verify(jobRepository).findByPosterIdAndTricycleModeIsNull(eq(21L), any());
         controller.mine(0, 20, null);
         verify(jobRepository).findByPosterId(eq(21L), any());
+    }
+
+    @Test
+    void searchPassesScheduleNegotiableAndNowToRepository() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        JobController controller = controller(jobRepository, mock(ServiceProviderRepository.class), currentUser);
+        when(jobRepository.searchOpenJobs(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
+            .thenReturn(org.springframework.data.domain.Page.empty());
+
+        controller.search(null, null, null, null, null, null, java.util.List.of(JobTiming.URGENT), true, 0, 20);
+        controller.search(null, null, null, null, null, null, java.util.List.of(), null, 0, 20);
+
+        verify(jobRepository).searchOpenJobs(eq(""), isNull(), eq(""), eq(""), isNull(), isNull(),
+            eq(java.util.List.of(JobTiming.URGENT)), eq(true), any(java.time.LocalDateTime.class), isNull(), isNull(), eq(false), any());
+        // An empty schedule list means "any schedule", not "no schedule".
+        verify(jobRepository).searchOpenJobs(eq(""), isNull(), eq(""), eq(""), isNull(), isNull(),
+            isNull(), isNull(), any(java.time.LocalDateTime.class), isNull(), isNull(), eq(false), any());
     }
 
     private JobController controller(JobPostRepository jobRepository, ServiceProviderRepository serviceProviderRepository,
