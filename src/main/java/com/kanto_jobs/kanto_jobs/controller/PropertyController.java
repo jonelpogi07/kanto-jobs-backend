@@ -9,8 +9,16 @@ import com.kanto_jobs.kanto_jobs.dto.*;
 import com.kanto_jobs.kanto_jobs.mapper.PropertyMapper;
 import com.kanto_jobs.kanto_jobs.repository.*;
 import com.kanto_jobs.kanto_jobs.service.StayAvailabilityService;
+import com.kanto_jobs.kanto_jobs.service.StayBookingService;
+import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -33,6 +41,55 @@ public class PropertyController {
     private final StayBookingRepository bookingRepo;
     private final StayAvailabilityService availability;
     private final CurrentUser currentUser;
+    private final SystemSettingsService systemSettingsService;
+
+    @GetMapping
+    @Transactional(readOnly = true)
+    public Page<PropertyDTO> search(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) PropertyType type,
+            @RequestParam(required = false) String city,
+            @RequestParam(required = false) String barangay,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut,
+            @RequestParam(required = false) Integer guests,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        requireEnabled();
+        boolean dated = hasStayDates(checkIn, checkOut);
+        Pageable pageable = PageRequest.of(page, Math.min(size, 50), Sort.by(Sort.Order.asc("name")));
+        if (!dated && guests == null) {
+            return propertyRepo.search(clean(q), type, clean(city), clean(barangay), pageable)
+                    .map(p -> publicDto(p, null, null));
+        }
+        // shortcut: availability is filtered in memory over every match; move it into SQL if listings reach the hundreds.
+        List<PropertyDTO> hits = propertyRepo.search(clean(q), type, clean(city), clean(barangay), Pageable.unpaged(pageable.getSort()))
+                .stream()
+                .map(p -> publicDto(p, dated ? checkIn : null, dated ? checkOut : null))
+                .filter(d -> d.getRooms().stream().anyMatch(r -> (guests == null || r.getMaxGuests() >= guests)
+                        && (!dated || r.getFreeUnits() >= 1)))
+                .toList();
+        int from = (int) Math.min(pageable.getOffset(), hits.size());
+        return new PageImpl<>(hits.subList(from, Math.min(from + pageable.getPageSize(), hits.size())), pageable, hits.size());
+    }
+
+    @GetMapping("/{id}")
+    @Transactional(readOnly = true)
+    public PropertyDTO get(@PathVariable Long id,
+                           @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
+                           @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
+        Property property = propertyRepo.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        User viewer = currentUser.getOrNull();
+        boolean canManage = viewer != null
+                && (viewer.getRole() == Role.ADMIN || viewer.getId().equals(property.getOwner().getId()));
+        if ((!systemSettingsService.isPropertiesEnabled() || !Boolean.TRUE.equals(property.getIsVerified())
+                || !Boolean.TRUE.equals(property.getIsActive()) || property.getOwner().getRole() == Role.ADMIN)
+                && !canManage) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        boolean dated = hasStayDates(checkIn, checkOut);
+        return publicDto(property, dated ? checkIn : null, dated ? checkOut : null);
+    }
 
     @GetMapping("/mine")
     @Transactional(readOnly = true)
@@ -168,6 +225,33 @@ public class PropertyController {
         return bookingRepo.findByPropertyIdOrderByCheckInDesc(id).stream()
                 .filter(b -> status == null || b.getStatus() == status)
                 .map(PropertyMapper::toBookingDto).toList();
+    }
+
+    /** Active rooms only; freeUnits per room when dates are given (already validated). */
+    private PropertyDTO publicDto(Property p, LocalDate checkIn, LocalDate checkOut) {
+        List<RoomType> rooms = roomRepo.findByPropertyIdOrderByIdAsc(p.getId()).stream()
+                .filter(r -> Boolean.TRUE.equals(r.getIsActive())).toList();
+        return PropertyMapper.toDto(p, rooms).toBuilder()
+                .rooms(rooms.stream().map(r -> PropertyMapper.toRoomDto(r,
+                        checkIn == null ? null : availability.freeUnits(r, checkIn, checkOut))).toList())
+                .build();
+    }
+
+    /** True when both dates are given and form a valid stay (400 otherwise); a lone date is ignored. */
+    private static boolean hasStayDates(LocalDate checkIn, LocalDate checkOut) {
+        if (checkIn == null || checkOut == null) return false;
+        StayBookingService.requireValidStay(checkIn, checkOut);
+        return true;
+    }
+
+    private void requireEnabled() {
+        if (!systemSettingsService.isPropertiesEnabled()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Properties feature is disabled");
+        }
+    }
+
+    private static String clean(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private PropertyDTO toDto(Property p) {

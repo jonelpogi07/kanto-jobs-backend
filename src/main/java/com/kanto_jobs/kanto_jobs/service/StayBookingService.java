@@ -1,0 +1,81 @@
+package com.kanto_jobs.kanto_jobs.service;
+
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
+import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.dto.CreateStayRequest;
+import com.kanto_jobs.kanto_jobs.dto.StayBookingDTO;
+import com.kanto_jobs.kanto_jobs.mapper.StayMapper;
+import com.kanto_jobs.kanto_jobs.repository.RoomTypeRepository;
+import com.kanto_jobs.kanto_jobs.repository.StayBookingRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+
+@Service
+@RequiredArgsConstructor
+public class StayBookingService {
+    public static final int MAX_NIGHTS = 30;
+    public static final int MAX_ADVANCE_DAYS = 365;
+
+    private final RoomTypeRepository roomTypeRepo;
+    private final StayBookingRepository bookingRepo;
+    private final StayAvailabilityService availability;
+    private final SystemSettingsService settings;
+
+    @Transactional
+    public StayBookingDTO book(User guest, CreateStayRequest req) {
+        if (!settings.isPropertiesEnabled()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        LocalDate today = ManilaTime.today();
+        long nights = requireValidStay(req.getCheckIn(), req.getCheckOut());
+        if (req.getCheckIn().isBefore(today)) throw badRequest("checkIn cannot be in the past");
+        if (req.getCheckIn().isAfter(today.plusDays(MAX_ADVANCE_DAYS))) {
+            throw badRequest("checkIn is too far ahead (max " + MAX_ADVANCE_DAYS + " days)");
+        }
+        if (req.getQuantity() < 1 || req.getGuests() < 1) throw badRequest("quantity and guests must be at least 1");
+
+        // Lock first: the row lock serialises concurrent bookings of this room, and any earlier load
+        // would leave Hibernate serving a stale instance instead of the locked one.
+        RoomType room = roomTypeRepo.findByIdForUpdate(req.getRoomTypeId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        Property property = room.getProperty();
+        if (!Boolean.TRUE.equals(room.getIsActive()) || !Boolean.TRUE.equals(property.getIsVerified())
+                || !Boolean.TRUE.equals(property.getIsActive()) || property.getOwner().getRole() == Role.ADMIN) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        if (property.getOwner().getId().equals(guest.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot book your own property");
+        }
+        if (req.getGuests() > room.getMaxGuests() * req.getQuantity()) {
+            throw badRequest("Too many guests for " + req.getQuantity() + " room(s)");
+        }
+        if (availability.freeUnits(room, req.getCheckIn(), req.getCheckOut()) < req.getQuantity()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Not enough rooms free for those dates");
+        }
+        StayBooking booking = bookingRepo.save(StayBooking.builder()
+                .guest(guest).property(property).roomType(room)
+                .quantity(req.getQuantity()).guests(req.getGuests())
+                .checkIn(req.getCheckIn()).checkOut(req.getCheckOut())
+                .paymentMethod(req.getPaymentMethod())
+                .totalPrice(room.getPricePerNight() * nights * req.getQuantity())
+                .status(StayStatus.CONFIRMED)
+                .build());
+        return StayMapper.toDto(booking);
+    }
+
+    /** Nights in [checkIn, checkOut); 400 unless 1..MAX_NIGHTS. Callers must run this before StayAvailabilityService. */
+    public static long requireValidStay(LocalDate checkIn, LocalDate checkOut) {
+        if (!checkOut.isAfter(checkIn)) throw badRequest("checkOut must be after checkIn");
+        long nights = ChronoUnit.DAYS.between(checkIn, checkOut);
+        if (nights > MAX_NIGHTS) throw badRequest("Stays are limited to " + MAX_NIGHTS + " nights");
+        return nights;
+    }
+
+    private static ResponseStatusException badRequest(String reason) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, reason);
+    }
+}

@@ -1,0 +1,43 @@
+package com.kanto_jobs.kanto_jobs.mapper;
+
+import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.dto.StayBookingDTO;
+
+import java.time.temporal.ChronoUnit;
+
+public final class StayMapper {
+    private StayMapper() {}
+
+    public static StayBookingDTO toDto(StayBooking b) {
+        Property p = b.getProperty();
+        User g = b.getGuest();
+        Long ownerId = p.getOwner().getId();
+        return StayBookingDTO.builder()
+                .id(b.getId())
+                .status(b.getStatus())
+                .property(StayBookingDTO.PropertySummary.builder()
+                        .id(p.getId()).name(p.getName()).type(p.getType()).thumbnailImage(p.getThumbnailImage())
+                        .city(p.getCity()).barangay(p.getBarangay())
+                        .checkInTime(p.getCheckInTime()).checkOutTime(p.getCheckOutTime()).build())
+                .roomType(StayBookingDTO.RoomSummary.builder()
+                        .id(b.getRoomType().getId()).name(b.getRoomType().getName()).build())
+                .guest(StayBookingDTO.GuestSummary.builder()
+                        .id(g.getId())
+                        .fullName(((g.getFirstName() == null ? "" : g.getFirstName()) + " "
+                                + (g.getLastName() == null ? "" : g.getLastName())).trim())
+                        .avatarUrl(g.getProfileImage()).build())
+                .ownerId(ownerId)
+                .quantity(b.getQuantity())
+                .guests(b.getGuests())
+                .checkIn(b.getCheckIn())
+                .checkOut(b.getCheckOut())
+                .nights((int) ChronoUnit.DAYS.between(b.getCheckIn(), b.getCheckOut()))
+                .totalPrice(b.getTotalPrice())
+                .paymentMethod(b.getPaymentMethod())
+                .cancelReason(b.getCancelReason())
+                .cancelledByOwner(b.getCancelledBy() != null && b.getCancelledBy().getId().equals(ownerId))
+                .threadId(null) // chat thread arrives in Task 5
+                .createdAt(b.getCreatedAt())
+                .build();
+    }
+}
