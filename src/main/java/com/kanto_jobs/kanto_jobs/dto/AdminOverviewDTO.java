@@ -1,6 +1,7 @@
 package com.kanto_jobs.kanto_jobs.dto;
 
 import com.kanto_jobs.kanto_jobs.domain.ApplicationStatus;
+import com.kanto_jobs.kanto_jobs.domain.StayStatus;
 import lombok.*;
 
 import java.util.List;
@@ -34,6 +35,13 @@ public class AdminOverviewDTO {
     private Long verifiedServiceProviders;
     private Long pendingServiceProviders;
     private Long urgentGigsToday;
+
+    private Long totalProperties;
+    private Long activeProperties;
+    private Long pendingProperties;
+    private Map<StayStatus, Long> staysByStatus;
+    /** Gig Coins charged to owners when stays completed. */
+    private Long stayGigCoinsEarned;
 
     private Long pendingTodas;
     private Long pendingTricycleDrivers;

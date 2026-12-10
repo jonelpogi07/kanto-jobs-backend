@@ -11,6 +11,22 @@ import org.springframework.data.repository.query.Param;
 public interface PropertyRepository extends JpaRepository<Property, Long> {
     java.util.List<Property> findByOwnerIdOrderByIdDesc(Long ownerId);
 
+    long countByIsActiveTrue();
+
+    long countByIsVerifiedFalse();
+
+    @Query("SELECT p FROM Property p JOIN p.owner o WHERE " +
+            "(:q = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :q, '%')) " +
+            "OR LOWER(o.email) LIKE LOWER(CONCAT('%', :q, '%')) " +
+            "OR LOWER(o.firstName) LIKE LOWER(CONCAT('%', :q, '%')) " +
+            "OR LOWER(o.lastName) LIKE LOWER(CONCAT('%', :q, '%'))) " +
+            "AND (:verified IS NULL OR p.isVerified = :verified) " +
+            "AND (:active IS NULL OR p.isActive = :active)")
+    Page<Property> adminSearch(@Param("q") String q,
+                               @Param("verified") Boolean verified,
+                               @Param("active") Boolean active,
+                               Pageable pageable);
+
     @Query("SELECT p FROM Property p WHERE " +
             "p.isVerified = true AND p.isActive = true AND p.owner.role <> com.kanto_jobs.kanto_jobs.domain.Role.ADMIN AND " +
             "(:q = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :q, '%')) " +

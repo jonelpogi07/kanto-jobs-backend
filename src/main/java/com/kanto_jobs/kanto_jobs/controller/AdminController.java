@@ -64,6 +64,9 @@ public class AdminController {
     private final com.kanto_jobs.kanto_jobs.service.TricycleApprovalService tricycleApprovals;
     private final TodaRepository todaRepo;
     private final TricycleDriverRepository tricycleDriverRepo;
+    private final PropertyRepository propertyRepo;
+    private final StayBookingRepository stayBookingRepo;
+    private final GigCoinTransactionRepository gigCoinTransactionRepo;
 
     @GetMapping("/settings")
     @PreAuthorize("hasRole('ADMIN')")
@@ -172,6 +175,12 @@ public class AdminController {
 
         Double completedValue = jobRepo.sumCompletedGigValue();
 
+        Map<StayStatus, Long> staysByStatus = new EnumMap<>(StayStatus.class);
+        for (Object[] row : stayBookingRepo.countGroupedByStatus()) {
+            staysByStatus.put((StayStatus) row[0], ((Number) row[1]).longValue());
+        }
+        Long stayGigCoins = gigCoinTransactionRepo.sumChargedByType(TransactionType.COMPLETION_DEDUCTION_STAY);
+
         return AdminOverviewDTO.builder()
             .pendingTodas(todaRepo.countByStatus(TodaStatus.PENDING))
             .pendingTricycleDrivers(tricycleDriverRepo.countByStatus(TricycleDriverStatus.PENDING_ADMIN))
@@ -196,6 +205,11 @@ public class AdminController {
             .verifiedServiceProviders(serviceProviderRepo.countByIsVerifiedTrue())
             .pendingServiceProviders(serviceProviderRepo.countByIsVerifiedFalse())
             .urgentGigsToday(jobRepo.countUrgentOpenSince(ManilaTime.today().atStartOfDay()))
+            .totalProperties(propertyRepo.count())
+            .activeProperties(propertyRepo.countByIsActiveTrue())
+            .pendingProperties(propertyRepo.countByIsVerifiedFalse())
+            .staysByStatus(staysByStatus)
+            .stayGigCoinsEarned(stayGigCoins != null ? stayGigCoins : 0L)
             .totalApplications(applicationRepo.count())
             .applicationsByStatus(appsByStatus)
             .totalGigCoinsInCirculation(userRepo.sumGigCoins() != null ? userRepo.sumGigCoins() : 0L)

@@ -277,7 +277,10 @@ class AdminControllerTest {
             mock(GigsterServiceRepository.class),
             approvals,
             todas,
-            mock(TricycleDriverRepository.class)
+            mock(TricycleDriverRepository.class),
+            mock(PropertyRepository.class),
+            mock(StayBookingRepository.class),
+            mock(GigCoinTransactionRepository.class)
         );
     }
 }

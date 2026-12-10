@@ -39,6 +39,29 @@ public interface StayBookingRepository extends JpaRepository<StayBooking, Long> 
 
     List<StayBooking> findByPropertyOwnerIdOrderByCheckInAsc(Long ownerId);
 
+    @Query("SELECT b.status, COUNT(b) FROM StayBooking b GROUP BY b.status")
+    List<Object[]> countGroupedByStatus();
+
+    @Query("SELECT b FROM StayBooking b JOIN b.property p JOIN p.owner o JOIN b.guest g WHERE " +
+            "(:status IS NULL OR b.status = :status) " +
+            "AND (:propertyId IS NULL OR p.id = :propertyId) " +
+            "AND (:from IS NULL OR b.checkIn >= :from) " +
+            "AND (:to IS NULL OR b.checkIn <= :to) " +
+            "AND (:q = '' OR LOWER(p.name) LIKE LOWER(CONCAT('%', :q, '%')) " +
+            "OR LOWER(g.firstName) LIKE LOWER(CONCAT('%', :q, '%')) " +
+            "OR LOWER(g.lastName) LIKE LOWER(CONCAT('%', :q, '%')) " +
+            "OR LOWER(g.email) LIKE LOWER(CONCAT('%', :q, '%')) " +
+            "OR LOWER(o.firstName) LIKE LOWER(CONCAT('%', :q, '%')) " +
+            "OR LOWER(o.lastName) LIKE LOWER(CONCAT('%', :q, '%')) " +
+            "OR LOWER(o.email) LIKE LOWER(CONCAT('%', :q, '%')))")
+    org.springframework.data.domain.Page<StayBooking> adminSearch(
+            @Param("status") com.kanto_jobs.kanto_jobs.domain.StayStatus status,
+            @Param("propertyId") Long propertyId,
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to,
+            @Param("q") String q,
+            org.springframework.data.domain.Pageable pageable);
+
     // "Future" = still holding rooms (CONFIRMED/CHECKED_IN) and not yet checked out.
     @Query("SELECT COUNT(b) > 0 FROM StayBooking b WHERE b.property.id = :propertyId " +
             "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +

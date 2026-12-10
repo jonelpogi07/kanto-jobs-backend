@@ -27,4 +27,6 @@ public class AdminCatalogPartnerDTO {
     private Integer gigCoinsBalance;
     private Integer gigPostCost;
     private Integer screeningUnlockCost;
+    /** Properties only: how many upcoming stays the owner cancelled. */
+    private Integer ownerCancellationCount;
 }
