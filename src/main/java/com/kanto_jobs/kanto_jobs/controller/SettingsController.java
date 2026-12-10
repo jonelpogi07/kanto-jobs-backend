@@ -25,6 +25,7 @@ public class SettingsController {
             .minGigRate(s.getMinGigRate())
             .merchantsEnabled(Boolean.TRUE.equals(s.getMerchantsEnabled()))
             .servicesEnabled(Boolean.TRUE.equals(s.getServicesEnabled()))
+            .propertiesEnabled(Boolean.TRUE.equals(s.getPropertiesEnabled()))
             .tricycleEnabled(Boolean.TRUE.equals(s.getTricycleEnabled()))
             .tricycleScreeningUnlockCost(s.getTricycleScreeningUnlockCost())
             .tricycleDispatchMinutes(s.getTricycleDispatchMinutes())

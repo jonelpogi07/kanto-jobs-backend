@@ -11,5 +11,6 @@ public enum TransactionType {
     ADMIN_ADJUSTMENT,
     REPORT_REFUND,
     SCREENING_FEE,
-    GCASH_TOPUP
+    GCASH_TOPUP,
+    COMPLETION_DEDUCTION_STAY
 }

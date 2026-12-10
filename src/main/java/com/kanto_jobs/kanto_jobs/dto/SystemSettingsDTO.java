@@ -15,6 +15,7 @@ public class SystemSettingsDTO {
     int minGigRate;
     boolean merchantsEnabled;
     boolean servicesEnabled;
+    boolean propertiesEnabled;
     boolean tricycleEnabled;
     int tricycleScreeningUnlockCost;
     int tricycleDispatchMinutes;

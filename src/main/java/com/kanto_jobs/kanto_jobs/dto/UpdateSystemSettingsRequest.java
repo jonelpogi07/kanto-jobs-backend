@@ -19,6 +19,7 @@ public class UpdateSystemSettingsRequest {
     private Integer minGigRate;
     private Boolean merchantsEnabled;
     private Boolean servicesEnabled;
+    private Boolean propertiesEnabled;
     private Boolean tricycleEnabled;
     @Min(10) @Max(1000)
     private Integer tricycleScreeningUnlockCost;

@@ -68,4 +68,5 @@ public class SystemSettingsService {
     public int getMinGigRate() { return getOrCreate().getMinGigRate(); }
     public boolean isMerchantsEnabled() { return Boolean.TRUE.equals(getOrCreate().getMerchantsEnabled()); }
     public boolean isServicesEnabled() { return Boolean.TRUE.equals(getOrCreate().getServicesEnabled()); }
+    public boolean isPropertiesEnabled() { return Boolean.TRUE.equals(getOrCreate().getPropertiesEnabled()); }
 }

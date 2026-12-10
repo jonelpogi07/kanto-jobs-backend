@@ -85,6 +85,7 @@ public class AdminController {
             if (request.getMinGigRate() != null) settings.setMinGigRate(request.getMinGigRate());
             if (request.getMerchantsEnabled() != null) settings.setMerchantsEnabled(request.getMerchantsEnabled());
             if (request.getServicesEnabled() != null) settings.setServicesEnabled(request.getServicesEnabled());
+            if (request.getPropertiesEnabled() != null) settings.setPropertiesEnabled(request.getPropertiesEnabled());
             if (request.getTricycleEnabled() != null) settings.setTricycleEnabled(request.getTricycleEnabled());
             if (request.getTricycleScreeningUnlockCost() != null) settings.setTricycleScreeningUnlockCost(request.getTricycleScreeningUnlockCost());
             if (request.getTricycleDispatchMinutes() != null) settings.setTricycleDispatchMinutes(request.getTricycleDispatchMinutes());
@@ -339,6 +340,7 @@ public class AdminController {
             .minGigRate(settings.getMinGigRate())
             .merchantsEnabled(Boolean.TRUE.equals(settings.getMerchantsEnabled()))
             .servicesEnabled(Boolean.TRUE.equals(settings.getServicesEnabled()))
+            .propertiesEnabled(Boolean.TRUE.equals(settings.getPropertiesEnabled()))
             .tricycleEnabled(Boolean.TRUE.equals(settings.getTricycleEnabled()))
             .tricycleScreeningUnlockCost(settings.getTricycleScreeningUnlockCost())
             .tricycleDispatchMinutes(settings.getTricycleDispatchMinutes())

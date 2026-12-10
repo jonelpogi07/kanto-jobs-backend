@@ -31,5 +31,5 @@ public class Review {
     @Builder.Default
     private LocalDateTime createdAt = ManilaTime.now();
 
-    public enum WorkType { STANDARD, INVITE, DIRECT_BOOKING }
+    public enum WorkType { STANDARD, INVITE, DIRECT_BOOKING, STAY }
 }

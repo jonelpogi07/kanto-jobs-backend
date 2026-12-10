@@ -37,6 +37,9 @@ public class SystemSettings {
     private Boolean servicesEnabled = true;
     @Column(nullable = false, columnDefinition = "boolean default true")
     @Builder.Default
+    private Boolean propertiesEnabled = true;
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    @Builder.Default
     private Boolean tricycleEnabled = true;
     @Column(nullable = false, columnDefinition = "integer default 10")
     @Builder.Default
