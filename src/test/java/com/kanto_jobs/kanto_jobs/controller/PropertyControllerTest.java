@@ -181,4 +181,22 @@ class PropertyControllerTest {
         assertStatus(HttpStatus.NOT_FOUND, () -> controller.deleteRoom(3L, 5L));
         verify(bookingRepo, never()).existsFutureByRoomTypeId(anyLong(), any());
     }
+
+    @Test
+    void updateRoomLocksRoomBeforeCheckingCapacity() {
+        asOwner();
+        when(availability.maxHeld(eq(room), any(), any())).thenReturn(1);
+        controller.updateRoom(3L, 5L, roomReq(2, null));
+        org.mockito.InOrder order = inOrder(roomRepo, availability);
+        order.verify(roomRepo).findByIdForUpdate(5L);
+        order.verify(availability).maxHeld(eq(room), any(), any());
+    }
+
+    @Test
+    void updateRoomOfAnotherPropertyIs404WithoutLocking() {
+        asOwner();
+        room.setProperty(Property.builder().id(4L).owner(owner).build());
+        assertStatus(HttpStatus.NOT_FOUND, () -> controller.updateRoom(3L, 5L, roomReq(2, null)));
+        verify(roomRepo, never()).findByIdForUpdate(anyLong());
+    }
 }

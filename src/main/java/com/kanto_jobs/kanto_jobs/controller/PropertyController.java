@@ -94,7 +94,7 @@ public class PropertyController {
     @Transactional
     public RoomTypeDTO updateRoom(@PathVariable Long id, @PathVariable Long roomId,
                                   @Valid @RequestBody RoomTypeRequest request) {
-        RoomType room = getOwnedRoom(id, roomId);
+        RoomType room = roomRepo.findByIdForUpdate(getOwnedRoom(id, roomId).getId()).orElseThrow();
         validate(request);
         LocalDate today = ManilaTime.today();
         if (Boolean.FALSE.equals(request.getIsActive())) {
