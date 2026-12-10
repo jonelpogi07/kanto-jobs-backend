@@ -474,9 +474,28 @@ public class JobController {
         validateImages(req.getImages());
         log.info("Updating gig id={} with {} image(s)", id, req.getImages() != null ? req.getImages().size() : 0);
         j.setImages(req.getImages()); j.setIsNegotiable(req.getIsNegotiable());
+        applyVenueEdit(j, req);
         j.setUpdatedAt(ManilaTime.now());
         jobRepo.save(j);
         return toDto(j);
+    }
+
+    /** The place is fixed once someone applies; omitting both fields keeps the stored place. */
+    private void applyVenueEdit(JobPost j, UpdateJobPostRequest req) {
+        boolean clear = Boolean.TRUE.equals(req.getNoVenue());
+        boolean set = req.getLocationLat() != null || req.getLocationLng() != null;
+        if (!clear && !set) return;
+        if (j.getApplicantCount() != null && j.getApplicantCount() > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This gig already has applicants");
+        }
+        if (clear) {
+            j.setLocationLat(null);
+            j.setLocationLng(null);
+            return;
+        }
+        GeoUtil.requireValidPin(req.getLocationLat(), req.getLocationLng(), true);
+        j.setLocationLat(req.getLocationLat());
+        j.setLocationLng(req.getLocationLng());
     }
 
     @GetMapping("/mine")

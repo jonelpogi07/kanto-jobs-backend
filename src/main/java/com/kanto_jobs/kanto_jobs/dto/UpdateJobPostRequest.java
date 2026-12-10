@@ -44,6 +44,12 @@ public class UpdateJobPostRequest {
     private LocalDateTime scheduledAt;
     
     private String estimatedDuration;
+
+    /** Venue pin; both coordinates together. Omit both to keep the stored place. */
+    private Double locationLat;
+    private Double locationLng;
+    /** True clears the venue ("No fixed place"). */
+    private Boolean noVenue;
     
     @jakarta.validation.constraints.Size(max = 4)
     private List<String> images;

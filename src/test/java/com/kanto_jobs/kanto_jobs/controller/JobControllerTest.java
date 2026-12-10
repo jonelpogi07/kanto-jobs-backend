@@ -4,6 +4,7 @@ import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.Application;
 import com.kanto_jobs.kanto_jobs.domain.ApplicationStatus;
 import com.kanto_jobs.kanto_jobs.domain.CompensationType;
+import com.kanto_jobs.kanto_jobs.dto.UpdateJobPostRequest;
 import com.kanto_jobs.kanto_jobs.domain.GigSourceType;
 import com.kanto_jobs.kanto_jobs.domain.GigVisibility;
 import com.kanto_jobs.kanto_jobs.domain.JobCategory;
@@ -17,6 +18,7 @@ import com.kanto_jobs.kanto_jobs.domain.PaymentMethod;
 import com.kanto_jobs.kanto_jobs.domain.ServiceCategory;
 import com.kanto_jobs.kanto_jobs.domain.ServicePackage;
 import com.kanto_jobs.kanto_jobs.domain.ServiceProvider;
+import com.kanto_jobs.kanto_jobs.domain.TricycleMode;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.domain.GigsterService;
 import com.kanto_jobs.kanto_jobs.dto.CreateJobPostRequest;
@@ -35,6 +37,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -751,6 +754,102 @@ class JobControllerTest {
         assertNull(controller.toDto(booking, providerOwner).getLocation(), "provider owner before accepting");
         assertNull(controller.toDto(booking, null).getLocation(), "guest");
         assertNotNull(controller.toDto(booking, poster).getLocation(), "poster");
+    }
+
+    private static UpdateJobPostRequest editRequest() {
+        UpdateJobPostRequest r = new UpdateJobPostRequest();
+        r.setTitle("New title"); r.setDescription("New desc"); r.setCategory(JobCategory.CLEANING);
+        r.setCompensationType(CompensationType.FIXED); r.setAmount(99.0);
+        r.setPaymentMethods(List.of(PaymentMethod.CASH)); r.setBarangay("Anupul"); r.setCity("Bamban");
+        r.setTiming(JobTiming.FLEXIBLE);
+        return r;
+    }
+
+    private JobController editController(JobPostRepository jobs, User poster) {
+        CurrentUser currentUser = mock(CurrentUser.class);
+        when(currentUser.requireNonAdmin()).thenReturn(poster);
+        when(currentUser.getOrNull()).thenReturn(poster);
+        return controllerWith(jobs, mock(ApplicationRepository.class), mock(UserRepository.class), currentUser,
+            mock(SystemSettingsService.class));
+    }
+
+    private static JobPost editableGig(User poster, int applicants) {
+        return JobPost.builder().id(9L).title("Fix the tap").poster(poster).barangay("Anupul").city("Bamban")
+            .locationLat(15.274).locationLng(120.566).applicantCount(applicants).status(JobStatus.OPEN).build();
+    }
+
+    @Test
+    void editGigChangesVenueBeforeApplicants() {
+        User poster = User.builder().id(21L).build();
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        JobPost job = editableGig(poster, 0);
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(job));
+        UpdateJobPostRequest r = editRequest();
+        r.setLocationLat(15.3); r.setLocationLng(120.6);
+
+        editController(jobs, poster).update(9L, r);
+
+        assertEquals(15.3, job.getLocationLat());
+        assertEquals(120.6, job.getLocationLng());
+    }
+
+    @Test
+    void editGigNoVenueClearsIt() {
+        User poster = User.builder().id(21L).build();
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        JobPost job = editableGig(poster, 0);
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(job));
+        UpdateJobPostRequest r = editRequest();
+        r.setNoVenue(true);
+
+        editController(jobs, poster).update(9L, r);
+
+        assertNull(job.getLocationLat());
+        assertNull(job.getLocationLng());
+    }
+
+    @Test
+    void editGigWithoutVenueFieldsKeepsIt() {
+        User poster = User.builder().id(21L).build();
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        JobPost job = editableGig(poster, 3);
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(job));
+
+        editController(jobs, poster).update(9L, editRequest());
+
+        assertEquals(15.274, job.getLocationLat());
+        assertEquals(120.566, job.getLocationLng());
+    }
+
+    @Test
+    void editGigVenueRefusedAfterApplicants() {
+        User poster = User.builder().id(21L).build();
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        JobPost job = editableGig(poster, 1);
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(job));
+        UpdateJobPostRequest r = editRequest();
+        r.setLocationLat(15.3); r.setLocationLng(120.6);
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+            () -> editController(jobs, poster).update(9L, r));
+
+        assertEquals(409, e.getStatusCode().value());
+        assertEquals(15.274, job.getLocationLat());
+    }
+
+    @Test
+    void editTricycleGigIgnoresVenue() {
+        User poster = User.builder().id(21L).build();
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        JobPost job = JobPost.builder().id(9L).title("Ride").poster(poster).barangay("Anupul").city("Bamban")
+            .tricycleMode(TricycleMode.PASAKAY).applicantCount(0).status(JobStatus.OPEN).build();
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(job));
+        UpdateJobPostRequest r = editRequest();
+        r.setLocationLat(15.3); r.setLocationLng(120.6);
+
+        editController(jobs, poster).update(9L, r);
+
+        assertNull(job.getLocationLat());
     }
 
     private static SearchNearbyGigstersRequest nearbyTextRequest(String barangay, String city) {
