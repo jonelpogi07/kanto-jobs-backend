@@ -212,7 +212,7 @@ class ApplicationControllerTest {
         assertEquals(JobStatus.IN_PROGRESS, f.job.getStatus());
         assertEquals(45L, f.job.getAcceptedApplicationId());
         assertEquals(1800.0, f.job.getAmount());
-        verify(f.notifications).postInvitationAcceptedNotice(f.application);
+        verify(f.notifications).postOfferAcceptedNotice(f.application);
 
         // A withdrawal after acceptance must not revert the agreed price.
         f.controller.cancel(45L);

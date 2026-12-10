@@ -339,7 +339,7 @@ public class ApplicationController {
             requireScreeningUnlocked(job);
             // The agreed quotation price becomes the budget only now that the gigster accepted.
             hire(a, job, a.getAgreedFromAmount() != null ? a.getQuoteAmount() : null);
-            chatNotificationService.postInvitationAcceptedNotice(a);
+            chatNotificationService.postOfferAcceptedNotice(a);
         } else if ("decline".equalsIgnoreCase(response)) {
             boolean budgetRestored = restoreBudgetIfQuotationOfferDied(a, a.getJob());
             a.setStatus(ApplicationStatus.REJECTED);

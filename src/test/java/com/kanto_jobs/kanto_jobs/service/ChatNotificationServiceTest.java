@@ -36,4 +36,16 @@ class ChatNotificationServiceTest {
         assertEquals("Kai Santos accepted your invitation for \"Garden cleanup\".", saved.getAllValues().get(1).getBody());
         assertEquals("invitation-accepted:45", new ObjectMapper().readTree(saved.getAllValues().get(1).getData()).get("eventKey").asText());
     }
+
+    @Test
+    void hireOfferAcceptanceSaysOfferNotInvitation() {
+        ChatMessageRepository repository = mock(ChatMessageRepository.class);
+        ChatNotificationService service = new ChatNotificationService(repository, new ObjectMapper());
+        User gigster = User.builder().id(15L).firstName("Kai").lastName("Santos").build();
+        JobPost job = JobPost.builder().id(8L).title("Garden cleanup").build();
+        service.postOfferAcceptedNotice(Application.builder().id(45L).applicant(gigster).job(job).build());
+        ArgumentCaptor<ChatMessage> saved = ArgumentCaptor.forClass(ChatMessage.class);
+        verify(repository).save(saved.capture());
+        assertEquals("Kai Santos accepted your offer for \"Garden cleanup\".", saved.getValue().getBody());
+    }
 }

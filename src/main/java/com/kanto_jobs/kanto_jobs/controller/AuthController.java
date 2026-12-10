@@ -24,11 +24,17 @@ public class AuthController {
     private final JwtService jwtService;
     private final SystemSettingsService systemSettingsService;
     private final GigCoinLedgerService gigCoinLedgerService;
+    private final com.kanto_jobs.kanto_jobs.common.LoginThrottle loginThrottle;
 
     @PostMapping("/login")
     public AuthResponse login(@Valid @RequestBody LoginRequest req) {
-        User u = userRepository.findByEmail(req.getEmail()).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials"));
-        if (!passwordEncoder.matches(req.getPassword(), u.getPassword())) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
+        loginThrottle.checkAllowed(req.getEmail());
+        User u = userRepository.findByEmail(req.getEmail()).orElse(null);
+        if (u == null || !passwordEncoder.matches(req.getPassword(), u.getPassword())) {
+            loginThrottle.recordFailure(req.getEmail());
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
+        }
+        loginThrottle.clear(req.getEmail());
         return build(u);
     }
 

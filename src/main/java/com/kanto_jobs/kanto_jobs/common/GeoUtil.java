@@ -35,5 +35,9 @@ public final class GeoUtil {
                 || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid location pin");
         }
+        // A pin at 0,0 (or anywhere outside the country) is a missing pin in disguise.
+        if (lat < 4 || lat > 22 || lng < 116 || lng > 127) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pin must be inside the Philippines");
+        }
     }
 }

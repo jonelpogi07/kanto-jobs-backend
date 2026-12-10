@@ -46,12 +46,57 @@ class AuthControllerTest {
         verify(ledger).creditUser(any(), eq(0), eq(TransactionType.SIGNUP_BONUS), anyString(), eq(null), eq("system"));
     }
 
+    @Test
+    void tenWrongPasswordsLockTheAccountButOtherAccountsStillLogIn() {
+        UserRepository users = mock(UserRepository.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        AuthController controller = controller(users, encoder, mock(SystemSettingsService.class), mock(GigCoinLedgerService.class));
+        User victim = User.builder().id(1L).email("a@example.com").password("hash").build();
+        when(users.findByEmail("a@example.com")).thenReturn(java.util.Optional.of(victim));
+        when(encoder.matches(anyString(), eq("hash"))).thenReturn(false);
+        com.kanto_jobs.kanto_jobs.dto.LoginRequest bad = new com.kanto_jobs.kanto_jobs.dto.LoginRequest();
+        bad.setEmail("a@example.com"); bad.setPassword("wrong-pass-1");
+        for (int i = 0; i < 10; i++) {
+            org.springframework.web.server.ResponseStatusException e = org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.web.server.ResponseStatusException.class, () -> controller.login(bad));
+            assertEquals(401, e.getStatusCode().value());
+        }
+        org.springframework.web.server.ResponseStatusException locked = org.junit.jupiter.api.Assertions.assertThrows(
+            org.springframework.web.server.ResponseStatusException.class, () -> controller.login(bad));
+        assertEquals(429, locked.getStatusCode().value());
+        // even the right password is refused while locked
+        when(encoder.matches(anyString(), eq("hash"))).thenReturn(true);
+        org.junit.jupiter.api.Assertions.assertThrows(
+            org.springframework.web.server.ResponseStatusException.class, () -> controller.login(bad));
+    }
+
+    @Test
+    void successfulLoginResetsTheFailureCount() {
+        UserRepository users = mock(UserRepository.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        AuthController controller = controller(users, encoder, mock(SystemSettingsService.class), mock(GigCoinLedgerService.class));
+        User u = User.builder().id(1L).email("a@example.com").password("hash").build();
+        when(users.findByEmail("a@example.com")).thenReturn(java.util.Optional.of(u));
+        com.kanto_jobs.kanto_jobs.dto.LoginRequest req = new com.kanto_jobs.kanto_jobs.dto.LoginRequest();
+        req.setEmail("a@example.com"); req.setPassword("pw-123456");
+        when(encoder.matches(anyString(), eq("hash"))).thenReturn(false);
+        for (int i = 0; i < 9; i++) {
+            org.junit.jupiter.api.Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> controller.login(req));
+        }
+        when(encoder.matches(anyString(), eq("hash"))).thenReturn(true);
+        controller.login(req);
+        when(encoder.matches(anyString(), eq("hash"))).thenReturn(false);
+        org.springframework.web.server.ResponseStatusException e = org.junit.jupiter.api.Assertions.assertThrows(
+            org.springframework.web.server.ResponseStatusException.class, () -> controller.login(req));
+        assertEquals(401, e.getStatusCode().value());
+    }
+
     private static AuthController controller(UserRepository users, PasswordEncoder encoder,
                                             SystemSettingsService settings, GigCoinLedgerService ledger) {
         JwtService jwt = mock(JwtService.class);
         when(jwt.issue(any())).thenReturn("token");
         when(jwt.getExpiryMs()).thenReturn(1000L);
-        return new AuthController(users, encoder, jwt, settings, ledger);
+        return new AuthController(users, encoder, jwt, settings, ledger, new com.kanto_jobs.kanto_jobs.common.LoginThrottle());
     }
 
     private static RegisterRequest registerRequest() {

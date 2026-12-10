@@ -29,6 +29,17 @@ class GeoUtilTest {
     }
 
     @Test
+    void pinOutsideThePhilippinesRejected() {
+        assertThrows(ResponseStatusException.class, () -> GeoUtil.requireValidPin(0.0, 0.0, true));
+        assertThrows(ResponseStatusException.class, () -> GeoUtil.requireValidPin(40.7, -74.0, false));
+    }
+
+    @Test
+    void bambanPinAccepted() {
+        GeoUtil.requireValidPin(15.2937, 120.5614, true);
+    }
+
+    @Test
     void missingRequiredRejected() {
         assertThrows(ResponseStatusException.class, () -> GeoUtil.requireValidPin(null, null, true));
     }

@@ -168,13 +168,23 @@ public class ChatNotificationService {
         saveSystemEvent(threadId, body, data);
     }
 
+    /** The gigster confirmed the poster's hire offer. */
+    @Transactional
+    public void postOfferAcceptedNotice(Application application) {
+        postAcceptedNotice(application, "offer");
+    }
+
     @Transactional
     public void postInvitationAcceptedNotice(Application application) {
+        postAcceptedNotice(application, "invitation");
+    }
+
+    private void postAcceptedNotice(Application application, String what) {
         Long threadId = application.getId();
         User gigster = application.getApplicant();
         JobPost job = application.getJob();
         String gigsterName = fullName(gigster);
-        String body = gigsterName + " accepted your invitation for \"" + job.getTitle() + "\".";
+        String body = gigsterName + " accepted your " + what + " for \"" + job.getTitle() + "\".";
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("eventKey", "invitation-accepted:" + threadId);
         data.put("applicationId", threadId);
