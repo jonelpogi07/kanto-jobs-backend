@@ -19,6 +19,7 @@ public class ReviewController {
     private final JobPostRepository jobRepo;
     private final ApplicationRepository applicationRepo;
     private final ServiceProviderRepository serviceProviderRepo;
+    private final MerchantRepository merchantRepo;
     private final CurrentUser currentUser;
 
     /**
@@ -26,12 +27,8 @@ public class ReviewController {
      * workType: STANDARD (regular posted gig), INVITE (invited gigster), DIRECT_BOOKING (from-gigster/from-service).
      * workId: the job_post id for STANDARD/DIRECT_BOOKING, the application id for INVITE.
      */
-    @org.springframework.transaction.annotation.Transactional
-    @PostMapping("/work-items/{workType}/{workId}/rate")
-    public ReviewDTO rate(
-            @PathVariable Review.WorkType workType,
-            @PathVariable Long workId,
-            @jakarta.validation.Valid @RequestBody CreateReviewRequest req) {
+    // Not an HTTP route: a client-chosen workType let one job be rated under several keys. createLegacy picks it.
+    ReviewDTO rate(Review.WorkType workType, Long workId, CreateReviewRequest req) {
         User rater = currentUser.requireNonAdmin();
         if (req.getRating() == null || req.getRating() < 1 || req.getRating() > 5) {
             throw new org.springframework.web.server.ResponseStatusException(
@@ -42,10 +39,12 @@ public class ReviewController {
         Long applicationId = null;
         User reviewer;  // the person doing the rating
         User reviewee;  // the person being rated
+        JobPost ratedJob;
 
         if (workType == Review.WorkType.STANDARD) {
             jobId = workId;
             JobPost job = jobRepo.findById(jobId).orElseThrow();
+            ratedJob = job;
             if (job.getStatus() != JobStatus.COMPLETED) {
                 throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT, "You can only rate a completed gig");
@@ -81,6 +80,7 @@ public class ReviewController {
             applicationId = workId;
             Application app = applicationRepo.findById(applicationId).orElseThrow();
             JobPost job = app.getJob();
+            ratedJob = job;
             if (job.getStatus() != JobStatus.COMPLETED) {
                 throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT, "You can only rate a completed gig");
@@ -109,40 +109,42 @@ public class ReviewController {
         } else { // DIRECT_BOOKING
             jobId = workId;
             JobPost job = jobRepo.findById(jobId).orElseThrow();
+            ratedJob = job;
             if (job.getStatus() != JobStatus.COMPLETED) {
                 throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT, "You can only rate a completed gig");
             }
-            // Direct booking: poster rates gigster (targetGigsterId or targetProviderId owner), gigster rates poster
+            User worker = resolveWorker(job);
             if (job.getPoster().getId().equals(rater.getId())) {
-                // Poster rating the gigster
-                Long gigsterId = job.getTargetGigsterId() != null ? job.getTargetGigsterId() : job.getTargetProviderId();
-                if (gigsterId == null) {
+                if (worker == null) {
                     throw new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.CONFLICT, "This direct booking has no gigster to rate");
+                        org.springframework.http.HttpStatus.CONFLICT, "This booking has no gigster to rate");
                 }
-                reviewee = userRepo.findById(gigsterId).orElseThrow();
                 reviewer = rater;
-            } else {
-                // Gigster rating the poster
-                boolean isGigster = (job.getTargetGigsterId() != null && job.getTargetGigsterId().equals(rater.getId()))
-                    || (job.getTargetProviderId() != null
-                        && serviceProviderRepo.existsByIdAndOwnerId(job.getTargetProviderId(), rater.getId()));
-                if (!isGigster) {
-                    throw new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.FORBIDDEN, "Only the client and the booked gigster can rate this gig");
-                }
+                reviewee = worker;
+            } else if (worker != null && worker.getId().equals(rater.getId())) {
                 reviewer = rater;
                 reviewee = job.getPoster();
+            } else {
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Only the client and the booked gigster can rate this gig");
             }
         }
 
         // Idempotent: upsert the review
-        Review existing = reviewRepo.findByReviewerIdAndWorkTypeAndWorkId(rater.getId(), workType, workId).orElse(null);
+        // Job-keyed reviews may have been saved under the other job work type (or for the wrong person) by older code.
+        Review existing = (workType == Review.WorkType.INVITE
+            ? reviewRepo.findByReviewerIdAndWorkTypeAndWorkId(rater.getId(), workType, workId)
+            : reviewRepo.findFirstByReviewerIdAndWorkTypeInAndWorkId(
+                rater.getId(), List.of(Review.WorkType.STANDARD, Review.WorkType.DIRECT_BOOKING), workId)).orElse(null);
         if (existing != null) {
+            Long previousReviewee = existing.getRevieweeId();
+            existing.setWorkType(workType);
+            existing.setRevieweeId(reviewee.getId());
             existing.setRating(req.getRating());
             existing.setComment(req.getComment() != null ? req.getComment() : existing.getComment());
             reviewRepo.save(existing);
+            if (previousReviewee != null && !previousReviewee.equals(reviewee.getId())) updateRatingAggregation(previousReviewee);
         } else {
             Review r = Review.builder()
                 .workType(workType)
@@ -157,21 +159,70 @@ public class ReviewController {
 
         // Update reviewee's rating aggregation
         updateRatingAggregation(reviewee.getId());
+        if (ratedJob.getPoster().getId().equals(rater.getId())) updateProviderAggregation(ratedJob);
         return toDto(workType, workId, reviewer, reviewee.getId(), req.getRating(), req.getComment());
     }
 
 
+    /**
+     * Who did the work: the accepted applicant (posted, merchant and tricycle gigs), else the booked gigster,
+     * else the owner of the booked service. A merchant or service id is never a user id.
+     */
+    private User resolveWorker(JobPost job) {
+        if (job.getAcceptedApplicationId() != null) {
+            return applicationRepo.findById(job.getAcceptedApplicationId()).map(Application::getApplicant).orElse(null);
+        }
+        if (job.getTargetGigsterId() != null) return userRepo.findById(job.getTargetGigsterId()).orElse(null);
+        if (job.getSourceType() == GigSourceType.SERVICE && job.getTargetProviderId() != null) {
+            return serviceProviderRepo.findById(job.getTargetProviderId()).map(ServiceProvider::getOwner).orElse(null);
+        }
+        return null;
+    }
+
+    /** A client's rating also counts toward the merchant or service the job came from. */
+    private void updateProviderAggregation(JobPost job) {
+        Long pid = job.getTargetProviderId();
+        GigSourceType type = job.getSourceType();
+        if (pid == null || (type != GigSourceType.SERVICE && type != GigSourceType.MERCHANT)) return;
+        List<Object[]> rows = reviewRepo.providerRatingStats(type, pid);
+        if (rows.isEmpty() || rows.get(0)[0] == null) return;
+        double avg = ((Number) rows.get(0)[0]).doubleValue();
+        int count = ((Number) rows.get(0)[1]).intValue();
+        if (type == GigSourceType.SERVICE) {
+            serviceProviderRepo.findById(pid).ifPresent(p -> {
+                p.setRatingAverage(avg);
+                p.setRatingCount(count);
+                serviceProviderRepo.save(p);
+            });
+        } else {
+            merchantRepo.findById(pid).ifPresent(m -> {
+                m.setRatingAverage(avg);
+                m.setRatingCount(count);
+                merchantRepo.save(m);
+            });
+        }
+    }
+
+    /** The review the current user wrote for this job, or null (empty body) if none yet. */
+    @GetMapping("/jobs/{jobId}/reviews/mine")
+    public ReviewDTO mine(@PathVariable Long jobId) {
+        User me = currentUser.requireNonAdmin();
+        return reviewRepo.findFirstByReviewerIdAndWorkTypeInAndWorkId(
+                me.getId(), List.of(Review.WorkType.STANDARD, Review.WorkType.DIRECT_BOOKING), jobId)
+            .map(r -> ReviewDTO.builder().id(r.getId()).workType(r.getWorkType()).workId(r.getWorkId())
+                .reviewer(com.kanto_jobs.kanto_jobs.mapper.UserMapper.toSummary(r.getReviewer()))
+                .revieweeId(r.getRevieweeId()).rating(r.getRating()).comment(r.getComment())
+                .createdAt(r.getCreatedAt()).build())
+            .orElse(null);
+    }
+
     private void updateRatingAggregation(Long userId) {
         List<Review> reviews = reviewRepo.findByRevieweeId(userId);
-        if (!reviews.isEmpty()) {
-            double avg = reviews.stream().mapToInt(Review::getRating).average().orElse(0.0);
-            int count = reviews.size();
-            User u = userRepo.findById(userId).orElse(null);
-            if (u != null) {
-                u.setRatingAverage(avg);
-                u.setRatingCount(count);
-                userRepo.save(u);
-            }
+        User u = userRepo.findById(userId).orElse(null);
+        if (u != null) {
+            u.setRatingAverage(reviews.stream().mapToInt(Review::getRating).average().orElse(0.0));
+            u.setRatingCount(reviews.size());
+            userRepo.save(u);
         }
     }
 
@@ -198,15 +249,31 @@ public class ReviewController {
         return dto;
     }
 
+    /**
+     * Kept so older app builds can still rate. The client's workType is ignored (it was always guessed wrong):
+     * workId is the job id and the job decides who is rated, so one job can't be rated under several keys.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    @PostMapping("/work-items/{workType}/{workId}/rate")
+    public ReviewDTO rateWorkItem(@PathVariable Review.WorkType workType, @PathVariable Long workId,
+                                  @jakarta.validation.Valid @RequestBody CreateReviewRequest req) {
+        currentUser.requireNonAdmin();
+        if (workType == Review.WorkType.INVITE) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Rate invited gigs from the job page");
+        }
+        return createLegacy(workId, req);
+    }
+
     /** Legacy endpoint kept for backward compatibility; delegates to the unified endpoint. */
     @org.springframework.transaction.annotation.Transactional
     @PostMapping("/jobs/{jobId}/reviews")
     public ReviewDTO createLegacy(@PathVariable Long jobId, @jakarta.validation.Valid @RequestBody CreateReviewRequest req) {
         JobPost job = jobRepo.findById(jobId).orElseThrow();
-        // Determine workType: STANDARD for regular gigs, DIRECT_BOOKING for direct bookings
-        Review.WorkType workType = (job.getSourceType() == GigSourceType.SERVICE || job.getTargetGigsterId() != null || job.getTargetProviderId() != null)
-            ? Review.WorkType.DIRECT_BOOKING
-            : Review.WorkType.STANDARD;
+        // Gigs with an accepted application (posted, merchant, tricycle) are STANDARD; bookings without one are DIRECT_BOOKING.
+        Review.WorkType workType = job.getAcceptedApplicationId() != null
+            ? Review.WorkType.STANDARD
+            : Review.WorkType.DIRECT_BOOKING;
         // Delegate to the unified endpoint
         return rate(workType, jobId, req);
     }
