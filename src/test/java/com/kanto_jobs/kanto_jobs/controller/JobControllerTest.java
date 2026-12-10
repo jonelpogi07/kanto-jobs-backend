@@ -570,6 +570,23 @@ class JobControllerTest {
     }
 
     @Test
+    void inviteToPastDueGigIsRefused() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        JobController controller = controllerWith(jobRepository, mock(ApplicationRepository.class),
+            mock(UserRepository.class), currentUser, mock(SystemSettingsService.class));
+        JobPost pastDue = JobPost.builder().id(26L).poster(User.builder().id(21L).build())
+            .scheduledAt(java.time.LocalDateTime.now().minusHours(2)).status(JobStatus.OPEN).build();
+        when(currentUser.requireNonAdmin()).thenReturn(User.builder().id(21L).build());
+        when(jobRepository.findByIdForUpdate(26L)).thenReturn(Optional.of(pastDue));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+            () -> controller.inviteGigster(26L, Map.of("id", 31L)));
+
+        assertEquals(409, error.getStatusCode().value());
+    }
+
+    @Test
     void nearbyMatchesBarangayAndCity() {
         UserRepository userRepository = mock(UserRepository.class);
         JobController controller = controllerWith(mock(JobPostRepository.class), mock(ApplicationRepository.class),

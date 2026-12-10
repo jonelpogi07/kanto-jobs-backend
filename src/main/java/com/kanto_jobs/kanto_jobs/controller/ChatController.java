@@ -133,6 +133,33 @@ public class ChatController {
             }
         }
         
+        // Gig-level system threads: closed-gig notices for the poster
+        for (JobPost j : jobRepo.findByPosterIdAndStatus(u.getId(), JobStatus.CANCELLED)) {
+            long threadId = com.kanto_jobs.kanto_jobs.service.ChatNotificationService.gigThreadId(j.getId());
+            ChatMessage last = msgRepo.findTop1ByThreadIdOrderByCreatedAtDescIdDesc(threadId);
+            if (last == null) continue;
+            ChatThreadDTO t = new ChatThreadDTO();
+            t.setId(threadId);
+            t.setJobId(j.getId());
+            t.setJobTitle(j.getTitle());
+            t.setJobStatus(j.getStatus());
+            t.setPosterId(u.getId());
+            UserSummaryDTO ou = new UserSummaryDTO();
+            ou.setId(0L);
+            ou.setFullName("Kanto-Jobs");
+            ou.setPhoneVerified(false);
+            ou.setRatingAverage(0.0);
+            ou.setRatingCount(0);
+            ou.setCompletedGigs(0);
+            t.setOtherUser(ou);
+            t.setLastMessage(last.getBody());
+            t.setLastMessageAt(last.getCreatedAt());
+            t.setUnreadCount((int) msgRepo.countByThreadIdAndReadAtIsNullAndSenderIdNot(threadId, u.getId()));
+            t.setUpdatedAt(last.getCreatedAt());
+            t.setHasReportNotice(true);
+            threads.add(t);
+        }
+
         return threads;
     }
 
@@ -198,6 +225,10 @@ public class ChatController {
     public ChatMessageDTO send(@PathVariable Long threadId,
                                @jakarta.validation.Valid @RequestBody com.kanto_jobs.kanto_jobs.dto.SendMessageRequest body) {
         User u = currentUser.requireNonAdmin();
+        if (com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isGigThread(threadId)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN, "System notifications can't be replied to");
+        }
         Application application = requireParticipant(threadId, u);
         requireScreeningUnlockedForPoster(application, u);
         if (application != null && !accessService.canChat(application)) {
@@ -258,6 +289,14 @@ public class ChatController {
                     org.springframework.http.HttpStatus.FORBIDDEN, "Not a participant in this thread");
             }
             return application;
+        }
+        if (com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isGigThread(threadId)) {
+            long jobId = -threadId - com.kanto_jobs.kanto_jobs.service.ChatNotificationService.GIG_THREAD_BASE;
+            if (!jobRepo.findById(jobId).orElseThrow().getPoster().getId().equals(user.getId())) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Not a participant in this thread");
+            }
+            return null;
         }
         Report report = reportRepo.findById(-threadId).orElseThrow();
         boolean participant = report.getReporter().getId().equals(user.getId())

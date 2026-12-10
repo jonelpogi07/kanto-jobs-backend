@@ -620,6 +620,7 @@ public class JobController {
     } else if (!canView(j)) {
         throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
+    if (j.getTricycleMode() == null) requireNotPastDue(j);
     Application existing = applicationRepo.findFirstByJobIdAndApplicantIdAndStatusInOrderByCreatedAtDesc(
             id,
             u.getId(),
@@ -642,6 +643,13 @@ public class JobController {
         jobRepo.save(j);
         chatNotificationService.postApplicationNotice(a);
         return toApplicationDto(a);
+    }
+
+    /** A gig whose scheduled time has passed is hidden from the feed, so it also stops taking pitches and invites. */
+    private static void requireNotPastDue(JobPost j) {
+        if (j.getScheduledAt() != null && j.getScheduledAt().isBefore(ManilaTime.now())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This gig's scheduled time has already passed");
+        }
     }
 
     /** Optional price the gigster asks for; blank means "at the posted budget". */
@@ -718,6 +726,7 @@ public class JobController {
         if (j.getTricycleMode() != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tricycle gigs can't be sent to gigsters");
         }
+        requireNotPastDue(j);
         // A direct booking already belongs to one gigster; it is not a gig to invite others to.
         if (j.getVisibility() == GigVisibility.DIRECT) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,

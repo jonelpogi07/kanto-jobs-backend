@@ -23,6 +23,13 @@ import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 @Service
 @RequiredArgsConstructor
 public class ChatNotificationService {
+    /** Gig-level system threads for the poster use ids at or below -GIG_THREAD_BASE; report threads use -reportId. */
+    public static final long GIG_THREAD_BASE = 1_000_000_000L;
+
+    public static long gigThreadId(Long jobId) { return -(GIG_THREAD_BASE + jobId); }
+
+    public static boolean isGigThread(Long threadId) { return threadId != null && threadId <= -GIG_THREAD_BASE; }
+
     private final ChatMessageRepository msgRepo;
     private final ObjectMapper objectMapper;
 
@@ -243,6 +250,29 @@ public class ChatNotificationService {
         data.put("jobTitle", jobTitle);
         String body = gigster.getFirstName() + " " + gigster.getLastName() + " withdrew from \"" + jobTitle + "\".";
         save(threadId, body, MessageType.SYSTEM, data);
+    }
+
+    /** System notice for the poster of a gig that was closed because its scheduled time passed (works with no applicants). */
+    @Transactional
+    public void postGigExpiredNoticeToPoster(JobPost job) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventKey", "gig-expired-poster:" + job.getId());
+        data.put("jobId", job.getId());
+        data.put("jobTitle", job.getTitle());
+        saveSystemEvent(gigThreadId(job.getId()),
+            "\"" + job.getTitle() + "\" was closed because its scheduled time has passed.", data);
+    }
+
+    /** Tells everyone in an application thread that the gig was closed because its scheduled time passed. */
+    @Transactional
+    public void postGigExpiredNotice(Application application) {
+        JobPost job = application.getJob();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventKey", "gig-expired:" + application.getId());
+        data.put("jobId", job.getId());
+        data.put("jobTitle", job.getTitle());
+        saveSystemEvent(application.getId(),
+            "\"" + job.getTitle() + "\" was closed because its scheduled time has passed.", data);
     }
 
     private void save(Long threadId, String body, MessageType type, Map<String, Object> data) {

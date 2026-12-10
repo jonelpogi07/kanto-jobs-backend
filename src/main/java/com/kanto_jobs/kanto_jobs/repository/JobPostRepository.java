@@ -17,6 +17,11 @@ import java.util.Optional;
 import jakarta.persistence.LockModeType;
 
 public interface JobPostRepository extends JpaRepository<JobPost, Long> {
+    List<JobPost> findByPosterIdAndStatus(Long posterId, JobStatus status);
+
+    /** Open, non-tricycle gigs whose scheduled time has passed; ExpiredGigService closes these. */
+    List<JobPost> findByStatusAndTricycleModeIsNullAndScheduledAtBefore(JobStatus status, LocalDateTime before);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT j FROM JobPost j WHERE j.id = :jobId")
     Optional<JobPost> findByIdForUpdate(@Param("jobId") Long jobId);
