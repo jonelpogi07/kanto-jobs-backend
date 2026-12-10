@@ -94,7 +94,7 @@ public class PropertyController {
     @Transactional
     public RoomTypeDTO updateRoom(@PathVariable Long id, @PathVariable Long roomId,
                                   @Valid @RequestBody RoomTypeRequest request) {
-        RoomType room = roomRepo.findByIdForUpdate(getOwnedRoom(id, roomId).getId()).orElseThrow();
+        RoomType room = getOwnedRoomForUpdate(id, roomId);
         validate(request);
         LocalDate today = ManilaTime.today();
         if (Boolean.FALSE.equals(request.getIsActive())) {
@@ -135,7 +135,7 @@ public class PropertyController {
     @Transactional
     public RoomBlockDTO createBlock(@PathVariable Long id, @PathVariable Long roomId,
                                     @Valid @RequestBody RoomBlockRequest request) {
-        RoomType room = roomRepo.findByIdForUpdate(getOwnedRoom(id, roomId).getId()).orElseThrow();
+        RoomType room = getOwnedRoomForUpdate(id, roomId);
         if (!request.getStartDate().isBefore(request.getEndDate())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "startDate must be before endDate");
         }
@@ -187,6 +187,15 @@ public class PropertyController {
         return roomRepo.findById(roomId)
                 .filter(r -> r.getProperty().getId().equals(id))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    /** Lock first so room state read afterwards is fresh, then check owner and membership on the locked entity. */
+    private RoomType getOwnedRoomForUpdate(Long id, Long roomId) {
+        RoomType room = roomRepo.findByIdForUpdate(roomId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        getOwnedProperty(id);
+        if (!room.getProperty().getId().equals(id)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return room;
     }
 
     private static void requireNoFutureBookings(boolean hasFuture) {

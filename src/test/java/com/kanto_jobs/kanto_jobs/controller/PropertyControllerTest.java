@@ -193,10 +193,39 @@ class PropertyControllerTest {
     }
 
     @Test
-    void updateRoomOfAnotherPropertyIs404WithoutLocking() {
+    void updateRoomOfAnotherPropertyIs404AndNothingIsWritten() {
         asOwner();
         room.setProperty(Property.builder().id(4L).owner(owner).build());
         assertStatus(HttpStatus.NOT_FOUND, () -> controller.updateRoom(3L, 5L, roomReq(2, null)));
-        verify(roomRepo, never()).findByIdForUpdate(anyLong());
+        verify(roomRepo, never()).save(any());
+        verify(availability, never()).maxHeld(any(), any(), any());
+    }
+
+    @Test
+    void nonOwnerUpdateRoomAndCreateBlockAre403AndLockComesFirst() {
+        asOwner();
+        when(currentUser.requireNonAdmin()).thenReturn(User.builder().id(99L).build());
+        RoomBlockRequest b = new RoomBlockRequest();
+        b.setStartDate(today.plusDays(2));
+        b.setEndDate(today.plusDays(4));
+        b.setUnits(1);
+        assertStatus(HttpStatus.FORBIDDEN, () -> controller.updateRoom(3L, 5L, roomReq(2, null)));
+        assertStatus(HttpStatus.FORBIDDEN, () -> controller.createBlock(3L, 5L, b));
+        verify(roomRepo, times(2)).findByIdForUpdate(5L); // lock-first, then ownership check
+        verify(roomRepo, never()).findById(anyLong());    // no pre-lock load that could go stale
+        verify(roomRepo, never()).save(any());
+        verify(blockRepo, never()).save(any());
+    }
+
+    @Test
+    void createBlockOfAnotherPropertyIs404() {
+        asOwner();
+        room.setProperty(Property.builder().id(4L).owner(owner).build());
+        RoomBlockRequest b = new RoomBlockRequest();
+        b.setStartDate(today.plusDays(2));
+        b.setEndDate(today.plusDays(4));
+        b.setUnits(1);
+        assertStatus(HttpStatus.NOT_FOUND, () -> controller.createBlock(3L, 5L, b));
+        verify(blockRepo, never()).save(any());
     }
 }
