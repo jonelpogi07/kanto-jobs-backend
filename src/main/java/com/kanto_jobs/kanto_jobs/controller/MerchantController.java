@@ -97,7 +97,6 @@ public class MerchantController {
                 .isOpen(request.getIsOpen() != null ? request.getIsOpen() : true)
                 .prepTimeMin(request.getPrepTimeMin() != null ? request.getPrepTimeMin() : 15)
                 .prepTimeMax(request.getPrepTimeMax() != null ? request.getPrepTimeMax() : 20)
-                .gigPostCost(request.getGigPostCost())
                 .lat(request.getLat())
                 .lng(request.getLng())
                 .build();

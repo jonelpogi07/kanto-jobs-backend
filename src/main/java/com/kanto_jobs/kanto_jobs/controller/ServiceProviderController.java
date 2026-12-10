@@ -89,7 +89,6 @@ public class ServiceProviderController {
                 .isAvailable(request.getIsAvailable() != null ? request.getIsAvailable() : true)
                 .responseTimeEstimate(request.getResponseTimeEstimate())
                 .startingRate(request.getStartingRate() != null ? request.getStartingRate() : 350.0)
-                .gigPostCost(request.getGigPostCost())
                 .lat(request.getLat())
                 .lng(request.getLng())
                 .build();
