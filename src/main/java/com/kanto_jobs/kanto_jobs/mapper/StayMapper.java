@@ -9,6 +9,14 @@ import java.time.temporal.ChronoUnit;
 public final class StayMapper {
     private StayMapper() {}
 
+    /** Admin moderation cancels store no canceller, so CANCELLED with a null cancelledBy means ADMIN. */
+    public static String cancelledBy(StayBooking b) {
+        if (b.getStatus() != StayStatus.CANCELLED) return null;
+        User c = b.getCancelledBy();
+        if (c == null) return "ADMIN";
+        return c.getId().equals(b.getProperty().getOwner().getId()) ? "OWNER" : "GUEST";
+    }
+
     public static StayBookingDTO toDto(StayBooking b) {
         Property p = b.getProperty();
         User g = b.getGuest();
@@ -36,6 +44,7 @@ public final class StayMapper {
                 .totalPrice(b.getTotalPrice())
                 .paymentMethod(b.getPaymentMethod())
                 .cancelReason(b.getCancelReason())
+                .cancelledBy(cancelledBy(b))
                 .cancelledByOwner(b.getCancelledBy() != null && b.getCancelledBy().getId().equals(ownerId))
                 .threadId(ChatNotificationService.stayThreadId(b.getId()))
                 .createdAt(b.getCreatedAt())

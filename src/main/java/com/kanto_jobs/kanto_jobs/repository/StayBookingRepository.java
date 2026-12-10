@@ -38,6 +38,10 @@ public interface StayBookingRepository extends JpaRepository<StayBooking, Long> 
 
     List<StayBooking> findByGuestIdOrderByCheckInDesc(Long guestId);
 
+    List<StayBooking> findByGuestIdOrderByCheckInDesc(Long guestId, org.springframework.data.domain.Pageable pageable);
+
+    List<StayBooking> findByPropertyOwnerIdOrderByCheckInDesc(Long ownerId, org.springframework.data.domain.Pageable pageable);
+
     List<StayBooking> findByPropertyOwnerIdOrderByCheckInAsc(Long ownerId);
 
     @Query("SELECT b.status, COUNT(b) FROM StayBooking b GROUP BY b.status")

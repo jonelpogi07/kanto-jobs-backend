@@ -4,6 +4,8 @@ import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.repository.StayBookingRepository;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +26,7 @@ public class StayAutoCompleteStep {
     private final UserRepository userRepo;
     private final GigCoinLedgerService gigCoinLedgerService;
     private final ChatNotificationService chatNotifications;
+    private final EntityManager entityManager;
 
     /** Locks the booking first, skips it unless still open, completes and charges. Returns true if it completed it. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -55,6 +58,8 @@ public class StayAutoCompleteStep {
         if (fee <= 0) return;
         User owner = userRepo.findByIdForUpdate(booking.getProperty().getOwner().getId()).orElse(null);
         if (owner == null) return;
+        // open-in-view may have handed back a stale managed owner; re-read the committed row under the lock.
+        entityManager.refresh(owner, LockModeType.PESSIMISTIC_WRITE);
         // Same as gig completion: take what is there and still complete. Never ask the ledger for more than the
         // balance, because its exception would mark the shared transaction rollback-only.
         int balance = owner.getGigCoins() == null ? 0 : owner.getGigCoins();

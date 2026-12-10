@@ -161,6 +161,7 @@ public class AdminPropertyController {
                 .totalPrice(b.getTotalPrice())
                 .paymentMethod(b.getPaymentMethod())
                 .cancelReason(b.getCancelReason())
+                .cancelledBy(com.kanto_jobs.kanto_jobs.mapper.StayMapper.cancelledBy(b))
                 .cancelledByOwner(b.getCancelledBy() != null && b.getCancelledBy().getId().equals(p.getOwner().getId()))
                 .createdAt(b.getCreatedAt())
                 .build();

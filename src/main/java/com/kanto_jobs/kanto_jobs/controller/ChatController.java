@@ -135,8 +135,13 @@ public class ChatController {
         }
         
         // Stay threads: a booking's own conversation, shown to the guest and the property owner
-        List<StayBooking> stays = new ArrayList<>(stayRepo.findByGuestIdOrderByCheckInDesc(u.getId()));
-        stays.addAll(stayRepo.findByPropertyOwnerIdOrderByCheckInAsc(u.getId()));
+        // shortcut: only the 100 most recent stays get a thread (last message/unread are still per-thread queries);
+        // add paging or a grouped query if a user legitimately has more.
+        org.springframework.data.domain.Pageable recent = org.springframework.data.domain.PageRequest.of(0, 100);
+        List<StayBooking> stays = new ArrayList<>(stayRepo.findByGuestIdOrderByCheckInDesc(u.getId(), recent));
+        stays.addAll(stayRepo.findByPropertyOwnerIdOrderByCheckInDesc(u.getId(), recent));
+        stays.sort(java.util.Comparator.comparing(StayBooking::getCheckIn).reversed());
+        if (stays.size() > 100) stays = new ArrayList<>(stays.subList(0, 100));
         for (StayBooking b : stays) {
             long threadId = com.kanto_jobs.kanto_jobs.service.ChatNotificationService.stayThreadId(b.getId());
             ChatMessage last = msgRepo.findTop1ByThreadIdOrderByCreatedAtDescIdDesc(threadId);

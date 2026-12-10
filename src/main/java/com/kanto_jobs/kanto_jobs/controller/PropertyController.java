@@ -62,8 +62,10 @@ public class PropertyController {
             return propertyRepo.search(clean(q), type, clean(city), clean(barangay), pageable)
                     .map(p -> publicDto(p, null, null));
         }
-        // shortcut: availability is filtered in memory over every match; move it into SQL if listings reach the hundreds.
-        List<PropertyDTO> hits = propertyRepo.search(clean(q), type, clean(city), clean(barangay), Pageable.unpaged(pageable.getSort()))
+        // shortcut: availability is filtered in memory over at most 200 candidates (name, id order), so later matches
+        // can be missed; move it into SQL if listings reach the hundreds.
+        List<PropertyDTO> hits = propertyRepo.search(clean(q), type, clean(city), clean(barangay),
+                        PageRequest.of(0, 200, Sort.by(Sort.Order.asc("name"), Sort.Order.asc("id"))))
                 .stream()
                 .map(p -> publicDto(p, dated ? checkIn : null, dated ? checkOut : null))
                 .filter(d -> d.getRooms().stream().anyMatch(r -> (guests == null || r.getMaxGuests() >= guests)

@@ -23,7 +23,8 @@ class StayLifecycleServiceTest {
     private final UserRepository userRepo = mock(UserRepository.class);
     private final GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
     private final ChatNotificationService chat = mock(ChatNotificationService.class);
-    private final StayAutoCompleteStep step = new StayAutoCompleteStep(bookingRepo, userRepo, ledger, chat);
+    private final jakarta.persistence.EntityManager em = mock(jakarta.persistence.EntityManager.class);
+    private final StayAutoCompleteStep step = new StayAutoCompleteStep(bookingRepo, userRepo, ledger, chat, em);
     private final StayLifecycleService service = new StayLifecycleService(bookingRepo, chat, step);
 
     private static final LocalDate TODAY = ManilaTime.today();
@@ -183,6 +184,16 @@ class StayLifecycleServiceTest {
     }
 
     @Test
+    void feeIsChargedAgainstTheBalanceRefreshedUnderLock() {
+        checkedInAndDue();
+        balance(50); // stale managed value
+        doAnswer(i -> { owner.setGigCoins(3); return null; }).when(em)
+                .refresh(owner, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        service.complete(owner, 12L);
+        verify(ledger).debitUser(eq(owner), eq(3), eq(TransactionType.COMPLETION_DEDUCTION_STAY), anyString(), isNull(), eq("system"));
+    }
+
+    @Test
     void completeLocksFirstAndNeverUsesPlainFindById() {
         checkedInAndDue();
         balance(50);
@@ -308,5 +319,17 @@ class StayLifecycleServiceTest {
         assertNull(first.getCancelledBy());
         assertNotNull(first.getCancelledAt());
         verify(chat).postStayNotice(eq(first), contains("admin"));
+    }
+
+    @Test
+    void cancelledByIsDerivedFromTheStoredCanceller() {
+        User guest = booking.getGuest();
+        assertNull(com.kanto_jobs.kanto_jobs.mapper.StayMapper.cancelledBy(booking));
+        booking.setStatus(StayStatus.CANCELLED);
+        assertEquals("ADMIN", com.kanto_jobs.kanto_jobs.mapper.StayMapper.cancelledBy(booking));
+        booking.setCancelledBy(guest);
+        assertEquals("GUEST", com.kanto_jobs.kanto_jobs.mapper.StayMapper.cancelledBy(booking));
+        booking.setCancelledBy(owner);
+        assertEquals("OWNER", com.kanto_jobs.kanto_jobs.mapper.StayMapper.cancelledBy(booking));
     }
 }

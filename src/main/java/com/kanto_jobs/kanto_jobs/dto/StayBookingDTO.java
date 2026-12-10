@@ -28,6 +28,8 @@ public class StayBookingDTO {
     private PaymentMethod paymentMethod;
     private String cancelReason;
     private Boolean cancelledByOwner;
+    /** GUEST, OWNER or ADMIN when status is CANCELLED, else null. */
+    private String cancelledBy;
     private Long threadId;
     private LocalDateTime createdAt;
 
