@@ -32,6 +32,12 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void oversizeUploadIsPayloadTooLarge() {
+        var res = handler.tooLarge(new org.springframework.web.multipart.MaxUploadSizeExceededException(8L * 1024 * 1024), new MockHttpServletRequest());
+        assertEquals(413, res.getStatusCode().value());
+    }
+
+    @Test
     void missingEntityIsNotFound() {
         var res = handler.notFound(new NoSuchElementException(), new MockHttpServletRequest());
         assertEquals(404, res.getStatusCode().value());

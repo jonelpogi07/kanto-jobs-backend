@@ -23,6 +23,7 @@ public interface GigcoinTopupRequestRepository extends JpaRepository<GigcoinTopu
     @Query("SELECT t FROM GigcoinTopupRequest t WHERE (:status = 'ALL' OR t.status = :status) ORDER BY t.createdAt DESC, t.id DESC")
     Page<GigcoinTopupRequest> findByStatus(@Param("status") TopupStatus status, Pageable pageable);
 
+    @Query("SELECT COUNT(t) > 0 FROM GigcoinTopupRequest t WHERE LOWER(t.referenceNumber) = LOWER(:referenceNumber) AND t.status IN :statuses")
     boolean existsByReferenceNumberAndStatusIn(@Param("referenceNumber") String referenceNumber,
-                                               List<TopupStatus> statuses);
+                                               @Param("statuses") List<TopupStatus> statuses);
 }

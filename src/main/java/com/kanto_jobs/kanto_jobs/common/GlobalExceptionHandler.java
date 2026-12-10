@@ -51,6 +51,11 @@ public class GlobalExceptionHandler {
         return handle(new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED), req);
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String,Object>> tooLarge(org.springframework.web.multipart.MaxUploadSizeExceededException ex, HttpServletRequest req) {
+        return handle(new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "File too large (max 8 MB)"), req);
+    }
+
     @ExceptionHandler(java.util.NoSuchElementException.class)
     public ResponseEntity<Map<String,Object>> notFound(java.util.NoSuchElementException ex, HttpServletRequest req) {
         return handle(new ResponseStatusException(HttpStatus.NOT_FOUND), req);
