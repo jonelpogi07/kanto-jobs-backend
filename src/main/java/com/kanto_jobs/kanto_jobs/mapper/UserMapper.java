@@ -27,6 +27,8 @@ public final class UserMapper {
         d.setRateType(u.getRateType());
         d.setAvailableDays(u.getAvailableDays());
         d.setCompletedGigs(u.getCompletedGigs());
+        d.setRatingAverage(u.getRatingAverage() != null ? u.getRatingAverage() : 0.0);
+        d.setRatingCount(u.getRatingCount() != null ? u.getRatingCount() : 0);
         d.setIsNegotiable(u.getIsNegotiable());
         d.setPhoneVerified(u.getPhoneVerified());
         return d;

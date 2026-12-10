@@ -28,6 +28,8 @@ public class UserDTO {
     private List<String> skills;
     private List<String> availableDays;
     private Integer completedGigs;
+    private Double ratingAverage;
+    private Integer ratingCount;
     private Boolean isNegotiable;
     private Boolean phoneVerified;
     // Only populated on /users/me responses; never on public profiles.
