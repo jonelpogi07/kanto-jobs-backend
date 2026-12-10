@@ -1,7 +1,9 @@
 package com.kanto_jobs.kanto_jobs.mapper;
 
+import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.domain.ServicePackage;
 import com.kanto_jobs.kanto_jobs.domain.ServiceProvider;
+import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.dto.ServicePackageDTO;
 import com.kanto_jobs.kanto_jobs.dto.ServiceProviderDTO;
 
@@ -12,6 +14,10 @@ public final class ServiceProviderMapper {
     private ServiceProviderMapper() {}
 
     public static ServiceProviderDTO toDto(ServiceProvider provider, boolean includePackages) {
+        return toDto(provider, includePackages, null);
+    }
+
+    public static ServiceProviderDTO toDto(ServiceProvider provider, boolean includePackages, User viewer) {
         List<ServicePackageDTO> packages = includePackages
                 ? provider.getPackages().stream()
                     .sorted(Comparator.comparing(ServicePackage::getSortOrder, Comparator.nullsLast(Integer::compareTo))
@@ -39,6 +45,8 @@ public final class ServiceProviderMapper {
                 .createdAt(provider.getCreatedAt())
                 .updatedAt(provider.getUpdatedAt())
                 .packages(packages)
+                .distanceKm(viewer == null ? null
+                        : GeoUtil.roundedKm(viewer.getHomeLat(), viewer.getHomeLng(), provider.getLat(), provider.getLng()))
                 .build();
     }
 
