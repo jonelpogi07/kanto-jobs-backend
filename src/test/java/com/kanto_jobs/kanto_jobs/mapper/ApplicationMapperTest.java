@@ -1,0 +1,32 @@
+package com.kanto_jobs.kanto_jobs.mapper;
+
+import com.kanto_jobs.kanto_jobs.domain.Application;
+import com.kanto_jobs.kanto_jobs.domain.ApplicationStatus;
+import com.kanto_jobs.kanto_jobs.domain.JobPost;
+import com.kanto_jobs.kanto_jobs.domain.User;
+import com.kanto_jobs.kanto_jobs.dto.ApplicationDTO;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ApplicationMapperTest {
+
+    private static ApplicationDTO mapWithStatus(ApplicationStatus status) {
+        User poster = User.builder().id(21L).firstName("Jonel").lastName("Ramos").phone("09170000001").build();
+        User gigster = User.builder().id(40L).firstName("Ana").lastName("Cruz").phone("09170000002").build();
+        JobPost job = JobPost.builder().id(9L).title("Fix the tap").poster(poster).build();
+        return ApplicationMapper.toDto(Application.builder().id(77L).job(job).applicant(gigster).status(status).build());
+    }
+
+    @Test
+    void contactOnlyAfterAccept() {
+        for (ApplicationStatus s : new ApplicationStatus[] { ApplicationStatus.SCREENING, ApplicationStatus.OFFERED }) {
+            ApplicationDTO dto = mapWithStatus(s);
+            assertNull(dto.getApplicantContact(), s + " applicant contact");
+            assertNull(dto.getPosterContact(), s + " poster contact");
+        }
+        ApplicationDTO accepted = mapWithStatus(ApplicationStatus.ACCEPTED);
+        assertEquals("09170000002", accepted.getApplicantContact().getPhoneNumber());
+        assertEquals("09170000001", accepted.getPosterContact().getPhoneNumber());
+    }
+}

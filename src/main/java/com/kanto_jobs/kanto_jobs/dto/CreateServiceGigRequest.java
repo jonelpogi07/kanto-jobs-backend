@@ -18,6 +18,9 @@ public class CreateServiceGigRequest {
     @NotBlank private String barangay;
     @NotBlank private String city;
     private String landmark;
+    /** Venue pin: where the service happens. Defaults to the poster's home pin. */
+    private Double locationLat;
+    private Double locationLng;
     @NotNull private JobTiming timing;
     private LocalDateTime scheduledAt;
     private String estimatedDuration;

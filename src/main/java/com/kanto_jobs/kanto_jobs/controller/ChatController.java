@@ -29,6 +29,7 @@ public class ChatController {
     private final CurrentUser currentUser;
     private final ReportService reportService;
     private final ObjectMapper objectMapper;
+    private final com.kanto_jobs.kanto_jobs.service.ApplicationAccessService accessService;
 
     @GetMapping("/threads")
     public List<ChatThreadDTO> threads() {
@@ -199,11 +200,9 @@ public class ChatController {
         User u = currentUser.requireNonAdmin();
         Application application = requireParticipant(threadId, u);
         requireScreeningUnlockedForPoster(application, u);
-        if (application != null
-                && application.getStatus() != ApplicationStatus.SCREENING
-                && application.getStatus() != ApplicationStatus.ACCEPTED) {
+        if (application != null && !accessService.canChat(application)) {
             throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.FORBIDDEN, "Chat only available when application is SCREENING or ACCEPTED");
+                org.springframework.http.HttpStatus.FORBIDDEN, "Chat opens once the client screens your application");
         }
         
         ChatMessage m = ChatMessage.builder().threadId(threadId).sender(u).body(body.getBody().trim()).build();

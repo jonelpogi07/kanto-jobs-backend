@@ -39,7 +39,8 @@ public class AuthController {
         int freeCoins = systemSettingsService.getNewAccountFreeGigCoins();
         User u = User.builder().email(req.getEmail()).password(passwordEncoder.encode(req.getPassword()))
             .firstName(req.getFirstName()).lastName(req.getLastName()).phone(req.getPhone())
-            .barangay(req.getBarangay()).city(req.getCity()).gigCoins(freeCoins).build();
+            .barangay(req.getBarangay()).city(req.getCity())
+            .gigCoins(freeCoins).build();
         userRepository.save(u);
         gigCoinLedgerService.creditUser(u, freeCoins, TransactionType.SIGNUP_BONUS,
             "Welcome bonus: " + freeCoins + " free GigCoins", null, "system");

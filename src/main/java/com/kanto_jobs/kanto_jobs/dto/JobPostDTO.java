@@ -41,6 +41,8 @@ public class JobPostDTO {
     private Integer screeningFeePaid;
     private LocalDateTime screeningUnlockedAt;
     private TricycleMode tricycleMode;
+    /** Gig pin. Returned only to people who may see pins. */
+    private PinDTO location;
     private PinDTO pickup;
     private PinDTO dropoff;
     private DispatchStage dispatchStage;

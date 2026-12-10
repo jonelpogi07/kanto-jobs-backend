@@ -2,6 +2,7 @@ package com.kanto_jobs.kanto_jobs.controller;
 
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
+import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
 import com.kanto_jobs.kanto_jobs.mapper.ApplicationMapper;
@@ -26,6 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -157,11 +159,14 @@ public class JobController {
         }
         validateImages(req.getImages());
         log.info("Creating gig with {} image(s)", req.getImages() != null ? req.getImages().size() : 0);
-        
+        PinDTO venue = resolveVenuePin(req.getLocationLat(), req.getLocationLng(), u);
+
         JobPost j = JobPost.builder()
             .title(req.getTitle()).description(req.getDescription()).category(req.getCategory())
             .compensationType(req.getCompensationType()).amount(req.getAmount()).paymentMethods(req.getPaymentMethods())
             .barangay(req.getBarangay()).city(req.getCity()).landmark(req.getLandmark())
+            .locationLat(venue == null ? null : venue.getLat())
+            .locationLng(venue == null ? null : venue.getLng())
             .timing(req.getTiming())
             .scheduledAt(req.getScheduledAt()).estimatedDuration(req.getEstimatedDuration())
             .images(req.getImages()).isNegotiable(req.getIsNegotiable())
@@ -289,6 +294,7 @@ public class JobController {
             ? JobCategory.CLEANING : JobCategory.HOME_REPAIR;
         String packageNames = selectedPackages.stream().map(OrderItem::getProductName).collect(Collectors.joining(", "));
         String title = truncateTitle(provider.getName() + ": " + packageNames);
+        PinDTO venue = resolveVenuePin(req.getLocationLat(), req.getLocationLng(), poster);
         JobPost job = JobPost.builder()
             .title(title)
             .description("Direct service booking with " + provider.getName() + ".")
@@ -307,6 +313,8 @@ public class JobController {
             .status(JobStatus.OPEN)
             .sourceType(GigSourceType.SERVICE)
             .visibility(GigVisibility.DIRECT)
+            .locationLat(venue == null ? null : venue.getLat())
+            .locationLng(venue == null ? null : venue.getLng())
             .targetProviderId(provider.getId())
             .gigPostCost(postCost)
             .isScreened(true)
@@ -373,6 +381,7 @@ public class JobController {
                 "You already have an open booking for this service with " + gigsterName);
         }
         String serviceNames = selectedServices.stream().map(OrderItem::getProductName).collect(Collectors.joining(", "));
+        PinDTO venue = resolveVenuePin(req.getLocationLat(), req.getLocationLng(), poster);
         JobPost job = JobPost.builder()
             .title(truncateTitle(gigsterName + ": " + serviceNames))
             .description("Direct booking with " + gigsterName + ".")
@@ -383,6 +392,8 @@ public class JobController {
             .barangay(req.getBarangay().trim())
             .city(req.getCity().trim())
             .landmark(req.getLandmark())
+            .locationLat(venue == null ? null : venue.getLat())
+            .locationLng(venue == null ? null : venue.getLng())
             .timing(req.getTiming())
             .scheduledAt(req.getScheduledAt())
             .estimatedDuration(req.getEstimatedDuration())
@@ -463,9 +474,28 @@ public class JobController {
         validateImages(req.getImages());
         log.info("Updating gig id={} with {} image(s)", id, req.getImages() != null ? req.getImages().size() : 0);
         j.setImages(req.getImages()); j.setIsNegotiable(req.getIsNegotiable());
+        applyVenueEdit(j, req);
         j.setUpdatedAt(ManilaTime.now());
         jobRepo.save(j);
         return toDto(j);
+    }
+
+    /** The place is fixed once someone applies; omitting both fields keeps the stored place. */
+    private void applyVenueEdit(JobPost j, UpdateJobPostRequest req) {
+        boolean clear = Boolean.TRUE.equals(req.getNoVenue());
+        boolean set = req.getLocationLat() != null || req.getLocationLng() != null;
+        if (!clear && !set) return;
+        if (j.getApplicantCount() != null && j.getApplicantCount() > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This gig already has applicants");
+        }
+        if (clear) {
+            j.setLocationLat(null);
+            j.setLocationLng(null);
+            return;
+        }
+        GeoUtil.requireValidPin(req.getLocationLat(), req.getLocationLng(), true);
+        j.setLocationLat(req.getLocationLat());
+        j.setLocationLng(req.getLocationLng());
     }
 
     @GetMapping("/mine")
@@ -732,19 +762,21 @@ public class JobController {
         User current = currentUser.getOrNull();
         Long currentUserId = current != null ? current.getId() : -1L;
         boolean anyLocation = Boolean.TRUE.equals(req.getAnyLocation());
-        String barangay = anyLocation ? "" : req.getBarangay() != null ? req.getBarangay()
-            : (current != null ? current.getBarangay() : null);
-        String city = anyLocation ? "" : req.getCity() != null ? req.getCity()
-            : (current != null ? current.getCity() : null);
-        if (!anyLocation && (barangay == null || barangay.isBlank() || city == null || city.isBlank())) {
-            return new SearchNearbyGigstersResponse(List.of(), 0);
+
+        List<User> users;
+        if (anyLocation) {
+            users = userRepo.findNearbyByBarangayAndCity("", "", currentUserId, true);
+        } else {
+            String barangay = req.getBarangay() != null ? req.getBarangay()
+                : (current != null ? current.getBarangay() : null);
+            String city = req.getCity() != null ? req.getCity()
+                : (current != null ? current.getCity() : null);
+            if (barangay == null || barangay.isBlank() || city == null || city.isBlank()) {
+                return new SearchNearbyGigstersResponse(List.of(), 0);
+            }
+            users = userRepo.findNearbyByBarangayAndCity(barangay, city, currentUserId, false);
         }
-        List<User> users = userRepo.findNearbyByBarangayAndCity(
-                barangay != null ? barangay : "",
-                city != null ? city : "",
-                currentUserId,
-                anyLocation
-            );
+
         Map<Long, List<GigsterService>> servicesByOwner = users.isEmpty() ? Map.of()
             : gigsterServiceRepo.findByOwnerIdInAndIsActiveTrueOrderBySortOrderAscIdAsc(
                     users.stream().map(User::getId).toList())
@@ -756,12 +788,23 @@ public class JobController {
                     && service.getSkill().name().equals(normalizeCategoryToken(req.getCategory()))))
             .map(u -> {
                 List<GigsterService> services = servicesByOwner.getOrDefault(u.getId(), List.of());
-                return toNearbyGigsterDto(u,
+                NearbyGigsterDTO dto = toNearbyGigsterDto(u,
                     services.stream().map(GigsterServiceMapper::toDto).toList(),
                     GigsterServiceMapper.skillNames(services));
+                return dto;
             })
             .collect(Collectors.toList());
         return new SearchNearbyGigstersResponse(gigsters, gigsters.size());
+    }
+
+    /** Venue pin: the request wins, then the poster's home pin, then no venue. */
+    private PinDTO resolveVenuePin(Double lat, Double lng, User poster) {
+        GeoUtil.requireValidPin(lat, lng, false);
+        if (lat != null) return new PinDTO(lat, lng, null);
+        if (poster.getHomeLat() != null && poster.getHomeLng() != null) {
+            return new PinDTO(poster.getHomeLat(), poster.getHomeLng(), null);
+        }
+        return null;
     }
 
     /** Tolerates legacy labels like "Errands & Delivery" or "beauty grooming". */
@@ -954,6 +997,7 @@ public class JobController {
         }
         
         boolean seesPins = j.getTricycleMode() != null && canSeePins(j, viewer);
+        boolean seesVenue = j.getLocationLat() != null && canSeeVenue(j, viewer);
         return JobPostDTO.builder().id(j.getId()).title(j.getTitle()).description(j.getDescription())
             .category(j.getCategory()).compensationType(j.getCompensationType()).amount(j.getAmount())
             .paymentMethods(j.getPaymentMethods()).barangay(j.getBarangay()).city(j.getCity()).landmark(j.getLandmark())
@@ -973,6 +1017,7 @@ public class JobController {
             .screeningFeePaid(j.getScreeningFeePaid())
             .screeningUnlockedAt(j.getScreeningUnlockedAt())
             .tricycleMode(j.getTricycleMode())
+            .location(seesVenue ? new PinDTO(j.getLocationLat(), j.getLocationLng(), null) : null)
             .pickup(seesPins ? new PinDTO(j.getPickupLat(), j.getPickupLng(), j.getPickupLabel()) : null)
             .dropoff(seesPins ? new PinDTO(j.getDropoffLat(), j.getDropoffLng(), j.getDropoffLabel()) : null)
             .dispatchStage(j.getDispatchStage())
@@ -987,5 +1032,18 @@ public class JobController {
         if (applicationRepo.existsByJobIdAndApplicantId(j.getId(), viewer.getId())) return true;
         return accessService.activeDriver(viewer)
             .map(d -> accessService.isOfferedTo(j, d.getToda().getId())).orElse(false);
+    }
+
+    /**
+     * The exact venue is for the poster, an admin, and the gigster or provider whose
+     * application was accepted by both sides (set only in ApplicationController.hire).
+     */
+    private boolean canSeeVenue(JobPost j, User viewer) {
+        if (viewer == null) return false;
+        if (viewer.getRole() == Role.ADMIN || j.getPoster().getId().equals(viewer.getId())) return true;
+        Long accepted = j.getAcceptedApplicationId();
+        return accepted != null && applicationRepo.findById(accepted)
+            .map(a -> a.getStatus() == ApplicationStatus.ACCEPTED && a.getApplicant().getId().equals(viewer.getId()))
+            .orElse(false);
     }
 }

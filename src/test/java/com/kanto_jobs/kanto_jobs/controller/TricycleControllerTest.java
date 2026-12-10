@@ -124,6 +124,15 @@ class TricycleControllerTest {
     }
 
     @Test
+    void createSkipsHomePinWhenUserUntickedSave() {
+        CreateTricycleGigRequest r = request(TricycleMode.PASAKAY);
+        r.setSaveAsHome(false);
+        controller.create(r);
+        assertNull(user.getHomeLat());
+        verify(userRepo, never()).save(any());
+    }
+
+    @Test
     void createDoesNotOverwriteExistingHomePin() {
         user.setHomeLat(1.0);
         user.setHomeLng(2.0);

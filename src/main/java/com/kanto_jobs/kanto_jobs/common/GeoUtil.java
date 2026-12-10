@@ -18,6 +18,12 @@ public final class GeoUtil {
         return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a));
     }
 
+    /** Straight-line km rounded to 0.1, or null when any coordinate is missing. */
+    public static Double roundedKm(Double lat1, Double lng1, Double lat2, Double lng2) {
+        if (lat1 == null || lng1 == null || lat2 == null || lng2 == null) return null;
+        return Math.round(haversineKm(lat1, lng1, lat2, lng2) * 10) / 10.0;
+    }
+
     public static void requireValidPin(Double lat, Double lng, boolean required) {
         if (lat == null && lng == null) {
             if (required) {

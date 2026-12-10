@@ -43,10 +43,11 @@ public class ServiceProviderController {
         if (!systemSettingsService.isServicesEnabled()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Services feature is disabled");
         }
+        User viewer = currentUser.getOrNull();
         return providerRepo.search(
                 clean(q), category, clean(barangay), clean(city), isAvailable,
                 PageRequest.of(page, Math.min(size, 50), Sort.by(Sort.Order.asc("name"))))
-            .map(provider -> ServiceProviderMapper.toDto(provider, false));
+            .map(provider -> ServiceProviderMapper.toDto(provider, false, viewer));
     }
 
     @GetMapping("/me")
@@ -66,7 +67,7 @@ public class ServiceProviderController {
                 && !canManageHiddenProfile(provider.getOwner().getId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        return ServiceProviderMapper.toDto(provider, true);
+        return ServiceProviderMapper.toDto(provider, true, currentUser.getOrNull());
     }
 
     @PostMapping

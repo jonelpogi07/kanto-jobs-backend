@@ -29,6 +29,8 @@ public class ServiceProviderDTO {
     // Base pin: set only for the owner (toOwnerDto); null in public responses.
     private Double lat;
     private Double lng;
+    // Straight-line km from the caller's home pin; the pin itself is never sent.
+    private Double distanceKm;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private List<ServicePackageDTO> packages;
