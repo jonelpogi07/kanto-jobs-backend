@@ -72,6 +72,21 @@ class TricycleControllerTest {
         assertEquals(0, job.getGigPostCost());
     }
 
+    @Test
+    void scheduledRideInPastIsRefusedAndFutureAccepted() {
+        CreateTricycleGigRequest past = request(TricycleMode.PASAKAY);
+        past.setTiming(JobTiming.SCHEDULED);
+        past.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().minusDays(1));
+        assertStatus(400, () -> controller.create(past));
+        verify(jobRepo, never()).save(any());
+
+        CreateTricycleGigRequest future = request(TricycleMode.PASAKAY);
+        future.setTiming(JobTiming.SCHEDULED);
+        future.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusDays(1));
+        controller.create(future);
+        verify(jobRepo).save(any());
+    }
+
     private void assertStatus(int status, org.junit.jupiter.api.function.Executable e) {
         assertEquals(status, assertThrows(ResponseStatusException.class, e).getStatusCode().value());
     }

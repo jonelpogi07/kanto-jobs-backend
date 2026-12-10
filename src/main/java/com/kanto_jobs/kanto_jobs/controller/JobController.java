@@ -47,6 +47,8 @@ import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 public class JobController {
     public static final String ERRANDS_MSG = "Errands and delivery are handled by Tricycle — post a Pabili instead";
 
+    private static final double MAX_GIG_AMOUNT = 1_000_000;
+
     private static final Logger log = LoggerFactory.getLogger(JobController.class);
     private final JobPostRepository jobRepo;
     private final UserRepository userRepo;
@@ -187,6 +189,7 @@ public class JobController {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Tricycle delivery is currently disabled");
         }
         requireValidAmount(req.getAmount());
+        requireValidSchedule(req.getTiming(), req.getScheduledAt());
         com.kanto_jobs.kanto_jobs.common.GeoUtil.requireValidPin(req.getDropoff().getLat(), req.getDropoff().getLng(), true);
         Merchant merchant = merchantRepo.findWithProductsById(req.getMerchantId()).orElseThrow();
         if (!Boolean.TRUE.equals(merchant.getIsVerified()) || !Boolean.TRUE.equals(merchant.getIsActive())) {
@@ -458,7 +461,9 @@ public class JobController {
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the owner can edit this gig");
         }
         requireStatus(j, "Only an open gig can be edited", JobStatus.OPEN);
-        requireValidPayAndSchedule(req.getAmount(), req.getTiming(), req.getScheduledAt());
+        // A booking's amount is the sum of package rates and may be under the minimum: only check a changed amount.
+        if (!Objects.equals(req.getAmount(), j.getAmount())) requireValidAmount(req.getAmount());
+        requireValidSchedule(req.getTiming(), req.getScheduledAt());
         if (j.getTricycleMode() != null) {
             if (j.getApplicantCount() != null && j.getApplicantCount() > 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "This gig already has applicants");
@@ -673,8 +678,6 @@ public class JobController {
         }
     }
 
-    private static final double MAX_GIG_AMOUNT = 1_000_000;
-
     private void requireValidPayAndSchedule(Double amount, JobTiming timing, java.time.LocalDateTime scheduledAt) {
         requireValidAmount(amount);
         requireValidSchedule(timing, scheduledAt);
@@ -691,7 +694,7 @@ public class JobController {
         }
     }
 
-    private void requireValidSchedule(JobTiming timing, java.time.LocalDateTime scheduledAt) {
+    static void requireValidSchedule(JobTiming timing, java.time.LocalDateTime scheduledAt) {
         if (timing != JobTiming.SCHEDULED) return;
         if (scheduledAt == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pick a date and time.");

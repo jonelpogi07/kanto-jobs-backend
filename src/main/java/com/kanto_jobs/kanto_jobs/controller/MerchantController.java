@@ -110,10 +110,13 @@ public class MerchantController {
     @PutMapping("/{id}")
     @Transactional
     public MerchantDTO update(@PathVariable Long id, @Valid @RequestBody UpdateMerchantRequest request) {
-        requirePrepTimeOrder(request.getPrepTimeMin(), request.getPrepTimeMax());
+        Merchant merchant = getOwnedMerchant(id); // 403 before any validation message
+        // A side omitted from the request is compared against the stored value.
+        requirePrepTimeOrder(
+            request.getPrepTimeMin() != null ? request.getPrepTimeMin() : merchant.getPrepTimeMin(),
+            request.getPrepTimeMax() != null ? request.getPrepTimeMax() : merchant.getPrepTimeMax());
         GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
         UploadUrl.requireUploadUrl(request.getBannerImage(), false);
-        Merchant merchant = getOwnedMerchant(id);
         if (request.getLat() != null) { // omitted pin keeps the existing one
             merchant.setLat(request.getLat());
             merchant.setLng(request.getLng());
@@ -126,8 +129,8 @@ public class MerchantController {
         merchant.setBarangay(request.getBarangay().trim());
         merchant.setCity(request.getCity().trim());
         merchant.setIsOpen(request.getIsOpen());
-        merchant.setPrepTimeMin(request.getPrepTimeMin());
-        merchant.setPrepTimeMax(request.getPrepTimeMax());
+        if (request.getPrepTimeMin() != null) merchant.setPrepTimeMin(request.getPrepTimeMin());
+        if (request.getPrepTimeMax() != null) merchant.setPrepTimeMax(request.getPrepTimeMax());
         merchant.setUpdatedAt(ManilaTime.now());
         return MerchantMapper.toDto(merchantRepo.save(merchant), true);
     }
@@ -153,9 +156,9 @@ public class MerchantController {
                                              @Valid @RequestBody MerchantProductRequest request) {
         Merchant merchant = getOwnedMerchant(id);
         MerchantProduct product = productRepo.findByIdAndMerchantId(productId, merchant.getId()).orElseThrow();
+        UploadUrl.requireUploadUrl(request.getImage(), false);
         product.setName(request.getName().trim());
         product.setDescription(request.getDescription());
-        UploadUrl.requireUploadUrl(request.getImage(), false);
         product.setImage(request.getImage());
         product.setPrice(request.getPrice());
         if (request.getInStock() != null) product.setInStock(request.getInStock());

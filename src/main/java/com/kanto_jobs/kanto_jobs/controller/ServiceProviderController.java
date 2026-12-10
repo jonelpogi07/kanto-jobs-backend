@@ -141,9 +141,9 @@ public class ServiceProviderController {
                                            @Valid @RequestBody ServicePackageRequest request) {
         ServiceProvider provider = getOwnedProvider(id);
         ServicePackage item = packageRepo.findByIdAndProviderId(packageId, provider.getId()).orElseThrow();
+        UploadUrl.requireUploadUrl(request.getImage(), false);
         item.setName(request.getName().trim());
         item.setDescription(request.getDescription());
-        UploadUrl.requireUploadUrl(request.getImage(), false);
         item.setImage(request.getImage());
         item.setRate(request.getRate());
         item.setEstimatedDuration(request.getEstimatedDuration());

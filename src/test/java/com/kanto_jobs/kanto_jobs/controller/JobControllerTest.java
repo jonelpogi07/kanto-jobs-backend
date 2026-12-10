@@ -877,8 +877,135 @@ class JobControllerTest {
     void scheduledGigInFutureIsAccepted() {
         CreateJobPostRequest r = gigRequest(null, null);
         r.setTiming(JobTiming.SCHEDULED);
-        r.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusDays(1));
-        rulesController(User.builder().id(21L).build(), mock(JobPostRepository.class)).create(r);
+        java.time.LocalDateTime when = com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusDays(1);
+        r.setScheduledAt(when);
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        rulesController(User.builder().id(21L).build(), jobs).create(r);
+        ArgumentCaptor<JobPost> saved = ArgumentCaptor.forClass(JobPost.class);
+        verify(jobs).save(saved.capture());
+        assertEquals(JobTiming.SCHEDULED, saved.getValue().getTiming());
+        assertEquals(when, saved.getValue().getScheduledAt());
+    }
+
+    private static final String PAST = "Cannot schedule a gig in the past.";
+
+    @Test
+    void scheduledMerchantOrderInPastIsRefused() {
+        CreateMerchantGigRequest r = new CreateMerchantGigRequest();
+        r.setAmount(500.0);
+        r.setTiming(JobTiming.SCHEDULED);
+        r.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().minusDays(1));
+        r.setDropoff(new com.kanto_jobs.kanto_jobs.dto.PinDTO(15.49, 120.59, "Home"));
+        assertBadRequest(PAST,
+            () -> rulesController(User.builder().id(21L).build(), mock(JobPostRepository.class)).createFromMerchant(r));
+    }
+
+    @Test
+    void scheduledServiceBookingInPastIsRefused() {
+        User poster = User.builder().id(31L).gigCoins(5).build();
+        ServicePackage pkg = ServicePackage.builder().id(75L).name("Deep cleaning").rate(450.0).isActive(true).build();
+        ServiceProvider provider = ServiceProvider.builder().id(12L).owner(User.builder().id(41L).build())
+            .name("Sam's Cleaning").category(ServiceCategory.CLEANING).isAvailable(true).isVerified(true).isActive(true)
+            .packages(List.of(pkg)).build();
+        ServiceProviderRepository providers = mock(ServiceProviderRepository.class);
+        when(providers.findWithPackagesById(12L)).thenReturn(Optional.of(provider));
+        CurrentUser cu = mock(CurrentUser.class);
+        when(cu.requireNonAdmin()).thenReturn(poster);
+        SystemSettingsService settings = mock(SystemSettingsService.class);
+        when(settings.isServicesEnabled()).thenReturn(true);
+        JobController c = new JobController(mock(JobPostRepository.class), mock(UserRepository.class),
+            mock(ApplicationRepository.class), mock(ReportRepository.class), mock(ReviewRepository.class), cu,
+            mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            providers, mock(ServicePackageRepository.class), gigsterServices(), settings, mock(GigCoinLedgerService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+        CreateServiceGigRequest r = new CreateServiceGigRequest();
+        r.setProviderId(12L);
+        r.setPackageIds(List.of(75L));
+        r.setPaymentMethods(List.of(PaymentMethod.CASH));
+        r.setBarangay("Bamban");
+        r.setCity("Tarlac");
+        r.setTiming(JobTiming.SCHEDULED);
+        r.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().minusDays(1));
+        assertBadRequest(PAST, () -> c.createFromService(r));
+    }
+
+    @Test
+    void scheduledGigsterBookingInPastIsRefused() {
+        UserRepository users = mock(UserRepository.class);
+        CurrentUser cu = mock(CurrentUser.class);
+        GigsterServiceRepository services = mock(GigsterServiceRepository.class);
+        User poster = User.builder().id(21L).build();
+        User gigster = User.builder().id(30L).firstName("Ron").lastName("Cruz").build();
+        when(cu.requireNonAdmin()).thenReturn(poster);
+        when(users.findByIdForUpdate(30L)).thenReturn(Optional.of(gigster));
+        when(services.findByOwnerIdOrderBySortOrderAscIdAsc(30L)).thenReturn(List.of(
+            GigsterService.builder().id(5L).owner(gigster).name("Linis").skill(JobCategory.CLEANING).rate(300.0).build()));
+        JobController c = new JobController(mock(JobPostRepository.class), users, mock(ApplicationRepository.class),
+            mock(ReportRepository.class), mock(ReviewRepository.class), cu, mock(ChatNotificationService.class),
+            mock(MerchantRepository.class), mock(MerchantProductRepository.class), mock(ServiceProviderRepository.class),
+            mock(ServicePackageRepository.class), services, mock(SystemSettingsService.class),
+            mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+        var r = booking(5L);
+        r.setTiming(JobTiming.SCHEDULED);
+        r.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().minusDays(1));
+        assertBadRequest(PAST, () -> c.createFromGigster(r));
+    }
+
+    @Test
+    void editingBookingWithoutChangingAmountSkipsMinimumCheck() {
+        User poster = User.builder().id(21L).build();
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        JobPost gig = editableGig(poster, 0);
+        gig.setAmount(15.0); // direct bookings can total less than the minimum gig rate
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(gig));
+        UpdateJobPostRequest r = editRequest();
+        r.setAmount(15.0);
+        r.setDescription("Please bring your own ladder");
+        rulesController(poster, jobs).update(9L, r);
+        assertEquals("Please bring your own ladder", gig.getDescription());
+        assertEquals(15.0, gig.getAmount());
+    }
+
+    @Test
+    void editingBookingAmountStillChecked() {
+        User poster = User.builder().id(21L).build();
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        JobPost gig = editableGig(poster, 0);
+        gig.setAmount(15.0);
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(gig));
+        UpdateJobPostRequest low = editRequest();
+        low.setAmount(5.0);
+        assertBadRequest("The minimum gig rate is 20", () -> rulesController(poster, jobs).update(9L, low));
+        UpdateJobPostRequest high = editRequest();
+        high.setAmount(1e9);
+        assertBadRequest("Amount must be at most ₱1,000,000", () -> rulesController(poster, jobs).update(9L, high));
+        assertEquals(15.0, gig.getAmount());
+    }
+
+    @Test
+    void completingCompletedGigIsIdempotentWithoutSecondPayout() {
+        User poster = User.builder().id(21L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.COMPLETED);
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(job));
+        UserRepository users = mock(UserRepository.class);
+        CurrentUser cu = mock(CurrentUser.class);
+        when(cu.requireNonAdmin()).thenReturn(poster);
+        when(cu.getOrNull()).thenReturn(poster);
+        JobController c = controllerWith(jobs, mock(ApplicationRepository.class), users, cu, mock(SystemSettingsService.class));
+        JobPostDTO dto = c.complete(9L);
+        assertEquals(JobStatus.COMPLETED, dto.getStatus());
+        verify(jobs, never()).save(any());
+        verifyNoInteractions(users); // no completed-gig counters bumped, no payout path
+    }
+
+    @Test
+    void applyToInProgressGigIsRefused() {
+        User poster = User.builder().id(21L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.IN_PROGRESS);
+        assertConflict("This gig is no longer open", () -> stateController(job, User.builder().id(40L).build()).apply(9L, null));
     }
 
     @Test

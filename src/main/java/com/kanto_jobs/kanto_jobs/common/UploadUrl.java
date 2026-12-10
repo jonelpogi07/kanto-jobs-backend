@@ -58,9 +58,9 @@ public class UploadUrl {
             URI u = new URI(url);
             String path = u.getRawPath() == null ? "" : u.getRawPath();
             String lower = path.toLowerCase(java.util.Locale.ROOT);
-            // Dot-segments / encoded separators could be normalised by a CDN into another cloud.
+            // Dot-segments / encoded (or double-encoded, %25) separators could be normalised by a CDN into another cloud.
             boolean traversal = lower.contains("..") || lower.contains("%2e") || lower.contains("%2f")
-                    || lower.contains("%5c") || lower.contains("//");
+                    || lower.contains("%5c") || lower.contains("%25") || lower.contains("//");
             boolean cloudOk = cloudName == null || cloudName.isBlank() || path.startsWith("/" + cloudName + "/");
             if ("https".equals(u.getScheme()) && HOST.equals(u.getHost()) && u.getPort() == -1
                     && u.getRawUserInfo() == null && !traversal && cloudOk) return;

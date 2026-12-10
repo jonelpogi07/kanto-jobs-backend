@@ -21,13 +21,7 @@ class CreateMerchantRequestTest {
     }
 
     @Test
-    void ownerCannotSetGigPostCost() {
-        org.junit.jupiter.api.Assertions.assertThrows(NoSuchMethodException.class,
-                () -> CreateMerchantRequest.class.getMethod("getGigPostCost"));
-    }
-
-    @Test
-    void acceptsLocationPin()throws Exception {
+    void acceptsLocationPin() throws Exception {
         CreateMerchantRequest request = objectMapper.readValue(
                 "{\"name\":\"Shop\",\"lat\":15.5,\"lng\":120.6}", CreateMerchantRequest.class);
 

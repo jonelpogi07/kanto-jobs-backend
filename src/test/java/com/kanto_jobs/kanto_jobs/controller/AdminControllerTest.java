@@ -182,6 +182,37 @@ class AdminControllerTest {
         verify(repo, never()).findByStatus(any(), any(org.springframework.data.domain.Pageable.class));
     }
 
+    @Test
+    void qrUrlsMustBeOurUploads() {
+        SystemSettingsService service = realSettingsService();
+        AdminController controller = controller(mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), service);
+        for (String bad : new String[]{"javascript:alert(1)", "https://evil.example/qr.png"}) {
+            var gcash = new com.kanto_jobs.kanto_jobs.dto.UpdateSystemSettingsRequest();
+            gcash.setGcashQrUrl(bad);
+            assertEquals(400, org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.web.server.ResponseStatusException.class, () -> controller.updateSettings(gcash))
+                .getStatusCode().value());
+            var display = new com.kanto_jobs.kanto_jobs.dto.UpdateSystemSettingsRequest();
+            display.setDisplayQrUrl(bad);
+            assertEquals(400, org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.web.server.ResponseStatusException.class, () -> controller.updateSettings(display))
+                .getStatusCode().value());
+        }
+    }
+
+    @Test
+    void qrUrlsMayBeOmittedOrBlankOrOurs() {
+        SystemSettingsService service = realSettingsService();
+        AdminController controller = controller(mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), service);
+        var request = new com.kanto_jobs.kanto_jobs.dto.UpdateSystemSettingsRequest();
+        request.setGcashQrUrl("");
+        request.setDisplayQrUrl("https://res.cloudinary.com/db0yi0ryw/image/upload/qr.png");
+        controller.updateSettings(request);
+        controller.updateSettings(new com.kanto_jobs.kanto_jobs.dto.UpdateSystemSettingsRequest());
+    }
+
     private SystemSettingsService realSettingsService() {
         SystemSettingsRepository repo = mock(SystemSettingsRepository.class);
         when(repo.findFirstByOrderByIdAsc()).thenAnswer(i -> Optional.of(

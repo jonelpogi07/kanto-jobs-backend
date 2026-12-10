@@ -62,6 +62,22 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void notNullSqlStateOnRootCauseIsBadRequest() {
+        var cause = new java.sql.SQLException("irrelevant wording", "23502");
+        var res = handler.handleConflict(new org.springframework.dao.DataIntegrityViolationException("x", cause), new MockHttpServletRequest());
+        assertEquals(400, res.getStatusCode().value());
+        assertEquals("A required value is missing", res.getBody().get("message"));
+    }
+
+    @Test
+    void uniqueViolationWithoutPhoneIsDuplicate() {
+        var cause = new java.sql.SQLException("duplicate key value violates unique constraint \"uk_email\"", "23505");
+        var res = handler.handleConflict(new org.springframework.dao.DataIntegrityViolationException("x", cause), new MockHttpServletRequest());
+        assertEquals(409, res.getStatusCode().value());
+        assertEquals("Duplicate value", res.getBody().get("message"));
+    }
+
+    @Test
     void phoneViolationStaysConflict() {
         var res = handler.handleConflict(new org.springframework.dao.DataIntegrityViolationException("unique phone_key"), new MockHttpServletRequest());
         assertEquals(409, res.getStatusCode().value());

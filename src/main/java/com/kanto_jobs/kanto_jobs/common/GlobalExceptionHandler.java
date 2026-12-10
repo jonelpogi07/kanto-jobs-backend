@@ -80,7 +80,9 @@ public class GlobalExceptionHandler {
         // Log the real cause: these are usually check/unique constraint names, not duplicates.
         org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class)
             .warn("Data integrity violation on {}", req.getRequestURI(), ex);
-        if (ex.getMessage() != null && ex.getMessage().contains("not-null")) {
+        Throwable root = ex.getMostSpecificCause();
+        boolean notNull = root instanceof java.sql.SQLException sql && "23502".equals(sql.getSQLState());
+        if (notNull || (ex.getMessage() != null && ex.getMessage().contains("not-null"))) {
             return ResponseEntity.status(400).body(Map.of(
                 "timestamp", ManilaTime.now().toString(),
                 "status", 400,

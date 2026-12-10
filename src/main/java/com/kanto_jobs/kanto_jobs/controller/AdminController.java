@@ -75,6 +75,8 @@ public class AdminController {
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public SystemSettingsDTO updateSettings(@Valid @RequestBody UpdateSystemSettingsRequest request) {
+        com.kanto_jobs.kanto_jobs.common.UploadUrl.requireUploadUrl(request.getGcashQrUrl(), false);
+        com.kanto_jobs.kanto_jobs.common.UploadUrl.requireUploadUrl(request.getDisplayQrUrl(), false);
         com.kanto_jobs.kanto_jobs.domain.SystemSettings updated = systemSettingsService.update(settings -> {
             if (request.getNewAccountFreeGigCoins() != null) settings.setNewAccountFreeGigCoins(request.getNewAccountFreeGigCoins());
             if (request.getGcashGigCoinsPerPhp() != null) settings.setGcashGigCoinsPerPhp(request.getGcashGigCoinsPerPhp());

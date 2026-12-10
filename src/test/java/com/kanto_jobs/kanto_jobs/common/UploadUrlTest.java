@@ -46,12 +46,15 @@ class UploadUrlTest {
         refused("https://res.cloudinary.com/db0yi0ryw/%2E%2E/othercloud/x.jpg", false, CLOUD);
         refused("https://res.cloudinary.com/db0yi0ryw%2fa/x.jpg", false, CLOUD);
         refused("https://res.cloudinary.com/db0yi0ryw//x.jpg", false, CLOUD);
+        refused("https://res.cloudinary.com/db0yi0ryw/%252e%252e/othercloud/x.jpg", false, CLOUD);
         refused("https://res.cloudinary.com/db0yi0ryw/../othercloud/x.jpg", false, "");
     }
     @Test void rejectsMalformedAndOddForms() {
         refused("https://res.cloudinary.com\\@evil.example/db0yi0ryw/x.jpg", false, CLOUD);
         refused("https://res.cloudinary.com/db0yi0ryw/a b.jpg", false, CLOUD);
         refused("https://res.cloudinary.com/db0yi0ryw/a\nb.jpg", false, CLOUD);
+        refused("https://res.cloudinary.com/db0yi0ryw/a\tb.jpg", false, CLOUD);
+        refused("https://res.cloudinary.com/db0yi0ryw\\x.jpg", false, CLOUD);
         refused(" " + SEED, false, CLOUD);
         refused(SEED + " ", false, CLOUD);
         refused("HTTPS://res.cloudinary.com/db0yi0ryw/x.jpg", false, CLOUD);

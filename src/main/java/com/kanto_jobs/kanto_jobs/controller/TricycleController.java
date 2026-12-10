@@ -47,6 +47,7 @@ public class TricycleController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "The minimum gig rate is " + settings.getMinGigRate());
         }
+        JobController.requireValidSchedule(req.getTiming(), req.getScheduledAt());
         GeoUtil.requireValidPin(req.getPickup().getLat(), req.getPickup().getLng(), true);
         if (req.getDropoff() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Location pin is required");
