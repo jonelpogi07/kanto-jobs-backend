@@ -25,10 +25,18 @@ import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 public class ChatNotificationService {
     /** Gig-level system threads for the poster use ids at or below -GIG_THREAD_BASE; report threads use -reportId. */
     public static final long GIG_THREAD_BASE = 1_000_000_000L;
+    /** Stay threads sit below the gig range; report threads stay above it. */
+    public static final long STAY_THREAD_BASE = 2_000_000_000L;
 
     public static long gigThreadId(Long jobId) { return -(GIG_THREAD_BASE + jobId); }
 
-    public static boolean isGigThread(Long threadId) { return threadId != null && threadId <= -GIG_THREAD_BASE; }
+    public static long stayThreadId(Long bookingId) { return -(STAY_THREAD_BASE + bookingId); }
+
+    public static boolean isStayThread(Long threadId) { return threadId != null && threadId <= -STAY_THREAD_BASE; }
+
+    public static boolean isGigThread(Long threadId) {
+        return threadId != null && threadId <= -GIG_THREAD_BASE && threadId > -STAY_THREAD_BASE;
+    }
 
     private final ChatMessageRepository msgRepo;
     private final ObjectMapper objectMapper;
@@ -283,6 +291,16 @@ public class ChatNotificationService {
         data.put("jobTitle", job.getTitle());
         saveSystemEvent(application.getId(),
             "\"" + job.getTitle() + "\" was closed because its scheduled time has passed.", data);
+    }
+
+    /** System notice in a stay's chat thread (guest and property owner both see it). */
+    @Transactional
+    public void postStayNotice(StayBooking booking, String body) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("bookingId", booking.getId());
+        data.put("propertyId", booking.getProperty() != null ? booking.getProperty().getId() : null);
+        data.put("status", booking.getStatus() != null ? booking.getStatus().name() : null);
+        save(stayThreadId(booking.getId()), body, MessageType.SYSTEM, data);
     }
 
     private void save(Long threadId, String body, MessageType type, Map<String, Object> data) {

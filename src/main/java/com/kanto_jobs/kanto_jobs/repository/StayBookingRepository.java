@@ -25,6 +25,8 @@ public interface StayBookingRepository extends JpaRepository<StayBooking, Long> 
 
     List<StayBooking> findByGuestIdOrderByCheckInDesc(Long guestId);
 
+    List<StayBooking> findByPropertyOwnerIdOrderByCheckInAsc(Long ownerId);
+
     // "Future" = still holding rooms (CONFIRMED/CHECKED_IN) and not yet checked out.
     @Query("SELECT COUNT(b) > 0 FROM StayBooking b WHERE b.property.id = :propertyId " +
             "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +

@@ -26,6 +26,7 @@ public class StayBookingService {
     private final StayBookingRepository bookingRepo;
     private final StayAvailabilityService availability;
     private final SystemSettingsService settings;
+    private final ChatNotificationService chatNotifications;
 
     @Transactional
     public StayBookingDTO book(User guest, CreateStayRequest req) {
@@ -64,7 +65,15 @@ public class StayBookingService {
                 .totalPrice(room.getPricePerNight() * nights * req.getQuantity())
                 .status(StayStatus.CONFIRMED)
                 .build());
+        chatNotifications.postStayNotice(booking, fullName(guest) + " booked " + room.getName() + " \u00D7"
+                + req.getQuantity() + ", " + req.getCheckIn() + "\u2013" + req.getCheckOut()
+                + ". Pay at the property.");
         return StayMapper.toDto(booking);
+    }
+
+    private static String fullName(User user) {
+        return ((user.getFirstName() == null ? "" : user.getFirstName()) + " "
+                + (user.getLastName() == null ? "" : user.getLastName())).trim();
     }
 
     /** Nights in [checkIn, checkOut); 400 unless 1..MAX_NIGHTS. Callers must run this before StayAvailabilityService. */

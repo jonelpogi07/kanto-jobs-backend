@@ -2,6 +2,7 @@ package com.kanto_jobs.kanto_jobs.mapper;
 
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.StayBookingDTO;
+import com.kanto_jobs.kanto_jobs.service.ChatNotificationService;
 
 import java.time.temporal.ChronoUnit;
 
@@ -36,7 +37,7 @@ public final class StayMapper {
                 .paymentMethod(b.getPaymentMethod())
                 .cancelReason(b.getCancelReason())
                 .cancelledByOwner(b.getCancelledBy() != null && b.getCancelledBy().getId().equals(ownerId))
-                .threadId(null) // chat thread arrives in Task 5
+                .threadId(ChatNotificationService.stayThreadId(b.getId()))
                 .createdAt(b.getCreatedAt())
                 .build();
     }

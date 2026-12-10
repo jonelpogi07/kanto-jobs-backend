@@ -29,6 +29,7 @@ public class ChatController {
     private final CurrentUser currentUser;
     private final ReportService reportService;
     private final ObjectMapper objectMapper;
+    private final StayBookingRepository stayRepo;
     private final com.kanto_jobs.kanto_jobs.service.ApplicationAccessService accessService;
 
     @GetMapping("/threads")
@@ -133,6 +134,38 @@ public class ChatController {
             }
         }
         
+        // Stay threads: a booking's own conversation, shown to the guest and the property owner
+        List<StayBooking> stays = new ArrayList<>(stayRepo.findByGuestIdOrderByCheckInDesc(u.getId()));
+        stays.addAll(stayRepo.findByPropertyOwnerIdOrderByCheckInAsc(u.getId()));
+        for (StayBooking b : stays) {
+            long threadId = com.kanto_jobs.kanto_jobs.service.ChatNotificationService.stayThreadId(b.getId());
+            ChatMessage last = msgRepo.findTop1ByThreadIdOrderByCreatedAtDescIdDesc(threadId);
+            ChatThreadDTO t = new ChatThreadDTO();
+            t.setId(threadId);
+            t.setJobTitle(b.getProperty().getName() + " \u00B7 " + b.getCheckIn() + "\u2013" + b.getCheckOut());
+            t.setPosterId(b.getProperty().getOwner().getId());
+            User other = b.getGuest().getId().equals(u.getId()) ? b.getProperty().getOwner() : b.getGuest();
+            UserSummaryDTO ou = new UserSummaryDTO();
+            ou.setId(other.getId());
+            String firstName = other.getFirstName() != null ? other.getFirstName() : "";
+            String lastName = other.getLastName() != null ? other.getLastName() : "";
+            ou.setFullName((firstName + " " + lastName).trim());
+            ou.setAvatarUrl(other.getProfileImage());
+            ou.setBarangay(other.getBarangay());
+            ou.setCity(other.getCity());
+            ou.setPhoneVerified(false);
+            ou.setRatingAverage(other.getRatingAverage() != null ? other.getRatingAverage() : 0.0);
+            ou.setRatingCount(other.getRatingCount() != null ? other.getRatingCount() : 0);
+            ou.setCompletedGigs(0);
+            t.setOtherUser(ou);
+            t.setLastMessage(last != null ? last.getBody() : null);
+            t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
+            t.setUnreadCount((int) msgRepo.countByThreadIdAndReadAtIsNullAndSenderIdNot(threadId, u.getId()));
+            t.setUpdatedAt(last != null ? last.getCreatedAt() : b.getCreatedAt());
+            t.setHasReportNotice(false);
+            threads.add(t);
+        }
+
         // Gig-level system threads: closed-gig notices for the poster
         for (JobPost j : jobRepo.findByPosterIdAndStatus(u.getId(), JobStatus.CANCELLED)) {
             long threadId = com.kanto_jobs.kanto_jobs.service.ChatNotificationService.gigThreadId(j.getId());
@@ -289,6 +322,17 @@ public class ChatController {
                     org.springframework.http.HttpStatus.FORBIDDEN, "Not a participant in this thread");
             }
             return application;
+        }
+        if (com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isStayThread(threadId)) {
+            long bookingId = -threadId - com.kanto_jobs.kanto_jobs.service.ChatNotificationService.STAY_THREAD_BASE;
+            StayBooking booking = stayRepo.findById(bookingId).orElseThrow();
+            boolean participant = booking.getGuest().getId().equals(user.getId())
+                || booking.getProperty().getOwner().getId().equals(user.getId());
+            if (!participant) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Not a participant in this thread");
+            }
+            return null;
         }
         if (com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isGigThread(threadId)) {
             long jobId = -threadId - com.kanto_jobs.kanto_jobs.service.ChatNotificationService.GIG_THREAD_BASE;

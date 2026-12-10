@@ -29,7 +29,8 @@ class StayBookingServiceTest {
     private final StayBookingRepository bookingRepo = mock(StayBookingRepository.class);
     private final StayAvailabilityService availability = mock(StayAvailabilityService.class);
     private final SystemSettingsService settings = mock(SystemSettingsService.class);
-    private final StayBookingService service = new StayBookingService(roomRepo, bookingRepo, availability, settings);
+    private final ChatNotificationService chatNotifications = mock(ChatNotificationService.class);
+    private final StayBookingService service = new StayBookingService(roomRepo, bookingRepo, availability, settings, chatNotifications);
 
     private static final LocalDate TODAY = ManilaTime.today();
     private final User owner = User.builder().id(7L).firstName("Olive").build();
@@ -93,7 +94,9 @@ class StayBookingServiceTest {
         assertEquals("Gina G", dto.getGuest().getFullName());
         assertEquals("Deluxe", dto.getRoomType().getName());
         assertEquals("Villa", dto.getProperty().getName());
-        assertNull(dto.getThreadId());
+        verify(chatNotifications).postStayNotice(b, "Gina G booked Deluxe \u00D72, " + TODAY.plusDays(2)
+                + "\u2013" + TODAY.plusDays(5) + ". Pay at the property.");
+        assertEquals(ChatNotificationService.stayThreadId(99L), dto.getThreadId());
         assertFalse(dto.getCancelledByOwner());
     }
 
@@ -112,6 +115,7 @@ class StayBookingServiceTest {
     void notEnoughFreeUnitsIsConflict() {
         when(availability.freeUnits(eq(room), any(), any())).thenReturn(1);
         assertStatus(HttpStatus.CONFLICT, validReq(), guest);
+        verify(chatNotifications, never()).postStayNotice(any(), any());
     }
 
     static Stream<Arguments> badRequests() {
