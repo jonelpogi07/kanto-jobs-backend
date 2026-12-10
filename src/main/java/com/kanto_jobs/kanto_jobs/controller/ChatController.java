@@ -160,7 +160,7 @@ public class ChatController {
             t.setOtherUser(ou);
             t.setLastMessage(last != null ? last.getBody() : null);
             t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
-            t.setUnreadCount((int) msgRepo.countByThreadIdAndReadAtIsNullAndSenderIdNot(threadId, u.getId()));
+            t.setUnreadCount((int) msgRepo.countUnreadForUser(threadId, u.getId()));
             t.setUpdatedAt(last != null ? last.getCreatedAt() : b.getCreatedAt());
             t.setHasReportNotice(false);
             threads.add(t);

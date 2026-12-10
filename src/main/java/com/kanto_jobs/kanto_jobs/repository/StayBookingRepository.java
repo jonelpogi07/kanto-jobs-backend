@@ -17,6 +17,7 @@ public interface StayBookingRepository extends JpaRepository<StayBooking, Long> 
             "AND b.checkOut <= :cutoff")
     List<Long> findDueForAutoCompleteIds(@Param("cutoff") LocalDate cutoff);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT b FROM StayBooking b WHERE b.property.id = :propertyId " +
             "AND b.status = com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED AND b.checkIn >= :today")
     List<StayBooking> findFutureConfirmedByPropertyId(@Param("propertyId") Long propertyId, @Param("today") LocalDate today);

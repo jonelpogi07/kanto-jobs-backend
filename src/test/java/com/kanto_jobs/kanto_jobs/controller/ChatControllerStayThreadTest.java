@@ -62,4 +62,16 @@ class ChatControllerStayThreadTest {
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
         verify(msgRepo, never()).findByThreadIdOrderByCreatedAtDescIdDesc(any(), any());
     }
+
+    @Test
+    void stayThreadUnreadCountIncludesSenderlessNotices() {
+        when(currentUser.requireNonAdmin()).thenReturn(owner);
+        Property property = Property.builder().id(3L).owner(owner).name("Villa").build();
+        StayBooking booking = StayBooking.builder().id(12L).guest(guest).property(property)
+                .checkIn(java.time.LocalDate.now()).checkOut(java.time.LocalDate.now().plusDays(1)).build();
+        when(stayRepo.findByPropertyOwnerIdOrderByCheckInAsc(7L)).thenReturn(java.util.List.of(booking));
+        when(msgRepo.countUnreadForUser(threadId, 7L)).thenReturn(2L);
+        var t = controller.threads().stream().filter(x -> x.getId() == threadId).findFirst().orElseThrow();
+        assertEquals(2, t.getUnreadCount());
+    }
 }

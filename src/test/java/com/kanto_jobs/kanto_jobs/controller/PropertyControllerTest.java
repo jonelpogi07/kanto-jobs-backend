@@ -229,4 +229,34 @@ class PropertyControllerTest {
         assertStatus(HttpStatus.NOT_FOUND, () -> controller.createBlock(3L, 5L, b));
         verify(blockRepo, never()).save(any());
     }
+
+    @Test
+    void ownerReactivationGoesBackToAdminReview() throws Exception {
+        asOwner();
+        property.setIsActive(false);
+        property.setIsVerified(true);
+        UpdatePropertyRequest req = mapper.readValue("{\"name\":\"X\",\"type\":\"" + PropertyType.values()[0]
+                + "\",\"barangay\":\"B\",\"city\":\"C\",\"isActive\":true}", UpdatePropertyRequest.class);
+        controller.update(3L, req);
+        assertTrue(property.getIsActive());
+        assertFalse(property.getIsVerified());
+    }
+
+    @Test
+    void ownerEditOfAnActivePropertyKeepsVerification() throws Exception {
+        asOwner();
+        property.setIsVerified(true);
+        UpdatePropertyRequest req = mapper.readValue("{\"name\":\"X\",\"type\":\"" + PropertyType.values()[0]
+                + "\",\"barangay\":\"B\",\"city\":\"C\",\"isActive\":true}", UpdatePropertyRequest.class);
+        controller.update(3L, req);
+        assertTrue(property.getIsVerified());
+    }
+
+    @Test
+    void deleteRoomLocksRoomFirst() {
+        asOwner();
+        controller.deleteRoom(3L, 5L);
+        verify(roomRepo).findByIdForUpdate(5L);
+        verify(roomRepo, never()).findById(5L);
+    }
 }

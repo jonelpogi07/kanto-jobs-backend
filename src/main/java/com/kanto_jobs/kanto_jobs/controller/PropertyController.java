@@ -57,7 +57,7 @@ public class PropertyController {
             @RequestParam(defaultValue = "20") int size) {
         requireEnabled();
         boolean dated = hasStayDates(checkIn, checkOut);
-        Pageable pageable = PageRequest.of(page, Math.min(size, 50), Sort.by(Sort.Order.asc("name")));
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 50), Sort.by(Sort.Order.asc("name")));
         if (!dated && guests == null) {
             return propertyRepo.search(clean(q), type, clean(city), clean(barangay), pageable)
                     .map(p -> publicDto(p, null, null));
@@ -117,7 +117,13 @@ public class PropertyController {
             requireNoFutureBookings(bookingRepo.existsFutureByPropertyId(id, ManilaTime.today()));
         }
         apply(property, request);
-        if (request.getIsActive() != null) property.setIsActive(request.getIsActive());
+        if (request.getIsActive() != null) {
+            // Reactivation by the owner goes back to admin review, so it cannot undo an admin suspension.
+            if (Boolean.TRUE.equals(request.getIsActive()) && !Boolean.TRUE.equals(property.getIsActive())) {
+                property.setIsVerified(false);
+            }
+            property.setIsActive(request.getIsActive());
+        }
         return toDto(propertyRepo.save(property));
     }
 
@@ -171,7 +177,7 @@ public class PropertyController {
     @Transactional
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteRoom(@PathVariable Long id, @PathVariable Long roomId) {
-        RoomType room = getOwnedRoom(id, roomId);
+        RoomType room = getOwnedRoomForUpdate(id, roomId);
         requireNoFutureBookings(bookingRepo.existsFutureByRoomTypeId(roomId, ManilaTime.today()));
         if (bookingRepo.existsByRoomTypeId(roomId)) { // keep booking history
             room.setIsActive(false);

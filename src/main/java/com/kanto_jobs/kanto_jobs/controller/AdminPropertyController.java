@@ -40,7 +40,7 @@ public class AdminPropertyController {
                                                    @RequestParam(required = false) Boolean active,
                                                    @RequestParam(defaultValue = "0") int page,
                                                    @RequestParam(defaultValue = "20") int size) {
-        PageRequest pageable = PageRequest.of(page, Math.min(size, 50), Sort.by(Sort.Order.desc("createdAt")));
+        PageRequest pageable = PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 50), Sort.by(Sort.Order.desc("createdAt")));
         return propertyRepo.adminSearch(q == null ? "" : q.trim(), verified, active, pageable)
                 .map(p -> toAdminDto(p, false));
     }
@@ -98,7 +98,7 @@ public class AdminPropertyController {
                                     @RequestParam(required = false) String q,
                                     @RequestParam(defaultValue = "0") int page,
                                     @RequestParam(defaultValue = "20") int size) {
-        PageRequest pageable = PageRequest.of(page, Math.min(size, 50),
+        PageRequest pageable = PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 50),
                 Sort.by(Sort.Order.desc("checkIn"), Sort.Order.desc("id")));
         return stayRepo.adminSearch(status, propertyId, from, to, q == null ? "" : q.trim(), pageable)
                 .map(AdminPropertyController::toAdminStayDto);
