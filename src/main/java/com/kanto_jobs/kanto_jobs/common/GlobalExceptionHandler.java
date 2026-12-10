@@ -80,6 +80,14 @@ public class GlobalExceptionHandler {
         // Log the real cause: these are usually check/unique constraint names, not duplicates.
         org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class)
             .warn("Data integrity violation on {}", req.getRequestURI(), ex);
+        if (ex.getMessage() != null && ex.getMessage().contains("not-null")) {
+            return ResponseEntity.status(400).body(Map.of(
+                "timestamp", ManilaTime.now().toString(),
+                "status", 400,
+                "error", "Bad Request",
+                "message", "A required value is missing",
+                "path", req.getRequestURI()));
+        }
         String msg = ex.getMessage() != null && ex.getMessage().toLowerCase().contains("phone")
             ? "Phone number is already registered"
             : "Duplicate value";

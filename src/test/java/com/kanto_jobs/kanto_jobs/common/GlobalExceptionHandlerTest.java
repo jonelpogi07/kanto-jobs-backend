@@ -51,4 +51,20 @@ class GlobalExceptionHandlerTest {
         var res = handler.noRoute(new NoResourceFoundException(HttpMethod.GET, "api/v1/nope"), new MockHttpServletRequest());
         assertEquals(404, res.getStatusCode().value());
     }
+
+    @Test
+    void notNullViolationIsNotCalledDuplicate() {
+        var ex = new org.springframework.dao.DataIntegrityViolationException(
+            "... null value in column \"category\" of relation \"merchants\" violates not-null constraint ...");
+        var res = handler.handleConflict(ex, new MockHttpServletRequest());
+        assertEquals(400, res.getStatusCode().value());
+        assertEquals("A required value is missing", res.getBody().get("message"));
+    }
+
+    @Test
+    void phoneViolationStaysConflict() {
+        var res = handler.handleConflict(new org.springframework.dao.DataIntegrityViolationException("unique phone_key"), new MockHttpServletRequest());
+        assertEquals(409, res.getStatusCode().value());
+        assertEquals("Phone number is already registered", res.getBody().get("message"));
+    }
 }
