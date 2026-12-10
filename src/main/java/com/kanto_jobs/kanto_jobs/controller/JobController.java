@@ -336,7 +336,8 @@ public class JobController {
         if (req.getGigsterId().equals(poster.getId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot book yourself");
         }
-        User gigster = userRepo.findById(req.getGigsterId()).orElseThrow();
+        // Lock the gigster row so two fast taps cannot both pass the duplicate check below.
+        User gigster = userRepo.findByIdForUpdate(req.getGigsterId()).orElseThrow();
         Map<Long, GigsterService> servicesById = gigsterServiceRepo
             .findByOwnerIdOrderBySortOrderAscIdAsc(gigster.getId()).stream()
             .collect(Collectors.toMap(GigsterService::getId, item -> item));
@@ -686,6 +687,11 @@ public class JobController {
         }
         if (j.getTricycleMode() != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tricycle gigs can't be sent to gigsters");
+        }
+        // A direct booking already belongs to one gigster; it is not a gig to invite others to.
+        if (j.getVisibility() == GigVisibility.DIRECT) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "You can't invite gigsters to a direct booking");
         }
         Object rawId = body != null ? body.get("id") : null;
         if (!(rawId instanceof Number)) {
