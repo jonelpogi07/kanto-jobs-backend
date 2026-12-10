@@ -93,7 +93,7 @@ public class TricycleController {
             .build();
         dispatchService.start(job);
         jobRepo.save(job);
-        if (user.getHomeLat() == null || user.getHomeLng() == null) {
+        if (!Boolean.FALSE.equals(req.getSaveAsHome()) && (user.getHomeLat() == null || user.getHomeLng() == null)) {
             var home = pasakay ? req.getPickup() : req.getDropoff();
             user.setHomeLat(home.getLat());
             user.setHomeLng(home.getLng());

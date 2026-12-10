@@ -28,4 +28,6 @@ public class CreateTricycleGigRequest {
     private LocalDateTime scheduledAt;
     private List<PaymentMethod> paymentMethods;
     private List<String> images;
+    /** Keep the home-side pin as the home pin when the account has none. Null (older apps) means yes. */
+    private Boolean saveAsHome;
 }
