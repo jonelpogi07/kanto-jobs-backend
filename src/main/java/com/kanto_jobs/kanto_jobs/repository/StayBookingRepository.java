@@ -16,4 +16,21 @@ public interface StayBookingRepository extends JpaRepository<StayBooking, Long> 
     List<StayBooking> findHolding(@Param("roomTypeId") Long roomTypeId,
                                   @Param("checkIn") LocalDate checkIn,
                                   @Param("checkOut") LocalDate checkOut);
+
+    boolean existsByPropertyId(Long propertyId);
+
+    boolean existsByRoomTypeId(Long roomTypeId);
+
+    List<StayBooking> findByPropertyIdOrderByCheckInDesc(Long propertyId);
+
+    // "Future" = still holding rooms (CONFIRMED/CHECKED_IN) and not yet checked out.
+    @Query("SELECT COUNT(b) > 0 FROM StayBooking b WHERE b.property.id = :propertyId " +
+            "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +
+            "AND b.checkOut > :today")
+    boolean existsFutureByPropertyId(@Param("propertyId") Long propertyId, @Param("today") LocalDate today);
+
+    @Query("SELECT COUNT(b) > 0 FROM StayBooking b WHERE b.roomType.id = :roomTypeId " +
+            "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +
+            "AND b.checkOut > :today")
+    boolean existsFutureByRoomTypeId(@Param("roomTypeId") Long roomTypeId, @Param("today") LocalDate today);
 }

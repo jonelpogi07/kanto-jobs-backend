@@ -9,6 +9,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 public interface RoomBlockRepository extends JpaRepository<RoomBlock, Long> {
+    List<RoomBlock> findByRoomTypeIdOrderByStartDateAsc(Long roomTypeId);
+
     @Query("SELECT k FROM RoomBlock k WHERE k.roomType.id = :roomTypeId " +
             "AND k.startDate < :end AND k.endDate > :start")
     List<RoomBlock> findOverlapping(@Param("roomTypeId") Long roomTypeId,

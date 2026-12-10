@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 
 public interface RoomTypeRepository extends JpaRepository<RoomType, Long> {
+    java.util.List<RoomType> findByPropertyIdOrderByIdAsc(Long propertyId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM RoomType r WHERE r.id = :id")
     Optional<RoomType> findByIdForUpdate(@Param("id") Long id);
