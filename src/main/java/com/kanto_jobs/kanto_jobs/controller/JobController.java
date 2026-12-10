@@ -200,6 +200,9 @@ public class JobController {
         }
         User authenticated = currentUser.requireNonAdmin();
         User poster = userRepo.findById(authenticated.getId()).orElseThrow();
+        if (merchant.getOwner().getId().equals(poster.getId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot order from your own store");
+        }
         Map<Long, MerchantProduct> productsById = merchant.getProducts().stream()
             .collect(Collectors.toMap(MerchantProduct::getId, product -> product));
         Set<Long> selectedIds = new java.util.HashSet<>();
@@ -269,8 +272,7 @@ public class JobController {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This service provider is currently unavailable");
         }
         int postCost = resolveGigPostCost(provider.getGigPostCost());
-        User poster = lockPosterForGig(TransactionType.SERVICE_GIG_POST, "Service gig post", postCost);
-        if (provider.getOwner().getId().equals(poster.getId())) {
+        if (provider.getOwner().getId().equals(currentUser.requireNonAdmin().getId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot book your own service profile");
         }
         Map<Long, ServicePackage> packagesById = provider.getPackages().stream()
@@ -294,6 +296,7 @@ public class JobController {
         if (serviceFee <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected service packages must have a positive rate");
         }
+        User poster = lockPosterForGig(TransactionType.SERVICE_GIG_POST, "Service gig post", postCost); // after availability checks so a broke user sees the real error
         JobCategory category = provider.getCategory() == ServiceCategory.CLEANING
             ? JobCategory.CLEANING : JobCategory.HOME_REPAIR;
         String packageNames = selectedPackages.stream().map(OrderItem::getProductName).collect(Collectors.joining(", "));

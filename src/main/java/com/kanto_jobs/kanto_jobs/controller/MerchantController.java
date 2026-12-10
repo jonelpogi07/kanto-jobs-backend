@@ -85,6 +85,7 @@ public class MerchantController {
         if (merchantRepo.findByOwnerId(owner.getId()).isPresent()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have a merchant profile");
         }
+        requirePrepTimeOrder(request.getPrepTimeMin(), request.getPrepTimeMax());
         GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
         UploadUrl.requireUploadUrl(request.getBannerImage(), false);
         List<MerchantCategory> categories = request.getCategories();
@@ -109,6 +110,7 @@ public class MerchantController {
     @PutMapping("/{id}")
     @Transactional
     public MerchantDTO update(@PathVariable Long id, @Valid @RequestBody UpdateMerchantRequest request) {
+        requirePrepTimeOrder(request.getPrepTimeMin(), request.getPrepTimeMax());
         GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
         UploadUrl.requireUploadUrl(request.getBannerImage(), false);
         Merchant merchant = getOwnedMerchant(id);
@@ -183,6 +185,12 @@ public class MerchantController {
         product.setInStock(inStock);
         product.setUpdatedAt(ManilaTime.now());
         return MerchantMapper.toProductDto(productRepo.save(product));
+    }
+
+    private static void requirePrepTimeOrder(Integer min, Integer max) {
+        if (min != null && max != null && min > max) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Prep time minimum can't be more than the maximum");
+        }
     }
 
     private Merchant getOwnedMerchant(Long id) {

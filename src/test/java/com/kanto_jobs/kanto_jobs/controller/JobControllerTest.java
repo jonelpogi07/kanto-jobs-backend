@@ -340,6 +340,56 @@ class JobControllerTest {
         assertEquals(JobStatus.OPEN, job.getStatus());
     }
 
+    @Test
+    void ownerCannotOrderFromOwnStore() {
+        Merchant own = merchantWith(15.49, 120.59);
+        own.setOwner(User.builder().id(31L).build());
+        JobController controller = merchantController(own, true,
+            mock(JobPostRepository.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+            () -> controller.createFromMerchant(merchantRequest()));
+
+        assertEquals(400, error.getStatusCode().value());
+        assertEquals("You cannot order from your own store", error.getReason());
+    }
+
+    @Test
+    void inactivePackageReportedBeforeCoinCheck() {
+        CurrentUser currentUser = mock(CurrentUser.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        ServiceProviderRepository providers = mock(ServiceProviderRepository.class);
+        User poster = User.builder().id(31L).gigCoins(0).build();
+        when(currentUser.requireNonAdmin()).thenReturn(poster);
+        when(userRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(poster));
+        ServicePackage inactive = ServicePackage.builder().id(75L).name("Deep cleaning").rate(450.0).isActive(false).build();
+        ServiceProvider provider = ServiceProvider.builder().id(12L).owner(User.builder().id(41L).build())
+            .name("Sam's Cleaning").category(ServiceCategory.CLEANING).isAvailable(true).isVerified(true).isActive(true)
+            .packages(java.util.List.of(inactive)).build();
+        when(providers.findWithPackagesById(12L)).thenReturn(Optional.of(provider));
+        SystemSettingsService settings = mock(SystemSettingsService.class);
+        when(settings.isServicesEnabled()).thenReturn(true);
+        when(settings.getStandardGigPostCost()).thenReturn(1);
+        GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
+        when(ledger.debitUser(any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any(), any()))
+            .thenThrow(new com.kanto_jobs.kanto_jobs.exception.InsufficientGigCoinsException(0, 1));
+        JobController controller = new JobController(mock(JobPostRepository.class), userRepository,
+            mock(ApplicationRepository.class), mock(ReportRepository.class), mock(ReviewRepository.class), currentUser,
+            mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            providers, mock(ServicePackageRepository.class), gigsterServices(), settings, ledger,
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+        CreateServiceGigRequest request = new CreateServiceGigRequest();
+        request.setProviderId(12L);
+        request.setPackageIds(java.util.List.of(75L));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+            () -> controller.createFromService(request));
+
+        assertEquals(409, error.getStatusCode().value());
+        assertEquals("A selected service package is unavailable", error.getReason());
+    }
+
     private JobController merchantController(Merchant merchant, boolean tricycleOn, JobPostRepository jobRepository,
                                              com.kanto_jobs.kanto_jobs.service.TricycleDispatchService dispatch) {
         CurrentUser currentUser = mock(CurrentUser.class);
