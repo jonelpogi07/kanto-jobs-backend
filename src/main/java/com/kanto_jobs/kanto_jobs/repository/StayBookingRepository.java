@@ -9,6 +9,18 @@ import java.time.LocalDate;
 import java.util.List;
 
 public interface StayBookingRepository extends JpaRepository<StayBooking, Long> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM StayBooking b WHERE b.id = :id")
+    java.util.Optional<StayBooking> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("SELECT b FROM StayBooking b WHERE b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +
+            "AND b.checkOut <= :cutoff")
+    List<StayBooking> findDueForAutoComplete(@Param("cutoff") LocalDate cutoff);
+
+    @Query("SELECT b FROM StayBooking b WHERE b.property.id = :propertyId " +
+            "AND b.status = com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED AND b.checkIn >= :today")
+    List<StayBooking> findFutureConfirmedByPropertyId(@Param("propertyId") Long propertyId, @Param("today") LocalDate today);
+
     // Nights are [checkIn, checkOut): checkOut is exclusive, so back-to-back stays do not overlap.
     @Query("SELECT b FROM StayBooking b WHERE b.roomType.id = :roomTypeId " +
             "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +
