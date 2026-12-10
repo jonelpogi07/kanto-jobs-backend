@@ -46,11 +46,6 @@ import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 public class JobController {
     public static final String ERRANDS_MSG = "Errands and delivery are handled by Tricycle — post a Pabili instead";
 
-    /** Radius for the post-gig nearby search. The Explore tab sends its own default. */
-    private static final double DEFAULT_RADIUS_KM = 1.0;
-    private static final double MIN_RADIUS_KM = 0.5;
-    private static final double MAX_RADIUS_KM = 20.0;
-
     private static final Logger log = LoggerFactory.getLogger(JobController.class);
     private final JobPostRepository jobRepo;
     private final UserRepository userRepo;
@@ -164,13 +159,14 @@ public class JobController {
         }
         validateImages(req.getImages());
         log.info("Creating gig with {} image(s)", req.getImages() != null ? req.getImages().size() : 0);
-        PinDTO pin = resolveGigPin(req.getLocationLat(), req.getLocationLng(), u);
+        PinDTO venue = resolveVenuePin(req.getLocationLat(), req.getLocationLng(), u);
 
         JobPost j = JobPost.builder()
             .title(req.getTitle()).description(req.getDescription()).category(req.getCategory())
             .compensationType(req.getCompensationType()).amount(req.getAmount()).paymentMethods(req.getPaymentMethods())
             .barangay(req.getBarangay()).city(req.getCity()).landmark(req.getLandmark())
-            .locationLat(pin.getLat()).locationLng(pin.getLng())
+            .locationLat(venue == null ? null : venue.getLat())
+            .locationLng(venue == null ? null : venue.getLng())
             .timing(req.getTiming())
             .scheduledAt(req.getScheduledAt()).estimatedDuration(req.getEstimatedDuration())
             .images(req.getImages()).isNegotiable(req.getIsNegotiable())
@@ -298,6 +294,7 @@ public class JobController {
             ? JobCategory.CLEANING : JobCategory.HOME_REPAIR;
         String packageNames = selectedPackages.stream().map(OrderItem::getProductName).collect(Collectors.joining(", "));
         String title = truncateTitle(provider.getName() + ": " + packageNames);
+        PinDTO venue = resolveVenuePin(req.getLocationLat(), req.getLocationLng(), poster);
         JobPost job = JobPost.builder()
             .title(title)
             .description("Direct service booking with " + provider.getName() + ".")
@@ -316,6 +313,8 @@ public class JobController {
             .status(JobStatus.OPEN)
             .sourceType(GigSourceType.SERVICE)
             .visibility(GigVisibility.DIRECT)
+            .locationLat(venue == null ? null : venue.getLat())
+            .locationLng(venue == null ? null : venue.getLng())
             .targetProviderId(provider.getId())
             .gigPostCost(postCost)
             .isScreened(true)
@@ -382,7 +381,7 @@ public class JobController {
                 "You already have an open booking for this service with " + gigsterName);
         }
         String serviceNames = selectedServices.stream().map(OrderItem::getProductName).collect(Collectors.joining(", "));
-        PinDTO pin = resolveGigPin(req.getLocationLat(), req.getLocationLng(), poster);
+        PinDTO venue = resolveVenuePin(req.getLocationLat(), req.getLocationLng(), poster);
         JobPost job = JobPost.builder()
             .title(truncateTitle(gigsterName + ": " + serviceNames))
             .description("Direct booking with " + gigsterName + ".")
@@ -393,7 +392,8 @@ public class JobController {
             .barangay(req.getBarangay().trim())
             .city(req.getCity().trim())
             .landmark(req.getLandmark())
-            .locationLat(pin.getLat()).locationLng(pin.getLng())
+            .locationLat(venue == null ? null : venue.getLat())
+            .locationLng(venue == null ? null : venue.getLng())
             .timing(req.getTiming())
             .scheduledAt(req.getScheduledAt())
             .estimatedDuration(req.getEstimatedDuration())
@@ -744,30 +744,9 @@ public class JobController {
         Long currentUserId = current != null ? current.getId() : -1L;
         boolean anyLocation = Boolean.TRUE.equals(req.getAnyLocation());
 
-        // The gig pin wins, then the caller's home pin, then today's barangay text match.
-        Double centreLat = req.getLat() != null ? req.getLat()
-            : (current != null ? current.getHomeLat() : null);
-        Double centreLng = req.getLng() != null ? req.getLng()
-            : (current != null ? current.getHomeLng() : null);
-        if ((centreLat == null) != (centreLng == null)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid location pin");
-        }
-
         List<User> users;
         if (anyLocation) {
             users = userRepo.findNearbyByBarangayAndCity("", "", currentUserId, true);
-        } else if (centreLat != null) {
-            double radiusKm = clampRadius(req.getRadiusKm());
-            double latDelta = radiusKm / 111.0;
-            double lngDelta = radiusKm / (111.0 * Math.max(0.01, Math.cos(Math.toRadians(centreLat))));
-            users = userRepo.findByHomePinInBox(
-                    centreLat - latDelta, centreLat + latDelta,
-                    centreLng - lngDelta, centreLng + lngDelta,
-                    currentUserId)
-                .stream()
-                .filter(u -> u.getHomeLat() != null && u.getHomeLng() != null)
-                .filter(u -> GeoUtil.haversineKm(centreLat, centreLng, u.getHomeLat(), u.getHomeLng()) <= radiusKm)
-                .toList();
         } else {
             String barangay = req.getBarangay() != null ? req.getBarangay()
                 : (current != null ? current.getBarangay() : null);
@@ -793,35 +772,20 @@ public class JobController {
                 NearbyGigsterDTO dto = toNearbyGigsterDto(u,
                     services.stream().map(GigsterServiceMapper::toDto).toList(),
                     GigsterServiceMapper.skillNames(services));
-                dto.setDistanceKm(centreLat == null || u.getHomeLat() == null || u.getHomeLng() == null
-                    ? null
-                    : roundKm(GeoUtil.haversineKm(centreLat, centreLng, u.getHomeLat(), u.getHomeLng())));
                 return dto;
             })
-            .sorted(Comparator.comparing(NearbyGigsterDTO::getDistanceKm,
-                Comparator.nullsLast(Comparator.naturalOrder())))
             .collect(Collectors.toList());
         return new SearchNearbyGigstersResponse(gigsters, gigsters.size());
     }
 
-    /** Optional gig pin: the request wins, then the poster's home pin. */
-    private PinDTO resolveGigPin(Double lat, Double lng, User poster) {
+    /** Venue pin: the request wins, then the poster's home pin, then no venue. */
+    private PinDTO resolveVenuePin(Double lat, Double lng, User poster) {
         GeoUtil.requireValidPin(lat, lng, false);
         if (lat != null) return new PinDTO(lat, lng, null);
         if (poster.getHomeLat() != null && poster.getHomeLng() != null) {
             return new PinDTO(poster.getHomeLat(), poster.getHomeLng(), null);
         }
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-            "Set your home location before posting a gig");
-    }
-
-    private static double clampRadius(Double requested) {
-        double radius = requested == null ? DEFAULT_RADIUS_KM : requested;
-        return Math.max(MIN_RADIUS_KM, Math.min(MAX_RADIUS_KM, radius));
-    }
-
-    private static Double roundKm(double km) {
-        return Math.round(km * 10) / 10.0;
+        return null;
     }
 
     /** Tolerates legacy labels like "Errands & Delivery" or "beauty grooming". */
@@ -830,7 +794,6 @@ public class JobController {
     }
 
     private NearbyGigsterDTO toNearbyGigsterDto(User u, List<GigsterServiceDTO> services, List<String> skills) {
-        // distanceKm is set by the caller, which knows the search centre.
         String fullName = ((u.getFirstName() != null ? u.getFirstName() : "") + " " +
             (u.getLastName() != null ? u.getLastName() : "")).trim();
         return NearbyGigsterDTO.builder()
@@ -1015,14 +978,7 @@ public class JobController {
         }
         
         boolean seesPins = j.getTricycleMode() != null && canSeePins(j, viewer);
-        boolean seesGigPin = j.getLocationLat() != null && canSeePins(j, viewer);
-        Double viewerDistanceKm = null;
-        if (j.getTricycleMode() == null && viewer != null
-                && viewer.getHomeLat() != null && viewer.getHomeLng() != null
-                && j.getLocationLat() != null && j.getLocationLng() != null) {
-            viewerDistanceKm = roundKm(GeoUtil.haversineKm(
-                viewer.getHomeLat(), viewer.getHomeLng(), j.getLocationLat(), j.getLocationLng()));
-        }
+        boolean seesVenue = j.getLocationLat() != null && canSeeVenue(j, viewer);
         return JobPostDTO.builder().id(j.getId()).title(j.getTitle()).description(j.getDescription())
             .category(j.getCategory()).compensationType(j.getCompensationType()).amount(j.getAmount())
             .paymentMethods(j.getPaymentMethods()).barangay(j.getBarangay()).city(j.getCity()).landmark(j.getLandmark())
@@ -1042,8 +998,7 @@ public class JobController {
             .screeningFeePaid(j.getScreeningFeePaid())
             .screeningUnlockedAt(j.getScreeningUnlockedAt())
             .tricycleMode(j.getTricycleMode())
-            .location(seesGigPin ? new PinDTO(j.getLocationLat(), j.getLocationLng(), null) : null)
-            .distanceKm(viewerDistanceKm)
+            .location(seesVenue ? new PinDTO(j.getLocationLat(), j.getLocationLng(), null) : null)
             .pickup(seesPins ? new PinDTO(j.getPickupLat(), j.getPickupLng(), j.getPickupLabel()) : null)
             .dropoff(seesPins ? new PinDTO(j.getDropoffLat(), j.getDropoffLng(), j.getDropoffLabel()) : null)
             .dispatchStage(j.getDispatchStage())
@@ -1058,5 +1013,20 @@ public class JobController {
         if (applicationRepo.existsByJobIdAndApplicantId(j.getId(), viewer.getId())) return true;
         return accessService.activeDriver(viewer)
             .map(d -> accessService.isOfferedTo(j, d.getToda().getId())).orElse(false);
+    }
+
+    /**
+     * The venue pin is for the people who will do the work: the poster, an admin,
+     * the booked gigster or provider, and the accepted applicant.
+     */
+    private boolean canSeeVenue(JobPost j, User viewer) {
+        if (viewer == null) return false;
+        if (viewer.getRole() == Role.ADMIN || j.getPoster().getId().equals(viewer.getId())) return true;
+        if (j.getTargetGigsterId() != null && j.getTargetGigsterId().equals(viewer.getId())) return true;
+        if (j.getTargetProviderId() != null
+                && serviceProviderRepo.existsByIdAndOwnerId(j.getTargetProviderId(), viewer.getId())) return true;
+        Long accepted = j.getAcceptedApplicationId();
+        return accepted != null && applicationRepo.findById(accepted)
+            .map(a -> a.getApplicant().getId().equals(viewer.getId())).orElse(false);
     }
 }

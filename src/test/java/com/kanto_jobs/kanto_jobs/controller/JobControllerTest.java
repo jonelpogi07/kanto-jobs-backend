@@ -463,10 +463,12 @@ class JobControllerTest {
         controller.search(null, null, null, null, null, null, java.util.List.of(), null, 0, 20);
 
         verify(jobRepository).searchOpenJobs(eq(""), isNull(), eq(""), eq(""), isNull(), isNull(),
-            eq(java.util.List.of(JobTiming.URGENT)), eq(true), any(java.time.LocalDateTime.class), isNull(), isNull(), eq(false), any());
+            eq(java.util.List.of(JobTiming.URGENT)), eq(true), any(java.time.LocalDateTime.class), isNull(), isNull(), eq(false),
+            any());
         // An empty schedule list means "any schedule", not "no schedule".
         verify(jobRepository).searchOpenJobs(eq(""), isNull(), eq(""), eq(""), isNull(), isNull(),
-            isNull(), isNull(), any(java.time.LocalDateTime.class), isNull(), isNull(), eq(false), any());
+            isNull(), isNull(), any(java.time.LocalDateTime.class), isNull(), isNull(), eq(false),
+            any());
     }
 
     @Test
@@ -565,42 +567,22 @@ class JobControllerTest {
     }
 
     @Test
-    void nearbyUsesPinWithin1Km() {
+    void nearbyMatchesBarangayAndCity() {
         UserRepository userRepository = mock(UserRepository.class);
-        CurrentUser currentUser = mock(CurrentUser.class);
         JobController controller = controllerWith(mock(JobPostRepository.class), mock(ApplicationRepository.class),
-            userRepository, currentUser, mock(SystemSettingsService.class));
-        User near = User.builder().id(31L).firstName("Near").homeLat(15.282).homeLng(120.566).build();
-        User far = User.builder().id(32L).firstName("Far").homeLat(15.284).homeLng(120.566).build();
-        when(userRepository.findByHomePinInBox(anyDouble(), anyDouble(), anyDouble(), anyDouble(), eq(-1L)))
-            .thenReturn(java.util.List.of(near, far));
+            userRepository, mock(CurrentUser.class), mock(SystemSettingsService.class));
+        User near = User.builder().id(31L).firstName("Near").barangay("Anupul").city("Bamban").build();
+        when(userRepository.findNearbyByBarangayAndCity("Anupul", "Bamban", -1L, false))
+            .thenReturn(java.util.List.of(near));
 
-        var response = controller.searchNearbyGigsters(nearbyRequest(15.274, 120.566, null));
+        var response = controller.searchNearbyGigsters(nearbyTextRequest("Anupul", "Bamban"));
 
         assertEquals(java.util.List.of(31L),
             response.getGigsters().stream().map(NearbyGigsterDTO::getId).toList());
     }
 
     @Test
-    void nearbyClampsRadius() {
-        UserRepository userRepository = mock(UserRepository.class);
-        JobController controller = controllerWith(mock(JobPostRepository.class), mock(ApplicationRepository.class),
-            userRepository, mock(CurrentUser.class), mock(SystemSettingsService.class));
-        User close = User.builder().id(31L).homeLat(15.2776).homeLng(120.566).build();
-        User mid = User.builder().id(33L).homeLat(15.28).homeLng(120.566).build();
-        when(userRepository.findByHomePinInBox(anyDouble(), anyDouble(), anyDouble(), anyDouble(), eq(-1L)))
-            .thenReturn(java.util.List.of(close, mid));
-
-        // 0.1 km is raised to the 0.5 km floor, so only the 0.4 km gigster stays.
-        assertEquals(java.util.List.of(31L), controller
-            .searchNearbyGigsters(nearbyRequest(15.274, 120.566, 0.1)).getGigsters()
-            .stream().map(NearbyGigsterDTO::getId).toList());
-        // 50 km is capped at 20 km, which still keeps both.
-        assertEquals(2, controller.searchNearbyGigsters(nearbyRequest(15.274, 120.566, 50.0)).getCount());
-    }
-
-    @Test
-    void nearbyFallsBackToBarangayWhenNoPin() {
+    void nearbyUsesCallerBarangayWhenRequestIsBlank() {
         UserRepository userRepository = mock(UserRepository.class);
         CurrentUser currentUser = mock(CurrentUser.class);
         JobController controller = controllerWith(mock(JobPostRepository.class), mock(ApplicationRepository.class),
@@ -614,25 +596,19 @@ class JobControllerTest {
         var response = controller.searchNearbyGigsters(new SearchNearbyGigstersRequest());
 
         assertEquals(1, response.getCount());
-        assertNull(response.getGigsters().get(0).getDistanceKm());
     }
 
     @Test
-    void nearbySortsNearestFirstWithOneDecimal() {
+    void nearbyReturnsEveryoneWhenAnyLocation() {
         UserRepository userRepository = mock(UserRepository.class);
         JobController controller = controllerWith(mock(JobPostRepository.class), mock(ApplicationRepository.class),
             userRepository, mock(CurrentUser.class), mock(SystemSettingsService.class));
-        User far = User.builder().id(32L).homeLat(15.2812).homeLng(120.566).build();
-        User near = User.builder().id(31L).homeLat(15.2767).homeLng(120.566).build();
-        when(userRepository.findByHomePinInBox(anyDouble(), anyDouble(), anyDouble(), anyDouble(), eq(-1L)))
-            .thenReturn(java.util.List.of(far, near));
+        when(userRepository.findNearbyByBarangayAndCity("", "", -1L, true))
+            .thenReturn(java.util.List.of(User.builder().id(31L).build(), User.builder().id(32L).build()));
+        SearchNearbyGigstersRequest req = new SearchNearbyGigstersRequest();
+        req.setAnyLocation(true);
 
-        var gigsters = controller.searchNearbyGigsters(nearbyRequest(15.274, 120.566, null)).getGigsters();
-
-        assertEquals(java.util.List.of(31L, 32L),
-            gigsters.stream().map(NearbyGigsterDTO::getId).toList());
-        assertEquals(0.3, gigsters.get(0).getDistanceKm());
-        assertEquals(0.8, gigsters.get(1).getDistanceKm());
+        assertEquals(2, controller.searchNearbyGigsters(req).getCount());
     }
 
     @Test
@@ -669,21 +645,23 @@ class JobControllerTest {
     }
 
     @Test
-    void createGigRejectsPosterWithoutPin() {
+    void openGigWithoutVenueIsValid() {
+        JobPostRepository jobRepository = mock(JobPostRepository.class);
         CurrentUser currentUser = mock(CurrentUser.class);
-        JobController controller = controllerWith(mock(JobPostRepository.class), mock(ApplicationRepository.class),
+        JobController controller = controllerWith(jobRepository, mock(ApplicationRepository.class),
             mock(UserRepository.class), currentUser, mock(SystemSettingsService.class));
         when(currentUser.requireNonAdmin()).thenReturn(User.builder().id(21L).build());
 
-        ResponseStatusException error = assertThrows(ResponseStatusException.class,
-            () -> controller.create(gigRequest(null, null)));
+        controller.create(gigRequest(null, null));
 
-        assertEquals(400, error.getStatusCode().value());
-        assertEquals("Set your home location before posting a gig", error.getReason());
+        ArgumentCaptor<JobPost> saved = ArgumentCaptor.forClass(JobPost.class);
+        verify(jobRepository).save(saved.capture());
+        assertNull(saved.getValue().getLocationLat());
+        assertNull(saved.getValue().getLocationLng());
     }
 
     @Test
-    void bookingCopiesHomePin() {
+    void gigsterBookingDefaultsToHomePin() {
         JobPostRepository jobRepository = mock(JobPostRepository.class);
         UserRepository userRepository = mock(UserRepository.class);
         CurrentUser currentUser = mock(CurrentUser.class);
@@ -728,7 +706,7 @@ class JobControllerTest {
     }
 
     @Test
-    void jobDtoShowsDistance() {
+    void jobDtoHasNoDistanceForMarketplaceGig() {
         JobController controller = controllerWith(mock(JobPostRepository.class), mock(ApplicationRepository.class),
             mock(UserRepository.class), mock(CurrentUser.class), mock(SystemSettingsService.class));
         User poster = User.builder().id(21L).firstName("Jonel").lastName("Ramos").build();
@@ -737,14 +715,30 @@ class JobControllerTest {
             .status(JobStatus.OPEN).build();
         User viewer = User.builder().id(40L).homeLat(15.2812).homeLng(120.566).build();
 
-        assertEquals(0.8, controller.toDto(job, viewer).getDistanceKm());
+        assertNull(controller.toDto(job, viewer).getDistanceKm());
     }
 
-    private static SearchNearbyGigstersRequest nearbyRequest(Double lat, Double lng, Double radiusKm) {
+    @Test
+    void venueVisibleToAcceptedApplicant() {
+        ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
+        JobController controller = controllerWith(mock(JobPostRepository.class), applicationRepository,
+            mock(UserRepository.class), mock(CurrentUser.class), mock(SystemSettingsService.class));
+        User poster = User.builder().id(21L).firstName("Jonel").lastName("Ramos").build();
+        User accepted = User.builder().id(40L).build();
+        JobPost job = JobPost.builder().id(9L).title("Fix the tap").poster(poster)
+            .barangay("Anupul").city("Bamban").locationLat(15.274).locationLng(120.566)
+            .acceptedApplicationId(77L).status(JobStatus.OPEN).build();
+        when(applicationRepository.findById(77L)).thenReturn(Optional.of(
+            Application.builder().id(77L).job(job).applicant(accepted).build()));
+
+        assertNotNull(controller.toDto(job, accepted).getLocation());
+        assertNull(controller.toDto(job, User.builder().id(41L).build()).getLocation());
+    }
+
+    private static SearchNearbyGigstersRequest nearbyTextRequest(String barangay, String city) {
         SearchNearbyGigstersRequest req = new SearchNearbyGigstersRequest();
-        req.setLat(lat);
-        req.setLng(lng);
-        req.setRadiusKm(radiusKm);
+        req.setBarangay(barangay);
+        req.setCity(city);
         return req;
     }
 

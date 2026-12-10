@@ -18,7 +18,7 @@ public class CreateGigsterBookingRequest {
     @NotBlank private String barangay;
     @NotBlank private String city;
     private String landmark;
-    /** Optional. Defaults to the poster's home pin. */
+    /** Venue pin: where the gig happens. Defaults to the poster's home pin. */
     private Double locationLat;
     private Double locationLng;
     @NotNull private JobTiming timing;

@@ -38,7 +38,7 @@ public class CreateJobPostRequest {
     
     private String landmark;
 
-    /** Optional. Defaults to the poster's home pin. */
+    /** Venue pin: optional. Blank for a remote or flexible gig; defaults to the poster's home pin. */
     private Double locationLat;
     private Double locationLng;
 

@@ -26,21 +26,7 @@ import static org.mockito.Mockito.when;
 class AuthControllerTest {
 
     @Test
-    void registerRequiresHomePin() {
-        UserRepository users = mock(UserRepository.class);
-        AuthController controller = controller(users, mock(PasswordEncoder.class),
-            mock(SystemSettingsService.class), mock(GigCoinLedgerService.class));
-
-        ResponseStatusException error = assertThrows(ResponseStatusException.class,
-            () -> controller.register(registerRequest(null, null)));
-
-        assertEquals(400, error.getStatusCode().value());
-        assertEquals("Set your home location to finish signing up", error.getReason());
-        verify(users, never()).save(any());
-    }
-
-    @Test
-    void registerSavesHomePin() {
+    void registerWorksWithoutPin() {
         UserRepository users = mock(UserRepository.class);
         PasswordEncoder encoder = mock(PasswordEncoder.class);
         SystemSettingsService settings = mock(SystemSettingsService.class);
@@ -50,12 +36,13 @@ class AuthControllerTest {
         when(encoder.encode(anyString())).thenReturn("hash");
         when(settings.getNewAccountFreeGigCoins()).thenReturn(0);
 
-        controller.register(registerRequest(15.274, 120.566));
+        controller.register(registerRequest());
 
         ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
         verify(users).save(saved.capture());
-        assertEquals(15.274, saved.getValue().getHomeLat());
-        assertEquals(120.566, saved.getValue().getHomeLng());
+        assertEquals(null, saved.getValue().getHomeLat());
+        assertEquals(null, saved.getValue().getHomeLng());
+        assertEquals("Anupul", saved.getValue().getBarangay());
         verify(ledger).creditUser(any(), eq(0), eq(TransactionType.SIGNUP_BONUS), anyString(), eq(null), eq("system"));
     }
 
@@ -67,7 +54,7 @@ class AuthControllerTest {
         return new AuthController(users, encoder, jwt, settings, ledger);
     }
 
-    private static RegisterRequest registerRequest(Double homeLat, Double homeLng) {
+    private static RegisterRequest registerRequest() {
         RegisterRequest req = new RegisterRequest();
         req.setEmail("new@example.com");
         req.setPassword("password123");
@@ -75,8 +62,6 @@ class AuthControllerTest {
         req.setLastName("User");
         req.setBarangay("Anupul");
         req.setCity("Bamban");
-        req.setHomeLat(homeLat);
-        req.setHomeLng(homeLng);
         return req;
     }
 }

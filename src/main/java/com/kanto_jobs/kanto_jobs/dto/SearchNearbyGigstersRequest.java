@@ -9,9 +9,4 @@ public class SearchNearbyGigstersRequest {
     private String barangay;
     private String city;
     private Boolean anyLocation;
-    /** Centre of the search. Defaults to the caller's home pin. */
-    private Double lat;
-    private Double lng;
-    /** Defaults to 1 km on the server and is clamped to [0.5, 20]. */
-    private Double radiusKm;
 }

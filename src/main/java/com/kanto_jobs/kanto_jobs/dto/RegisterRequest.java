@@ -16,7 +16,4 @@ public class RegisterRequest {
     private String phone;
     @Size(max = 100) private String barangay;
     @Size(max = 100) private String city;
-    /** Required so every new account can match on distance. */
-    private Double homeLat;
-    private Double homeLng;
 }
