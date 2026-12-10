@@ -449,6 +449,7 @@ public class JobController {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the owner can edit this gig");
         }
+        requireStatus(j, "Only an open gig can be edited", JobStatus.OPEN);
         if (j.getTricycleMode() != null) {
             if (j.getApplicantCount() != null && j.getApplicantCount() > 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "This gig already has applicants");
@@ -531,6 +532,7 @@ public class JobController {
         if (j.getStatus() == JobStatus.COMPLETED) {
             return toDto(j);
         }
+        requireStatus(j, "Only a gig in progress can be completed", JobStatus.IN_PROGRESS);
         j.setStatus(JobStatus.COMPLETED); j.setUpdatedAt(ManilaTime.now());
         jobRepo.save(j);
         
@@ -581,7 +583,8 @@ public class JobController {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can cancel this gig");
         }
-        
+        requireStatus(j, "This gig can no longer be cancelled", JobStatus.OPEN, JobStatus.IN_PROGRESS);
+
         // Refund the posting cost if no applicants have applied
         if (!applicationRepo.existsByJobId(id) && j.getStatus() == JobStatus.OPEN) {
             int refund = j.getGigPostCost() != null
@@ -620,7 +623,10 @@ public class JobController {
     } else if (!canView(j)) {
         throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
-    if (j.getTricycleMode() == null) requireNotPastDue(j);
+    if (j.getTricycleMode() == null) {
+        requireStatus(j, "This gig is no longer open", JobStatus.OPEN);
+        requireNotPastDue(j);
+    }
     Application existing = applicationRepo.findFirstByJobIdAndApplicantIdAndStatusInOrderByCreatedAtDesc(
             id,
             u.getId(),
@@ -643,6 +649,12 @@ public class JobController {
         jobRepo.save(j);
         chatNotificationService.postApplicationNotice(a);
         return toApplicationDto(a);
+    }
+
+    private static void requireStatus(JobPost j, String message, JobStatus... allowed) {
+        if (!java.util.Arrays.asList(allowed).contains(j.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, message);
+        }
     }
 
     /** A gig whose scheduled time has passed is hidden from the feed, so it also stops taking pitches and invites. */

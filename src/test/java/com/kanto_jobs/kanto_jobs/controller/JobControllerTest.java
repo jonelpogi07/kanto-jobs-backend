@@ -796,6 +796,93 @@ class JobControllerTest {
             .locationLat(15.274).locationLng(120.566).applicantCount(applicants).status(JobStatus.OPEN).build();
     }
 
+    private JobPost gigWithStatus(User poster, JobStatus status) {
+        return JobPost.builder().id(9L).title("Fix the tap").poster(poster).status(status).applicantCount(0).build();
+    }
+
+    private JobController stateController(JobPost job, User actor) {
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(job));
+        UserRepository users = mock(UserRepository.class);
+        when(users.findByIdForUpdate(any())).thenReturn(Optional.empty());
+        CurrentUser cu = mock(CurrentUser.class);
+        when(cu.requireNonAdmin()).thenReturn(actor);
+        when(cu.getOrNull()).thenReturn(actor);
+        return controllerWith(jobs, mock(ApplicationRepository.class), users, cu, mock(SystemSettingsService.class));
+    }
+
+    private static void assertConflict(String message, org.junit.jupiter.api.function.Executable call) {
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, call);
+        assertEquals(409, e.getStatusCode().value());
+        assertEquals(message, e.getReason());
+    }
+
+    @Test
+    void completeOpenGigIsRefused() {
+        User poster = User.builder().id(21L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.OPEN);
+        assertConflict("Only a gig in progress can be completed", () -> stateController(job, poster).complete(9L));
+        assertEquals(JobStatus.OPEN, job.getStatus());
+    }
+
+    @Test
+    void completeCancelledGigIsRefused() {
+        User poster = User.builder().id(21L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.CANCELLED);
+        assertConflict("Only a gig in progress can be completed", () -> stateController(job, poster).complete(9L));
+    }
+
+    @Test
+    void completeInProgressGigWorks() {
+        User poster = User.builder().id(21L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.IN_PROGRESS);
+        stateController(job, poster).complete(9L);
+        assertEquals(JobStatus.COMPLETED, job.getStatus());
+    }
+
+    @Test
+    void completeAcceptedDirectBookingWorks() {
+        // respond-invitation accept hires the provider, which leaves a direct booking IN_PROGRESS.
+        User poster = User.builder().id(21L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.IN_PROGRESS);
+        job.setSourceType(com.kanto_jobs.kanto_jobs.domain.GigSourceType.SERVICE);
+        job.setVisibility(com.kanto_jobs.kanto_jobs.domain.GigVisibility.DIRECT);
+        job.setTargetProviderId(12L);
+        job.setAcceptedApplicationId(77L);
+        stateController(job, poster).complete(9L);
+        assertEquals(JobStatus.COMPLETED, job.getStatus());
+    }
+
+    @Test
+    void cancelCompletedGigIsRefused() {
+        User poster = User.builder().id(21L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.COMPLETED);
+        assertConflict("This gig can no longer be cancelled", () -> stateController(job, poster).cancel(9L));
+        assertEquals(JobStatus.COMPLETED, job.getStatus());
+    }
+
+    @Test
+    void cancelInProgressGigStillWorks() {
+        User poster = User.builder().id(21L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.IN_PROGRESS);
+        stateController(job, poster).cancel(9L);
+        assertEquals(JobStatus.CANCELLED, job.getStatus());
+    }
+
+    @Test
+    void applyToCancelledGigIsRefused() {
+        User poster = User.builder().id(21L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.CANCELLED);
+        assertConflict("This gig is no longer open", () -> stateController(job, User.builder().id(40L).build()).apply(9L, null));
+    }
+
+    @Test
+    void editCancelledGigIsRefused() {
+        User poster = User.builder().id(21L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.CANCELLED);
+        assertConflict("Only an open gig can be edited", () -> stateController(job, poster).update(9L, editRequest()));
+    }
+
     @Test
     void editGigChangesVenueBeforeApplicants() {
         User poster = User.builder().id(21L).build();
