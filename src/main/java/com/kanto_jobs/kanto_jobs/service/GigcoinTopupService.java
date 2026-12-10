@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.service;
 
+import com.kanto_jobs.kanto_jobs.common.UploadUrl;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.GigcoinTopupRequest;
@@ -44,6 +45,7 @@ public class GigcoinTopupService {
 
         // The client sends amountPhp; the credited GigCoins are priced by the server.
         int gigcoinsAmount = Math.multiplyExact(request.getAmountPhp(), settingsService.getGcashGigCoinsPerPhp());
+        UploadUrl.requireUploadUrl(request.getProofUrl(), false);
         GigcoinTopupRequest topup = GigcoinTopupRequest.builder()
             .user(user)
             .gigcoinsAmount(gigcoinsAmount)

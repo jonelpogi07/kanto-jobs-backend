@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.service;
 
+import com.kanto_jobs.kanto_jobs.common.UploadUrl;
 import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.common.TricycleFormat;
@@ -66,6 +67,7 @@ public class TricycleApprovalService {
         if (todas.findByPresidentId(president.getId()).isPresent() || drivers.findByUserId(president.getId()).isPresent())
             throw conflict("You already have a TODA or driver profile");
         GeoUtil.requireValidPin(req.getLat(), req.getLng(), true);
+        requireTodaLinks(req);
         requireUniqueName(req.getName(), req.getCity(), -1L);
         // A brand-new TODA has no drivers yet, so only the plate needs a global check.
         String[] v = checkVehicle(-1L, req.getPlateNumber(), req.getBodyNumber(), req.getLicenseNumber(), -1L);
@@ -76,6 +78,11 @@ public class TricycleApprovalService {
                 .licenseUrl(req.getLicenseUrl()).plateNumber(v[0]).bodyNumber(v[1])
                 .status(TricycleDriverStatus.PENDING_ADMIN).build());
         return toda;
+    }
+
+    private static void requireTodaLinks(RegisterTodaRequest r) {
+        UploadUrl.requireUploadUrl(r.getLtfrbPermitUrl(), true);
+        UploadUrl.requireUploadUrl(r.getLicenseUrl(), true);
     }
 
     private void applyTodaFields(Toda t, RegisterTodaRequest r) {
@@ -97,6 +104,7 @@ public class TricycleApprovalService {
         if (toda.getStatus() != TodaStatus.PENDING && toda.getStatus() != TodaStatus.REJECTED)
             throw conflict("This application can't be changed now");
         GeoUtil.requireValidPin(req.getLat(), req.getLng(), true);
+        requireTodaLinks(req);
         requireUniqueName(req.getName(), req.getCity(), toda.getId());
         TricycleDriver pd = drivers.findByUserId(president.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No driver profile found"));
@@ -128,6 +136,7 @@ public class TricycleApprovalService {
     public TricycleDriver applyAsDriver(User user, TricycleDriverRequest req) {
         if (drivers.findByUserId(user.getId()).isPresent() || todas.findByPresidentId(user.getId()).isPresent())
             throw conflict("You already have a TODA or driver profile");
+        UploadUrl.requireUploadUrl(req.getLicenseUrl(), true);
         Toda toda = requireApprovedToda(req.getTodaId());
         String[] v = checkVehicle(toda.getId(), req.getPlateNumber(), req.getBodyNumber(), req.getLicenseNumber(), -1L);
         return drivers.save(TricycleDriver.builder().user(user).toda(toda).licenseNumber(v[2])
@@ -142,6 +151,7 @@ public class TricycleApprovalService {
         if (d.getStatus() == TricycleDriverStatus.APPROVED || d.getStatus() == TricycleDriverStatus.SUSPENDED
                 || d.getToda().getPresident().getId().equals(user.getId()))
             throw conflict("This application can't be changed now");
+        UploadUrl.requireUploadUrl(req.getLicenseUrl(), true);
         Toda toda = requireApprovedToda(req.getTodaId());
         String[] v = checkVehicle(toda.getId(), req.getPlateNumber(), req.getBodyNumber(), req.getLicenseNumber(), d.getId());
         d.setToda(toda);

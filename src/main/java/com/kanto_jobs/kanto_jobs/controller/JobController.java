@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
+import com.kanto_jobs.kanto_jobs.common.UploadUrl;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.common.GeoUtil;
@@ -891,6 +892,7 @@ public class JobController {
     public void validateImages(List<String> images) {
         if (images == null) return;
         for (String image : images) {
+            UploadUrl.requireUploadUrl(image, false);
             if (image != null && image.startsWith("data:image/")) {
                 throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST,

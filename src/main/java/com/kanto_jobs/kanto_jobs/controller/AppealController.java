@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
+import com.kanto_jobs.kanto_jobs.common.UploadUrl;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.*;
@@ -44,6 +45,7 @@ public class AppealController {
                         org.springframework.http.HttpStatus.BAD_REQUEST,
                         "Evidence file too large (max 8 MB)");
                 }
+                UploadUrl.requireUploadUrl(dto.getUrl(), false);
                 if (dto.getUrl() != null && dto.getUrl().startsWith("data:image/")) {
                     throw new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.BAD_REQUEST,

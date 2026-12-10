@@ -7,6 +7,7 @@ import com.kanto_jobs.kanto_jobs.dto.TricycleDriverRequest;
 import com.kanto_jobs.kanto_jobs.repository.TodaRepository;
 import com.kanto_jobs.kanto_jobs.repository.TricycleDriverRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeAll;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -18,6 +19,8 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class TricycleApprovalServiceTest {
+    @BeforeAll static void cloud() { com.kanto_jobs.kanto_jobs.common.UploadUrl.configure("cloudinary://k:s@c"); }
+
     private final TodaRepository todas = mock(TodaRepository.class);
     private final TricycleDriverRepository drivers = mock(TricycleDriverRepository.class);
     private final TricycleApprovalService svc = new TricycleApprovalService(todas, drivers);
@@ -35,15 +38,15 @@ class TricycleApprovalServiceTest {
         RegisterTodaRequest r = new RegisterTodaRequest();
         r.setName("Sample TODA"); r.setBarangay("Brgy 1"); r.setCity("Manila");
         r.setLat(14.6); r.setLng(121.0);
-        r.setLtfrbPermitNumber("P-1"); r.setLtfrbPermitUrl("http://x/p");
-        r.setLicenseNumber("N01-23-456789"); r.setLicenseUrl("http://x/l");
+        r.setLtfrbPermitNumber("P-1"); r.setLtfrbPermitUrl("https://res.cloudinary.com/c/p.jpg");
+        r.setLicenseNumber("N01-23-456789"); r.setLicenseUrl("https://res.cloudinary.com/c/l.jpg");
         r.setPlateNumber("ab 1234"); r.setBodyNumber("12");
         return r;
     }
 
     private TricycleDriverRequest driverReq(Long todaId) {
         TricycleDriverRequest r = new TricycleDriverRequest();
-        r.setTodaId(todaId); r.setLicenseNumber("N01-23-456789"); r.setLicenseUrl("http://x/l");
+        r.setTodaId(todaId); r.setLicenseNumber("N01-23-456789"); r.setLicenseUrl("https://res.cloudinary.com/c/l.jpg");
         r.setPlateNumber("CD5678"); r.setBodyNumber("7");
         return r;
     }
@@ -75,6 +78,14 @@ class TricycleApprovalServiceTest {
         verify(drivers).save(cap.capture());
         assertEquals(TricycleDriverStatus.PENDING_ADMIN, cap.getValue().getStatus());
         assertEquals("AB1234", cap.getValue().getPlateNumber());
+    }
+
+    @Test
+    void nonUploadLinksAreRefused() {
+        TricycleDriverRequest d = driverReq(5L); d.setLicenseUrl("javascript:alert(1)");
+        assertStatus(HttpStatus.BAD_REQUEST, () -> svc.applyAsDriver(driverUser, d));
+        RegisterTodaRequest t = todaReq(); t.setLtfrbPermitUrl("http://evil.example/p.jpg");
+        assertStatus(HttpStatus.BAD_REQUEST, () -> svc.registerToda(president, t));
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
+import com.kanto_jobs.kanto_jobs.common.UploadUrl;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
@@ -78,6 +79,7 @@ public class ServiceProviderController {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have a service provider profile");
         }
         GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
+        UploadUrl.requireUploadUrl(request.getThumbnailImage(), false);
         ServiceProvider provider = ServiceProvider.builder()
                 .owner(owner)
                 .name(request.getName().trim())
@@ -101,6 +103,7 @@ public class ServiceProviderController {
     public ServiceProviderDTO update(@PathVariable Long id, @Valid @RequestBody UpdateServiceProviderRequest request) {
         ServiceProvider provider = getOwnedProvider(id);
         GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
+        UploadUrl.requireUploadUrl(request.getThumbnailImage(), false);
         if (request.getLat() != null) { // omitted pin keeps the existing one
             provider.setLat(request.getLat());
             provider.setLng(request.getLng());
@@ -140,6 +143,7 @@ public class ServiceProviderController {
         ServicePackage item = packageRepo.findByIdAndProviderId(packageId, provider.getId()).orElseThrow();
         item.setName(request.getName().trim());
         item.setDescription(request.getDescription());
+        UploadUrl.requireUploadUrl(request.getImage(), false);
         item.setImage(request.getImage());
         item.setRate(request.getRate());
         item.setEstimatedDuration(request.getEstimatedDuration());
@@ -186,6 +190,7 @@ public class ServiceProviderController {
     }
 
     private static ServicePackage newPackage(ServiceProvider provider, ServicePackageRequest request) {
+        UploadUrl.requireUploadUrl(request.getImage(), false);
         return ServicePackage.builder()
                 .provider(provider)
                 .name(request.getName().trim())

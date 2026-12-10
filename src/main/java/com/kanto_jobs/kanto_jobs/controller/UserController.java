@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
+import com.kanto_jobs.kanto_jobs.common.UploadUrl;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
@@ -64,6 +65,7 @@ public class UserController {
             if (req.getProfileImage().startsWith("data:image/")) {
                 throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Base64 images not allowed");
             }
+            UploadUrl.requireUploadUrl(req.getProfileImage(), false);
             u.setProfileImage(req.getProfileImage());
         }
         if (req.getBio() != null) u.setBio(req.getBio());
@@ -87,6 +89,7 @@ public class UserController {
         if (req.getSkill() == com.kanto_jobs.kanto_jobs.domain.JobCategory.ERRANDS_DELIVERY) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, JobController.ERRANDS_MSG);
         }
+        UploadUrl.requireUploadUrl(req.getImage(), false);
         GigsterService service = GigsterService.builder()
             .owner(owner)
             .name(req.getName().trim())
@@ -113,6 +116,7 @@ public class UserController {
         service.setName(req.getName().trim());
         service.setSkill(req.getSkill());
         service.setDescription(req.getDescription());
+        UploadUrl.requireUploadUrl(req.getImage(), false);
         service.setImage(req.getImage());
         service.setRate(req.getRate());
         service.setEstimatedDuration(req.getEstimatedDuration());

@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.controller;
 
+import com.kanto_jobs.kanto_jobs.common.UploadUrl;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
@@ -85,6 +86,7 @@ public class MerchantController {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have a merchant profile");
         }
         GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
+        UploadUrl.requireUploadUrl(request.getBannerImage(), false);
         List<MerchantCategory> categories = request.getCategories();
         Merchant merchant = Merchant.builder()
                 .owner(owner)
@@ -108,6 +110,7 @@ public class MerchantController {
     @Transactional
     public MerchantDTO update(@PathVariable Long id, @Valid @RequestBody UpdateMerchantRequest request) {
         GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
+        UploadUrl.requireUploadUrl(request.getBannerImage(), false);
         Merchant merchant = getOwnedMerchant(id);
         if (request.getLat() != null) { // omitted pin keeps the existing one
             merchant.setLat(request.getLat());
@@ -150,6 +153,7 @@ public class MerchantController {
         MerchantProduct product = productRepo.findByIdAndMerchantId(productId, merchant.getId()).orElseThrow();
         product.setName(request.getName().trim());
         product.setDescription(request.getDescription());
+        UploadUrl.requireUploadUrl(request.getImage(), false);
         product.setImage(request.getImage());
         product.setPrice(request.getPrice());
         if (request.getInStock() != null) product.setInStock(request.getInStock());
@@ -195,6 +199,7 @@ public class MerchantController {
     }
 
     private static MerchantProduct newProduct(Merchant merchant, MerchantProductRequest request) {
+        UploadUrl.requireUploadUrl(request.getImage(), false);
         return MerchantProduct.builder()
                 .merchant(merchant)
                 .name(request.getName().trim())
