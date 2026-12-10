@@ -1132,6 +1132,40 @@ class JobControllerTest {
         assertEquals(JobStatus.CANCELLED, job.getStatus());
     }
 
+    private GigCoinLedgerService cancelServiceBooking(boolean providerActedOn) {
+        User poster = User.builder().id(21L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.OPEN);
+        job.setSourceType(com.kanto_jobs.kanto_jobs.domain.GigSourceType.SERVICE);
+        job.setTargetProviderId(12L);
+        job.setGigPostCost(25);
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(job));
+        ApplicationRepository apps = mock(ApplicationRepository.class);
+        when(apps.existsByJobId(9L)).thenReturn(true); // the provider's INVITED request
+        when(apps.existsByJobIdAndStatusNot(9L, com.kanto_jobs.kanto_jobs.domain.ApplicationStatus.INVITED)).thenReturn(providerActedOn);
+        CurrentUser cu = mock(CurrentUser.class);
+        when(cu.requireNonAdmin()).thenReturn(poster);
+        GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
+        new JobController(jobs, mock(UserRepository.class), apps, mock(ReportRepository.class), mock(ReviewRepository.class),
+            cu, mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices(),
+            mock(SystemSettingsService.class), ledger,
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class)).cancel(9L);
+        return ledger;
+    }
+
+    @Test
+    void cancelUnansweredServiceBookingRefundsThePostingCost() {
+        GigCoinLedgerService ledger = cancelServiceBooking(false);
+        org.mockito.Mockito.verify(ledger).creditUser(any(), org.mockito.ArgumentMatchers.eq(25), any(), any(), any(), any());
+    }
+
+    @Test
+    void cancelServiceBookingTheProviderActedOnDoesNotRefund() {
+        GigCoinLedgerService ledger = cancelServiceBooking(true);
+        org.mockito.Mockito.verify(ledger, org.mockito.Mockito.never()).creditUser(any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any(), any());
+    }
+
     @Test
     void applyToCancelledGigIsRefused() {
         User poster = User.builder().id(21L).build();

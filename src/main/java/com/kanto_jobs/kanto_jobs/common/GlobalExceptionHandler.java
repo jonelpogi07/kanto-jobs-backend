@@ -46,6 +46,11 @@ public class GlobalExceptionHandler {
         return handle(new ResponseStatusException(HttpStatus.NOT_FOUND), req);
     }
 
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Map<String,Object>> wrongMethod(org.springframework.web.HttpRequestMethodNotSupportedException ex, HttpServletRequest req) {
+        return handle(new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED), req);
+    }
+
     @ExceptionHandler(java.util.NoSuchElementException.class)
     public ResponseEntity<Map<String,Object>> notFound(java.util.NoSuchElementException ex, HttpServletRequest req) {
         return handle(new ResponseStatusException(HttpStatus.NOT_FOUND), req);

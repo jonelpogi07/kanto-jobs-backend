@@ -26,6 +26,12 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void wrongHttpMethodIsMethodNotAllowed() {
+        var res = handler.wrongMethod(new org.springframework.web.HttpRequestMethodNotSupportedException("GET"), new MockHttpServletRequest());
+        assertEquals(405, res.getStatusCode().value());
+    }
+
+    @Test
     void missingEntityIsNotFound() {
         var res = handler.notFound(new NoSuchElementException(), new MockHttpServletRequest());
         assertEquals(404, res.getStatusCode().value());
