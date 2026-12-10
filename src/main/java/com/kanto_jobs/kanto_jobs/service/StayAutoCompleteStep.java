@@ -1,0 +1,72 @@
+package com.kanto_jobs.kanto_jobs.service;
+
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
+import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.repository.StayBookingRepository;
+import com.kanto_jobs.kanto_jobs.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Completion of a stay: the shared finish/charge logic plus the per-booking scheduler step.
+ * A separate bean so the step's REQUIRES_NEW goes through the Spring proxy and one bad booking cannot abort the batch.
+ */
+@Service
+@RequiredArgsConstructor
+public class StayAutoCompleteStep {
+    private static final Logger log = LoggerFactory.getLogger(StayAutoCompleteStep.class);
+
+    private final StayBookingRepository bookingRepo;
+    private final UserRepository userRepo;
+    private final GigCoinLedgerService gigCoinLedgerService;
+    private final ChatNotificationService chatNotifications;
+
+    /** Locks the booking first, skips it unless still open, completes and charges. Returns true if it completed it. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean autoComplete(Long bookingId, int daysAfterCheckout) {
+        StayBooking booking = bookingRepo.findByIdForUpdate(bookingId).orElse(null);
+        if (booking == null
+                || (booking.getStatus() != StayStatus.CONFIRMED && booking.getStatus() != StayStatus.CHECKED_IN)) {
+            return false;
+        }
+        finish(booking);
+        chatNotifications.postStayNotice(booking, "Stay completed automatically " + daysAfterCheckout
+                + " days after check-out.");
+        return true;
+    }
+
+    /** Moves a locked stay to COMPLETED and charges the owner once, inside the caller's transaction. */
+    void finish(StayBooking booking) {
+        if (booking.getStatus() == StayStatus.COMPLETED) return; // idempotent: never charge twice
+        booking.setStatus(StayStatus.COMPLETED);
+        booking.setCompletedAt(ManilaTime.now());
+        booking.setUpdatedAt(ManilaTime.now());
+        bookingRepo.save(booking);
+        chargeCompletion(booking);
+    }
+
+    private void chargeCompletion(StayBooking booking) {
+        int fee = booking.getProperty().getCompletionGigCoinsDeduction() == null
+                ? 0 : booking.getProperty().getCompletionGigCoinsDeduction();
+        if (fee <= 0) return;
+        User owner = userRepo.findByIdForUpdate(booking.getProperty().getOwner().getId()).orElse(null);
+        if (owner == null) return;
+        // Same as gig completion: take what is there and still complete. Never ask the ledger for more than the
+        // balance, because its exception would mark the shared transaction rollback-only.
+        int balance = owner.getGigCoins() == null ? 0 : owner.getGigCoins();
+        int charge = Math.min(fee, balance);
+        if (charge < fee) {
+            log.warn("Stay #{} completion fee {} exceeds owner {} balance {}; charging the balance only",
+                    booking.getId(), fee, owner.getId(), balance);
+        }
+        if (charge > 0) {
+            gigCoinLedgerService.debitUser(owner, charge, TransactionType.COMPLETION_DEDUCTION_STAY,
+                    "Completion fee for stay #" + booking.getId() + " (" + booking.getProperty().getName() + ")",
+                    null, "system");
+        }
+    }
+}

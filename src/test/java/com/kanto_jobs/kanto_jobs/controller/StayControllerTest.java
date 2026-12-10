@@ -79,4 +79,16 @@ class StayControllerTest {
         when(currentUser.get()).thenReturn(User.builder().id(1L).role(Role.ADMIN).build());
         assertEquals(1L, controller.get(1L).getId());
     }
+
+    @Test
+    void cancelOnlyDelegatesAndNeverReadsTheBookingItself() {
+        when(currentUser.requireNonAdmin()).thenReturn(owner);
+        when(lifecycle.cancel(owner, 1L, "Flooding")).thenReturn(stay(1L, owner, guest, StayStatus.CANCELLED));
+        var request = new com.kanto_jobs.kanto_jobs.dto.CancelStayRequest();
+        request.setReason("Flooding");
+
+        assertEquals(1L, controller.cancel(1L, request).getId());
+
+        verifyNoInteractions(bookingRepo);
+    }
 }

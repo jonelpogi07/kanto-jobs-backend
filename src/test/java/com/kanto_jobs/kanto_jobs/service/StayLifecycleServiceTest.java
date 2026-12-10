@@ -2,11 +2,11 @@ package com.kanto_jobs.kanto_jobs.service;
 
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
-import com.kanto_jobs.kanto_jobs.exception.InsufficientGigCoinsException;
 import com.kanto_jobs.kanto_jobs.repository.StayBookingRepository;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -23,7 +23,8 @@ class StayLifecycleServiceTest {
     private final UserRepository userRepo = mock(UserRepository.class);
     private final GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
     private final ChatNotificationService chat = mock(ChatNotificationService.class);
-    private final StayLifecycleService service = new StayLifecycleService(bookingRepo, userRepo, ledger, chat);
+    private final StayAutoCompleteStep step = new StayAutoCompleteStep(bookingRepo, userRepo, ledger, chat);
+    private final StayLifecycleService service = new StayLifecycleService(bookingRepo, chat, step);
 
     private static final LocalDate TODAY = ManilaTime.today();
     private final User owner = User.builder().id(7L).firstName("Olive").build();
@@ -50,7 +51,7 @@ class StayLifecycleServiceTest {
 
     @Test
     void guestCancelsBeforeCheckInAndFreesTheRooms() {
-        service.cancelByGuest(guest, 12L);
+        service.cancel(guest, 12L, null);
 
         assertEquals(StayStatus.CANCELLED, booking.getStatus());
         assertNotNull(booking.getCancelledAt());
@@ -62,19 +63,19 @@ class StayLifecycleServiceTest {
     @Test
     void guestCannotCancelOnOrAfterCheckInOrWhenCheckedIn() {
         booking.setCheckIn(TODAY);
-        assertStatus(HttpStatus.CONFLICT, () -> service.cancelByGuest(guest, 12L));
+        assertStatus(HttpStatus.CONFLICT, () -> service.cancel(guest, 12L, null));
 
         booking.setCheckIn(TODAY.plusDays(2));
         booking.setStatus(StayStatus.CHECKED_IN);
-        assertStatus(HttpStatus.CONFLICT, () -> service.cancelByGuest(guest, 12L));
+        assertStatus(HttpStatus.CONFLICT, () -> service.cancel(guest, 12L, null));
     }
 
     @Test
     void ownerCancelNeedsAReasonAndCountsAgainstTheProperty() {
-        assertStatus(HttpStatus.BAD_REQUEST, () -> service.cancelByOwner(owner, 12L, " "));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.cancel(owner, 12L, " "));
         verify(bookingRepo, never()).save(any());
 
-        service.cancelByOwner(owner, 12L, "Flooding");
+        service.cancel(owner, 12L, "Flooding");
         assertEquals(StayStatus.CANCELLED, booking.getStatus());
         assertEquals("Flooding", booking.getCancelReason());
         assertEquals(1, property.getOwnerCancellationCount());
@@ -83,7 +84,7 @@ class StayLifecycleServiceTest {
 
     @Test
     void thirdUserCannotAct() {
-        assertStatus(HttpStatus.FORBIDDEN, () -> service.cancelByGuest(stranger, 12L));
+        assertStatus(HttpStatus.FORBIDDEN, () -> service.cancel(stranger, 12L, "x"));
         assertStatus(HttpStatus.FORBIDDEN, () -> service.checkIn(stranger, 12L));
         assertStatus(HttpStatus.FORBIDDEN, () -> service.complete(stranger, 12L));
         assertStatus(HttpStatus.FORBIDDEN, () -> service.noShow(stranger, 12L));
@@ -103,6 +104,7 @@ class StayLifecycleServiceTest {
         booking.setStatus(StayStatus.CHECKED_IN);
         booking.setCheckIn(TODAY.minusDays(3));
         booking.setCheckOut(TODAY.plusDays(1));
+        balance(50);
         assertStatus(HttpStatus.CONFLICT, () -> service.complete(owner, 12L));
         verify(ledger, never()).debitUser(any(), anyInt(), any(), any(), any(), any());
 
@@ -113,33 +115,161 @@ class StayLifecycleServiceTest {
         verify(ledger).debitUser(eq(owner), eq(10), eq(TransactionType.COMPLETION_DEDUCTION_STAY), anyString(), isNull(), eq("system"));
     }
 
-    @Test
-    void doubleCompletionChargesOnce() {
+    private void checkedInAndDue() {
         booking.setStatus(StayStatus.CHECKED_IN);
         booking.setCheckIn(TODAY.minusDays(3));
         booking.setCheckOut(TODAY);
+    }
+
+    private void balance(Integer coins) {
+        owner.setGigCoins(coins);
+    }
+
+    @Test
+    void doubleCompletionChargesOnce() {
+        checkedInAndDue();
+        balance(100);
 
         service.complete(owner, 12L);
-        service.complete(owner, 12L);
-        when(bookingRepo.findDueForAutoComplete(any())).thenReturn(List.of(booking));
-        assertTrue(service.autoCompleteDue() >= 0);
+        service.complete(owner, 12L); // second press sees COMPLETED on the locked row
+        assertFalse(step.autoComplete(12L, 3));
 
         verify(ledger, times(1)).debitUser(any(), anyInt(), any(), any(), any(), any());
         assertEquals(StayStatus.COMPLETED, booking.getStatus());
     }
 
     @Test
-    void shortBalanceTakesWhatIsThereAndStillCompletes() {
-        booking.setStatus(StayStatus.CHECKED_IN);
-        booking.setCheckIn(TODAY.minusDays(3));
-        booking.setCheckOut(TODAY);
-        when(ledger.debitUser(eq(owner), eq(10), eq(TransactionType.COMPLETION_DEDUCTION_STAY), anyString(), isNull(), eq("system")))
-                .thenThrow(new InsufficientGigCoinsException(3, 10));
+    void enoughBalanceIsDebitedTheFeeOnce() {
+        checkedInAndDue();
+        balance(10);
+        service.complete(owner, 12L);
+        verify(ledger, times(1)).debitUser(eq(owner), eq(10), eq(TransactionType.COMPLETION_DEDUCTION_STAY), anyString(), isNull(), eq("system"));
+    }
+
+    @Test
+    void shortBalanceDebitsOnlyTheBalanceAndNeverThrowsInsideTheTransaction() {
+        checkedInAndDue();
+        balance(3);
 
         service.complete(owner, 12L);
 
         assertEquals(StayStatus.COMPLETED, booking.getStatus());
-        verify(ledger).debitUser(eq(owner), eq(3), eq(TransactionType.COMPLETION_DEDUCTION_STAY), anyString(), isNull(), eq("system"));
+        verify(ledger, times(1)).debitUser(eq(owner), eq(3), eq(TransactionType.COMPLETION_DEDUCTION_STAY), anyString(), isNull(), eq("system"));
+        verify(ledger, never()).debitUser(any(), eq(10), any(), any(), any(), any());
+    }
+
+    @Test
+    void emptyOrNullBalanceChargesNothingButStillCompletes() {
+        checkedInAndDue();
+        balance(0);
+        service.complete(owner, 12L);
+        assertEquals(StayStatus.COMPLETED, booking.getStatus());
+
+        booking.setStatus(StayStatus.CHECKED_IN);
+        balance(null);
+        service.complete(owner, 12L);
+        assertEquals(StayStatus.COMPLETED, booking.getStatus());
+        verify(ledger, never()).debitUser(any(), anyInt(), any(), any(), any(), any());
+    }
+
+    @Test
+    void zeroFeeMakesNoLedgerCall() {
+        checkedInAndDue();
+        property.setCompletionGigCoinsDeduction(0);
+        balance(50);
+        service.complete(owner, 12L);
+        assertEquals(StayStatus.COMPLETED, booking.getStatus());
+        verifyNoInteractions(ledger);
+    }
+
+    @Test
+    void completeLocksFirstAndNeverUsesPlainFindById() {
+        checkedInAndDue();
+        balance(50);
+        service.complete(owner, 12L);
+
+        InOrder order = inOrder(bookingRepo, userRepo, ledger);
+        order.verify(bookingRepo).findByIdForUpdate(12L);
+        order.verify(bookingRepo).save(booking);
+        order.verify(userRepo).findByIdForUpdate(7L);
+        order.verify(ledger).debitUser(any(), anyInt(), any(), any(), any(), any());
+        verify(bookingRepo, never()).findById(any());
+    }
+
+    @Test
+    void stepLocksFirstThenCompletesAndNotifies() {
+        booking.setStatus(StayStatus.CHECKED_IN);
+        booking.setCheckOut(TODAY.minusDays(4));
+        balance(50);
+
+        assertTrue(step.autoComplete(12L, 3));
+
+        assertEquals(StayStatus.COMPLETED, booking.getStatus());
+        InOrder order = inOrder(bookingRepo, ledger, chat);
+        order.verify(bookingRepo).findByIdForUpdate(12L);
+        order.verify(bookingRepo).save(booking);
+        order.verify(ledger).debitUser(eq(owner), eq(10), eq(TransactionType.COMPLETION_DEDUCTION_STAY), anyString(), isNull(), eq("system"));
+        order.verify(chat).postStayNotice(eq(booking), contains("automatically"));
+        verify(bookingRepo, never()).findById(any());
+    }
+
+    @Test
+    void stepSkipsAStayWhoseLockedStatusIsNoLongerOpen() {
+        for (StayStatus closed : List.of(StayStatus.COMPLETED, StayStatus.CANCELLED, StayStatus.NO_SHOW)) {
+            booking.setStatus(closed);
+            assertFalse(step.autoComplete(12L, 3));
+            assertEquals(closed, booking.getStatus());
+        }
+        verify(ledger, never()).debitUser(any(), anyInt(), any(), any(), any(), any());
+        verifyNoInteractions(chat);
+        verify(bookingRepo, never()).save(any());
+    }
+
+    @Test
+    void schedulerRunsOneStepPerIdAndNeverLoadsEntities() {
+        StayAutoCompleteStep mockStep = mock(StayAutoCompleteStep.class);
+        StayLifecycleService scheduler = new StayLifecycleService(bookingRepo, chat, mockStep);
+        when(bookingRepo.findDueForAutoCompleteIds(TODAY.minusDays(3))).thenReturn(List.of(1L, 2L, 3L));
+        when(mockStep.autoComplete(anyLong(), anyInt())).thenReturn(true);
+        when(mockStep.autoComplete(eq(2L), anyInt())).thenReturn(false); // already closed under the lock
+
+        assertEquals(2, scheduler.autoCompleteDue());
+
+        verify(mockStep).autoComplete(1L, 3);
+        verify(mockStep).autoComplete(2L, 3);
+        verify(mockStep).autoComplete(3L, 3);
+        verify(bookingRepo, never()).findById(any());
+        verify(bookingRepo, never()).findByIdForUpdate(any());
+    }
+
+    @Test
+    void oneFailingStayDoesNotStopTheBatch() {
+        StayAutoCompleteStep mockStep = mock(StayAutoCompleteStep.class);
+        StayLifecycleService scheduler = new StayLifecycleService(bookingRepo, chat, mockStep);
+        when(bookingRepo.findDueForAutoCompleteIds(TODAY.minusDays(3))).thenReturn(List.of(1L, 2L, 3L));
+        when(mockStep.autoComplete(anyLong(), anyInt())).thenReturn(true);
+        when(mockStep.autoComplete(eq(2L), anyInt())).thenThrow(new IllegalStateException("chat down"));
+
+        assertEquals(2, scheduler.autoCompleteDue());
+
+        verify(mockStep).autoComplete(3L, 3);
+    }
+
+    @Test
+    void cancelLocksFirstAndNeverUsesPlainFindById() {
+        service.cancel(guest, 12L, null);
+        InOrder order = inOrder(bookingRepo);
+        order.verify(bookingRepo).findByIdForUpdate(12L);
+        order.verify(bookingRepo).save(booking);
+        verify(bookingRepo, never()).findById(any());
+    }
+
+    @Test
+    void ownerCancelCountsOnce() {
+        service.cancel(owner, 12L, "Flooding");
+        assertEquals(1, property.getOwnerCancellationCount());
+        assertStatus(HttpStatus.CONFLICT, () -> service.cancel(owner, 12L, "Again")); // now CANCELLED on the locked row
+        assertEquals(1, property.getOwnerCancellationCount());
     }
 
     @Test
@@ -156,7 +286,8 @@ class StayLifecycleServiceTest {
     void autoCompleteCompletesDueStaysAndChargesOnce() {
         booking.setStatus(StayStatus.CHECKED_IN);
         booking.setCheckOut(TODAY.minusDays(4));
-        when(bookingRepo.findDueForAutoComplete(TODAY.minusDays(3))).thenReturn(List.of(booking));
+        balance(50);
+        when(bookingRepo.findDueForAutoCompleteIds(TODAY.minusDays(3))).thenReturn(List.of(12L));
 
         assertEquals(1, service.autoCompleteDue());
 

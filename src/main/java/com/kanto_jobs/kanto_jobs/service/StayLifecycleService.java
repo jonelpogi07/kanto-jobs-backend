@@ -2,9 +2,7 @@ package com.kanto_jobs.kanto_jobs.service;
 
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
-import com.kanto_jobs.kanto_jobs.exception.InsufficientGigCoinsException;
 import com.kanto_jobs.kanto_jobs.repository.StayBookingRepository;
-import com.kanto_jobs.kanto_jobs.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,35 +23,42 @@ public class StayLifecycleService {
     private static final int AUTO_COMPLETE_DAYS_AFTER_CHECKOUT = 3;
 
     private final StayBookingRepository bookingRepo;
-    private final UserRepository userRepo;
-    private final GigCoinLedgerService gigCoinLedgerService;
     private final ChatNotificationService chatNotifications;
+    private final StayAutoCompleteStep completionStep;
 
+    /** One entry point for both sides: the guest cancels their booking, the owner cancels with a reason. */
     @Transactional
-    public void cancelByGuest(User guest, Long bookingId) {
+    public StayBooking cancel(User user, Long bookingId, String reason) {
         StayBooking booking = locked(bookingId);
-        requireGuest(booking, guest);
+        if (booking.getGuest().getId().equals(user.getId())) {
+            cancelAsGuest(booking, user);
+        } else if (booking.getProperty().getOwner().getId().equals(user.getId())) {
+            cancelAsOwner(booking, user, reason);
+        } else {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        return booking;
+    }
+
+    private void cancelAsGuest(StayBooking booking, User guest) {
         if (booking.getStatus() != StayStatus.CONFIRMED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Only a confirmed stay can be cancelled");
         }
         if (!ManilaTime.today().isBefore(booking.getCheckIn())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A stay can only be cancelled before its check-in date");
         }
-        cancel(booking, guest, null);
+        cancelBooking(booking, guest, null);
         chatNotifications.postStayNotice(booking, fullName(guest) + " cancelled the stay. The rooms are free again.");
     }
 
-    @Transactional
-    public void cancelByOwner(User owner, Long bookingId, String reason) {
+    private void cancelAsOwner(StayBooking booking, User owner, String reason) {
         if (reason == null || reason.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A cancellation reason is required");
         }
-        StayBooking booking = locked(bookingId);
-        requireOwner(booking, owner);
         if (booking.getStatus() != StayStatus.CONFIRMED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Only a confirmed stay can be cancelled");
         }
-        cancel(booking, owner, reason.trim());
+        cancelBooking(booking, owner, reason.trim());
         Property property = booking.getProperty();
         property.setOwnerCancellationCount((property.getOwnerCancellationCount() == null ? 0 : property.getOwnerCancellationCount()) + 1);
         chatNotifications.postStayNotice(booking, "The property cancelled your stay: " + reason.trim());
@@ -86,7 +91,7 @@ public class StayLifecycleService {
         if (ManilaTime.today().isBefore(booking.getCheckOut())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The check-out date has not arrived");
         }
-        finish(booking);
+        completionStep.finish(booking);
     }
 
     @Transactional
@@ -105,18 +110,19 @@ public class StayLifecycleService {
         chatNotifications.postStayNotice(booking, "The property marked this stay as a no-show.");
     }
 
-    /** Completes stays nobody closed 3 days after checkout. Returns how many it completed. */
+    /** Completes stays nobody closed 3 days after checkout, one transaction per stay. Returns how many it completed. */
     @Scheduled(fixedDelay = 3_600_000)
-    @Transactional
     public int autoCompleteDue() {
         LocalDate cutoff = ManilaTime.today().minusDays(AUTO_COMPLETE_DAYS_AFTER_CHECKOUT);
-        List<StayBooking> due = bookingRepo.findDueForAutoComplete(cutoff);
-        for (StayBooking booking : due) {
-            finish(booking);
-            chatNotifications.postStayNotice(booking, "Stay completed automatically " + AUTO_COMPLETE_DAYS_AFTER_CHECKOUT
-                    + " days after check-out.");
+        int completed = 0;
+        for (Long id : bookingRepo.findDueForAutoCompleteIds(cutoff)) {
+            try {
+                if (completionStep.autoComplete(id, AUTO_COMPLETE_DAYS_AFTER_CHECKOUT)) completed++;
+            } catch (RuntimeException e) {
+                log.error("Auto-complete of stay #{} failed; continuing with the rest", id, e);
+            }
         }
-        return due.size();
+        return completed;
     }
 
     /** Admin moderation: cancels the still-upcoming confirmed stays of a property. Checked-in stays stay as they are. */
@@ -124,43 +130,13 @@ public class StayLifecycleService {
     public int cancelFutureForProperty(Property property, String reason) {
         List<StayBooking> future = bookingRepo.findFutureConfirmedByPropertyId(property.getId(), ManilaTime.today());
         for (StayBooking booking : future) {
-            cancel(booking, null, reason);
+            cancelBooking(booking, null, reason);
             chatNotifications.postStayNotice(booking, "The property cancelled your stay: " + reason);
         }
         return future.size();
     }
 
-    /** Moves a stay to COMPLETED and charges the owner once, inside the caller's transaction. */
-    private void finish(StayBooking booking) {
-        if (booking.getStatus() == StayStatus.COMPLETED) return; // idempotent: never charge twice
-        booking.setStatus(StayStatus.COMPLETED);
-        booking.setCompletedAt(ManilaTime.now());
-        booking.setUpdatedAt(ManilaTime.now());
-        bookingRepo.save(booking);
-        chargeCompletion(booking);
-    }
-
-    private void chargeCompletion(StayBooking booking) {
-        int fee = booking.getProperty().getCompletionGigCoinsDeduction() == null
-                ? 0 : booking.getProperty().getCompletionGigCoinsDeduction();
-        if (fee <= 0) return;
-        User owner = userRepo.findByIdForUpdate(booking.getProperty().getOwner().getId()).orElse(null);
-        if (owner == null) return;
-        String description = "Completion fee for stay #" + booking.getId() + " (" + booking.getProperty().getName() + ")";
-        try {
-            gigCoinLedgerService.debitUser(owner, fee, TransactionType.COMPLETION_DEDUCTION_STAY, description, null, "system");
-        } catch (InsufficientGigCoinsException e) {
-            // Same as gig completion: take what is there and still complete the stay.
-            log.warn("Stay #{} completion fee {} exceeds owner {} balance {}; charging the balance only",
-                    booking.getId(), fee, owner.getId(), e.getCurrentBalance());
-            if (e.getCurrentBalance() > 0) {
-                gigCoinLedgerService.debitUser(owner, e.getCurrentBalance(), TransactionType.COMPLETION_DEDUCTION_STAY,
-                        description, null, "system");
-            }
-        }
-    }
-
-    private void cancel(StayBooking booking, User cancelledBy, String reason) {
+    private void cancelBooking(StayBooking booking, User cancelledBy, String reason) {
         booking.setStatus(StayStatus.CANCELLED);
         booking.setCancelledBy(cancelledBy);
         booking.setCancelledAt(ManilaTime.now());
@@ -172,12 +148,6 @@ public class StayLifecycleService {
     private StayBooking locked(Long bookingId) {
         return bookingRepo.findByIdForUpdate(bookingId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-    }
-
-    private static void requireGuest(StayBooking booking, User user) {
-        if (!booking.getGuest().getId().equals(user.getId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the guest can do this");
-        }
     }
 
     private static void requireOwner(StayBooking booking, User user) {

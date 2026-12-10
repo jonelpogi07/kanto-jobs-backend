@@ -65,16 +65,8 @@ public class StayController {
     @PostMapping("/{id}/cancel")
     public StayBookingDTO cancel(@PathVariable Long id,
                                  @RequestBody(required = false) CancelStayRequest request) {
-        User user = currentUser.requireNonAdmin();
-        StayBooking booking = bookingRepo.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if (booking.getGuest().getId().equals(user.getId())) {
-            lifecycleService.cancelByGuest(user, id);
-        } else if (booking.getProperty().getOwner().getId().equals(user.getId())) {
-            lifecycleService.cancelByOwner(user, id, request == null ? null : request.getReason());
-        } else {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        }
-        return StayMapper.toDto(bookingRepo.findById(id).orElseThrow());
+        return StayMapper.toDto(lifecycleService.cancel(currentUser.requireNonAdmin(), id,
+                request == null ? null : request.getReason()));
     }
 
     @PostMapping("/{id}/check-in")
