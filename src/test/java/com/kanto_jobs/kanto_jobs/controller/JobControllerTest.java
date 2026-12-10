@@ -732,7 +732,8 @@ class JobControllerTest {
             .barangay("Anupul").city("Bamban").locationLat(15.274).locationLng(120.566)
             .acceptedApplicationId(77L).status(JobStatus.OPEN).build();
         when(applicationRepository.findById(77L)).thenReturn(Optional.of(
-            Application.builder().id(77L).job(job).applicant(accepted).build()));
+            Application.builder().id(77L).job(job).applicant(accepted)
+                .status(com.kanto_jobs.kanto_jobs.domain.ApplicationStatus.ACCEPTED).build()));
 
         assertNotNull(controller.toDto(job, accepted).getLocation());
         assertNull(controller.toDto(job, User.builder().id(41L).build()).getLocation());
@@ -850,6 +851,23 @@ class JobControllerTest {
         editController(jobs, poster).update(9L, r);
 
         assertNull(job.getLocationLat());
+    }
+
+    @Test
+    void venueHiddenAfterHiredGigsterWithdraws() {
+        ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
+        JobController controller = controllerWith(mock(JobPostRepository.class), applicationRepository,
+            mock(UserRepository.class), mock(CurrentUser.class), mock(SystemSettingsService.class));
+        User poster = User.builder().id(21L).firstName("Jonel").lastName("Ramos").build();
+        User withdrawn = User.builder().id(40L).build();
+        JobPost job = JobPost.builder().id(9L).title("Fix the tap").poster(poster)
+            .barangay("Anupul").city("Bamban").locationLat(15.274).locationLng(120.566)
+            .acceptedApplicationId(77L).status(JobStatus.OPEN).build();
+        when(applicationRepository.findById(77L)).thenReturn(Optional.of(
+            Application.builder().id(77L).job(job).applicant(withdrawn)
+                .status(com.kanto_jobs.kanto_jobs.domain.ApplicationStatus.CANCELLED).build()));
+
+        assertNull(controller.toDto(job, withdrawn).getLocation());
     }
 
     private static SearchNearbyGigstersRequest nearbyTextRequest(String barangay, String city) {

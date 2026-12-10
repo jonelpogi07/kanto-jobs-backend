@@ -1043,6 +1043,7 @@ public class JobController {
         if (viewer.getRole() == Role.ADMIN || j.getPoster().getId().equals(viewer.getId())) return true;
         Long accepted = j.getAcceptedApplicationId();
         return accepted != null && applicationRepo.findById(accepted)
-            .map(a -> a.getApplicant().getId().equals(viewer.getId())).orElse(false);
+            .map(a -> a.getStatus() == ApplicationStatus.ACCEPTED && a.getApplicant().getId().equals(viewer.getId()))
+            .orElse(false);
     }
 }
