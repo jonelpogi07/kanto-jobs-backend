@@ -50,11 +50,11 @@ public final class ApplicationMapper {
             }
         }
 
-        // Contact gating: only show contact info when status is SCREENING or ACCEPTED
+        // Contact numbers only once both sides accepted; screening has in-app chat instead.
         ApplicationStatus status = a.getStatus() != null ? a.getStatus() : ApplicationStatus.PENDING;
         ContactInfoDTO applicantContact = null;
         ContactInfoDTO posterContact = null;
-        if (status == ApplicationStatus.SCREENING || status == ApplicationStatus.ACCEPTED) {
+        if (status == ApplicationStatus.ACCEPTED) {
             User applicant = a.getApplicant();
             User poster = a.getJob().getPoster();
 

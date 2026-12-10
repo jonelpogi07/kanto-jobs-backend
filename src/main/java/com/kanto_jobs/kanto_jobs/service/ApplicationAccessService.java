@@ -72,7 +72,9 @@ public class ApplicationAccessService {
 
     public boolean canChat(Application a) {
         ApplicationStatus status = a.getStatus();
-        return status == ApplicationStatus.SCREENING || status == ApplicationStatus.ACCEPTED;
+        // OFFERED stays open so the gigster can ask before confirming.
+        return status == ApplicationStatus.SCREENING || status == ApplicationStatus.OFFERED
+            || status == ApplicationStatus.ACCEPTED;
     }
 
     public User currentUser() {
