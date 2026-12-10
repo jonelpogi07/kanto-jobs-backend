@@ -20,6 +20,8 @@ public class ReviewController {
     private final ApplicationRepository applicationRepo;
     private final ServiceProviderRepository serviceProviderRepo;
     private final MerchantRepository merchantRepo;
+    private final StayBookingRepository stayBookingRepo;
+    private final PropertyRepository propertyRepo;
     private final CurrentUser currentUser;
 
     /**
@@ -163,6 +165,67 @@ public class ReviewController {
         return toDto(workType, workId, reviewer, reviewee.getId(), req.getRating(), req.getComment());
     }
 
+
+    /** Guests rate the property owner, owners rate the guest. One review per rater per stay. */
+    @org.springframework.transaction.annotation.Transactional
+    @PostMapping("/stays/{id}/reviews")
+    public ReviewDTO rateStay(@PathVariable Long id,
+                              @jakarta.validation.Valid @RequestBody CreateReviewRequest req) {
+        User rater = currentUser.requireNonAdmin();
+        if (req.getRating() == null || req.getRating() < 1 || req.getRating() > 5) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Rating must be between 1 and 5");
+        }
+        StayBooking booking = stayBookingRepo.findById(id).orElseThrow(() ->
+            new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+        if (booking.getStatus() != StayStatus.COMPLETED) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "You can only rate a completed stay");
+        }
+        boolean guestRated;
+        User reviewee;
+        if (booking.getGuest().getId().equals(rater.getId())) {
+            reviewee = booking.getProperty().getOwner();
+            guestRated = true;
+        } else if (booking.getProperty().getOwner().getId().equals(rater.getId())) {
+            reviewee = booking.getGuest();
+            guestRated = false;
+        } else {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN, "Only the guest and the property owner can rate this stay");
+        }
+
+        Review existing = reviewRepo.findByReviewerIdAndWorkTypeAndWorkId(
+                rater.getId(), Review.WorkType.STAY, id).orElse(null);
+        if (existing != null) {
+            existing.setRevieweeId(reviewee.getId());
+            existing.setRating(req.getRating());
+            existing.setComment(req.getComment() != null ? req.getComment() : existing.getComment());
+            reviewRepo.save(existing);
+        } else {
+            reviewRepo.save(Review.builder()
+                .workType(Review.WorkType.STAY)
+                .workId(id)
+                .reviewer(rater)
+                .revieweeId(reviewee.getId())
+                .rating(req.getRating())
+                .comment(req.getComment())
+                .build());
+        }
+
+        updateRatingAggregation(reviewee.getId());
+        if (guestRated) updatePropertyAggregation(booking.getProperty());
+        return toDto(Review.WorkType.STAY, id, rater, reviewee.getId(), req.getRating(), req.getComment());
+    }
+
+    /** A guest's rating also counts toward the property listing. */
+    private void updatePropertyAggregation(Property property) {
+        List<Object[]> rows = reviewRepo.propertyRatingStats(property.getId());
+        if (rows.isEmpty() || rows.get(0)[0] == null) return;
+        property.setRatingAverage(((Number) rows.get(0)[0]).doubleValue());
+        property.setRatingCount(((Number) rows.get(0)[1]).intValue());
+        propertyRepo.save(property);
+    }
 
     /**
      * Who did the work: the accepted applicant (posted, merchant and tricycle gigs), else the booked gigster,

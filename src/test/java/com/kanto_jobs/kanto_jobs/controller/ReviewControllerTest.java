@@ -25,9 +25,11 @@ class ReviewControllerTest {
     private final ApplicationRepository apps = mock(ApplicationRepository.class);
     private final ServiceProviderRepository providers = mock(ServiceProviderRepository.class);
     private final MerchantRepository merchants = mock(MerchantRepository.class);
+    private final StayBookingRepository stays = mock(StayBookingRepository.class);
+    private final PropertyRepository properties = mock(PropertyRepository.class);
     private final CurrentUser currentUser = mock(CurrentUser.class);
     private final ReviewController controller =
-        new ReviewController(reviews, users, jobs, apps, providers, merchants, currentUser);
+        new ReviewController(reviews, users, jobs, apps, providers, merchants, stays, properties, currentUser);
 
     private final User client = User.builder().id(1L).firstName("Ron").build();
     private final User worker = User.builder().id(42L).firstName("Jonel").build();
@@ -71,6 +73,85 @@ class ReviewControllerTest {
         ArgumentCaptor<Review> c = ArgumentCaptor.forClass(Review.class);
         verify(reviews).save(c.capture());
         return c.getValue();
+    }
+
+    // --- stay reviews ---
+
+    private StayBooking completedStay() {
+        Property property = Property.builder().id(3L).owner(worker).name("Villa").ratingAverage(0.0).ratingCount(0).build();
+        StayBooking booking = StayBooking.builder().id(12L).guest(client).property(property).status(StayStatus.COMPLETED).build();
+        when(stays.findById(12L)).thenReturn(Optional.of(booking));
+        when(reviews.propertyRatingStats(3L)).thenReturn(List.<Object[]>of(new Object[]{4.0, 2L}));
+        return booking;
+    }
+
+    @Test
+    void stayMustBeCompletedToRate() {
+        StayBooking booking = completedStay();
+        booking.setStatus(StayStatus.CHECKED_IN);
+        when(currentUser.requireNonAdmin()).thenReturn(client);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+            () -> controller.rateStay(12L, req(5)));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        verify(reviews, never()).save(any());
+    }
+
+    @Test
+    void guestReviewRatesOwnerAndProperty() {
+        StayBooking booking = completedStay();
+        when(currentUser.requireNonAdmin()).thenReturn(client);
+
+        controller.rateStay(12L, req(5));
+
+        Review saved = saved();
+        assertEquals(Review.WorkType.STAY, saved.getWorkType());
+        assertEquals(12L, saved.getWorkId());
+        assertEquals(42L, saved.getRevieweeId());
+        assertEquals(4.0, booking.getProperty().getRatingAverage());
+        assertEquals(2, booking.getProperty().getRatingCount());
+        verify(properties).save(booking.getProperty());
+        verify(users).save(worker); // the owner's own user rating is recomputed too
+    }
+
+    @Test
+    void ownerReviewLandsOnTheGuestAndLeavesThePropertyAlone() {
+        completedStay();
+        when(currentUser.requireNonAdmin()).thenReturn(worker);
+
+        controller.rateStay(12L, req(4));
+
+        Review saved = saved();
+        assertEquals(1L, saved.getRevieweeId());
+        verify(properties, never()).save(any());
+        verify(reviews, never()).propertyRatingStats(anyLong());
+    }
+
+    @Test
+    void strangerCannotRateAStay() {
+        completedStay();
+        when(currentUser.requireNonAdmin()).thenReturn(stranger);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+            () -> controller.rateStay(12L, req(5)));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+    }
+
+    @Test
+    void secondReviewByTheSameRaterUpdatesInsteadOfDuplicating() {
+        completedStay();
+        when(currentUser.requireNonAdmin()).thenReturn(client);
+        Review existing = Review.builder().id(50L).workType(Review.WorkType.STAY).workId(12L)
+            .reviewer(client).revieweeId(42L).rating(3).build();
+        when(reviews.findByReviewerIdAndWorkTypeAndWorkId(1L, Review.WorkType.STAY, 12L))
+            .thenReturn(Optional.of(existing));
+
+        controller.rateStay(12L, req(5));
+
+        Review saved = saved();
+        assertSame(existing, saved);
+        assertEquals(5, saved.getRating());
+        verify(reviews, times(1)).save(any());
     }
 
     @Test

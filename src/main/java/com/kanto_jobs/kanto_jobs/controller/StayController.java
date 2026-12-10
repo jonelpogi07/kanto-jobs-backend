@@ -3,6 +3,7 @@ package com.kanto_jobs.kanto_jobs.controller;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.Role;
 import com.kanto_jobs.kanto_jobs.domain.StayBooking;
+import com.kanto_jobs.kanto_jobs.domain.StayStatus;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.dto.CancelStayRequest;
 import com.kanto_jobs.kanto_jobs.dto.CreateStayRequest;
@@ -34,11 +35,18 @@ public class StayController {
         return bookingService.book(currentUser.requireNonAdmin(), request);
     }
 
+    /** Guest by default; role=owner lists every stay across the user's properties, soonest check-in first. */
     @GetMapping("/mine")
     @Transactional(readOnly = true)
-    public List<StayBookingDTO> mine() {
-        return bookingRepo.findByGuestIdOrderByCheckInDesc(currentUser.requireNonAdmin().getId())
-                .stream().map(StayMapper::toDto).toList();
+    public List<StayBookingDTO> mine(@RequestParam(defaultValue = "guest") String role,
+                                     @RequestParam(required = false) StayStatus status) {
+        User user = currentUser.requireNonAdmin();
+        List<StayBooking> list = "owner".equalsIgnoreCase(role)
+                ? bookingRepo.findByPropertyOwnerIdOrderByCheckInAsc(user.getId())
+                : bookingRepo.findByGuestIdOrderByCheckInDesc(user.getId());
+        return list.stream()
+                .filter(b -> status == null || b.getStatus() == status)
+                .map(StayMapper::toDto).toList();
     }
 
     @GetMapping("/{id}")

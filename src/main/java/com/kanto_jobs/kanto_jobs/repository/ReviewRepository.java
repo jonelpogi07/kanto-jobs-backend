@@ -24,4 +24,9 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
         + " and r.workType <> com.kanto_jobs.kanto_jobs.domain.Review.WorkType.INVITE"
         + " and j.sourceType = :type and j.targetProviderId = :providerId and r.reviewer.id = j.poster.id")
     List<Object[]> providerRatingStats(@Param("type") GigSourceType type, @Param("providerId") Long providerId);
+
+    /** [avg, count] of guests' ratings on a property's stays. */
+    @Query("select avg(r.rating), count(r) from Review r, StayBooking b where r.workType = com.kanto_jobs.kanto_jobs.domain.Review.WorkType.STAY"
+        + " and r.workId = b.id and b.property.id = :propertyId and r.reviewer.id = b.guest.id")
+    List<Object[]> propertyRatingStats(@Param("propertyId") Long propertyId);
 }
