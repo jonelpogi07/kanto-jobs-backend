@@ -39,4 +39,35 @@ class UploadUrlTest {
         assertEquals("", UploadUrl.cloudNameOf(null));
         assertEquals("", UploadUrl.cloudNameOf("garbage"));
     }
+
+    @Test void rejectsTraversalAndEncodedSeparators() {
+        refused("https://res.cloudinary.com/db0yi0ryw/../othercloud/x.jpg", false, CLOUD);
+        refused("https://res.cloudinary.com/db0yi0ryw/%2e%2e/othercloud/x.jpg", false, CLOUD);
+        refused("https://res.cloudinary.com/db0yi0ryw/%2E%2E/othercloud/x.jpg", false, CLOUD);
+        refused("https://res.cloudinary.com/db0yi0ryw%2fa/x.jpg", false, CLOUD);
+        refused("https://res.cloudinary.com/db0yi0ryw//x.jpg", false, CLOUD);
+        refused("https://res.cloudinary.com/db0yi0ryw/../othercloud/x.jpg", false, "");
+    }
+    @Test void rejectsMalformedAndOddForms() {
+        refused("https://res.cloudinary.com\\@evil.example/db0yi0ryw/x.jpg", false, CLOUD);
+        refused("https://res.cloudinary.com/db0yi0ryw/a b.jpg", false, CLOUD);
+        refused("https://res.cloudinary.com/db0yi0ryw/a\nb.jpg", false, CLOUD);
+        refused(" " + SEED, false, CLOUD);
+        refused(SEED + " ", false, CLOUD);
+        refused("HTTPS://res.cloudinary.com/db0yi0ryw/x.jpg", false, CLOUD);
+        refused("https://RES.CLOUDINARY.COM/db0yi0ryw/x.jpg", false, CLOUD);
+        refused("https://res.cloudinary.com:8443/db0yi0ryw/x.jpg", false, CLOUD);
+        refused("https://res.cloudinary.com", false, CLOUD);
+        refused("https://res.cloudinary.com/db0yi0ryw", false, CLOUD);
+    }
+    @Test void initFailsWhenUrlSetButCloudUnparsable() {
+        UploadUrl bean = new UploadUrl();
+        String prev = UploadUrl.configuredCloudName();
+        try {
+            org.springframework.test.util.ReflectionTestUtils.setField(bean, "cloudinaryUrl", "garbage");
+            assertThrows(IllegalStateException.class, bean::init);
+            org.springframework.test.util.ReflectionTestUtils.setField(bean, "cloudinaryUrl", "");
+            assertDoesNotThrow(bean::init);
+        } finally { UploadUrl.configure("cloudinary://k:s@" + prev); }
+    }
 }

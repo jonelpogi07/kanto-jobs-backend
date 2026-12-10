@@ -19,7 +19,14 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class TricycleApprovalServiceTest {
-    @BeforeAll static void cloud() { com.kanto_jobs.kanto_jobs.common.UploadUrl.configure("cloudinary://k:s@c"); }
+    private static String prevCloud;
+    @BeforeAll static void cloud() {
+        prevCloud = com.kanto_jobs.kanto_jobs.common.UploadUrl.configuredCloudName();
+        com.kanto_jobs.kanto_jobs.common.UploadUrl.configure("cloudinary://k:s@c");
+    }
+    @org.junit.jupiter.api.AfterAll static void restoreCloud() {
+        com.kanto_jobs.kanto_jobs.common.UploadUrl.configure("cloudinary://k:s@" + prevCloud);
+    }
 
     private final TodaRepository todas = mock(TodaRepository.class);
     private final TricycleDriverRepository drivers = mock(TricycleDriverRepository.class);

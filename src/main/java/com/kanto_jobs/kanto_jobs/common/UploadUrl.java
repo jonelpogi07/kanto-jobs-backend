@@ -20,7 +20,14 @@ public class UploadUrl {
     private String cloudinaryUrl;
 
     @PostConstruct
-    void init() { configure(cloudinaryUrl); }
+    void init() {
+        configure(cloudinaryUrl);
+        // A set-but-unparsable cloudinary.url would silently disable the cloud binding: refuse to start.
+        if (cloudinaryUrl != null && !cloudinaryUrl.isBlank() && configuredCloud.isBlank())
+            throw new IllegalStateException("cloudinary.url is set but no cloud name could be parsed from it");
+    }
+
+    public static String configuredCloudName() { return configuredCloud; }
 
     /** Public so tests that share a JVM with a Spring context can pin the cloud name. */
     public static void configure(String cloudinaryUrl) { configuredCloud = cloudNameOf(cloudinaryUrl); }
@@ -47,10 +54,16 @@ public class UploadUrl {
             return;
         }
         try {
-            URI u = new URI(url.trim());
-            boolean cloudOk = cloudName == null || cloudName.isBlank()
-                    || (u.getRawPath() != null && u.getRawPath().startsWith("/" + cloudName + "/"));
-            if ("https".equals(u.getScheme()) && HOST.equals(u.getHost()) && u.getRawUserInfo() == null && cloudOk) return;
+            // The untrimmed string is validated and stored as-is: padding makes URI parsing fail, so it is refused.
+            URI u = new URI(url);
+            String path = u.getRawPath() == null ? "" : u.getRawPath();
+            String lower = path.toLowerCase(java.util.Locale.ROOT);
+            // Dot-segments / encoded separators could be normalised by a CDN into another cloud.
+            boolean traversal = lower.contains("..") || lower.contains("%2e") || lower.contains("%2f")
+                    || lower.contains("%5c") || lower.contains("//");
+            boolean cloudOk = cloudName == null || cloudName.isBlank() || path.startsWith("/" + cloudName + "/");
+            if ("https".equals(u.getScheme()) && HOST.equals(u.getHost()) && u.getPort() == -1
+                    && u.getRawUserInfo() == null && !traversal && cloudOk) return;
         } catch (java.net.URISyntaxException ignored) { }
         throw bad();
     }
