@@ -157,6 +157,7 @@ public class JobController {
         if (req.getCategory() == JobCategory.ERRANDS_DELIVERY) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ERRANDS_MSG);
         }
+        requireValidPayAndSchedule(req.getAmount(), req.getTiming(), req.getScheduledAt());
         validateImages(req.getImages());
         log.info("Creating gig with {} image(s)", req.getImages() != null ? req.getImages().size() : 0);
         PinDTO venue = resolveVenuePin(req.getLocationLat(), req.getLocationLng(), u);
@@ -184,6 +185,7 @@ public class JobController {
         if (!systemSettingsService.isTricycleEnabled()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Tricycle delivery is currently disabled");
         }
+        requireValidAmount(req.getAmount());
         com.kanto_jobs.kanto_jobs.common.GeoUtil.requireValidPin(req.getDropoff().getLat(), req.getDropoff().getLng(), true);
         Merchant merchant = merchantRepo.findWithProductsById(req.getMerchantId()).orElseThrow();
         if (!Boolean.TRUE.equals(merchant.getIsVerified()) || !Boolean.TRUE.equals(merchant.getIsActive())) {
@@ -286,6 +288,7 @@ public class JobController {
             total = total.add(BigDecimal.valueOf(item.getRate()));
             selectedPackages.add(new OrderItem(item.getId(), item.getName(), 1, item.getRate(), null));
         }
+        requireValidSchedule(req.getTiming(), req.getScheduledAt());
         double serviceFee = total.setScale(2, RoundingMode.HALF_UP).doubleValue();
         if (serviceFee <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected service packages must have a positive rate");
@@ -366,6 +369,7 @@ public class JobController {
             total = total.add(BigDecimal.valueOf(item.getRate()));
             selectedServices.add(new OrderItem(item.getId(), item.getName(), 1, item.getRate(), null));
         }
+        requireValidSchedule(req.getTiming(), req.getScheduledAt());
         double serviceFee = total.setScale(2, RoundingMode.HALF_UP).doubleValue();
         if (serviceFee <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected services must have a positive rate");
@@ -450,6 +454,7 @@ public class JobController {
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the owner can edit this gig");
         }
         requireStatus(j, "Only an open gig can be edited", JobStatus.OPEN);
+        requireValidPayAndSchedule(req.getAmount(), req.getTiming(), req.getScheduledAt());
         if (j.getTricycleMode() != null) {
             if (j.getApplicantCount() != null && j.getApplicantCount() > 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "This gig already has applicants");
@@ -664,6 +669,34 @@ public class JobController {
         }
     }
 
+    private static final double MAX_GIG_AMOUNT = 1_000_000;
+
+    private void requireValidPayAndSchedule(Double amount, JobTiming timing, java.time.LocalDateTime scheduledAt) {
+        requireValidAmount(amount);
+        requireValidSchedule(timing, scheduledAt);
+    }
+
+    /** Same floor and ceiling the post-gig form enforces; the form is not a security boundary. */
+    private void requireValidAmount(Double amount) {
+        int min = systemSettingsService.getMinGigRate();
+        if (amount == null || !Double.isFinite(amount) || amount < min) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The minimum gig rate is " + min);
+        }
+        if (amount > MAX_GIG_AMOUNT) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Amount must be at most ₱1,000,000");
+        }
+    }
+
+    private void requireValidSchedule(JobTiming timing, java.time.LocalDateTime scheduledAt) {
+        if (timing != JobTiming.SCHEDULED) return;
+        if (scheduledAt == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pick a date and time.");
+        }
+        if (scheduledAt.isBefore(ManilaTime.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot schedule a gig in the past.");
+        }
+    }
+
     /** Optional price the gigster asks for; blank means "at the posted budget". */
     private Double parseQuote(String raw) {
         if (raw == null || raw.isBlank()) return null;
@@ -674,7 +707,7 @@ public class JobController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quotation must be a number");
         }
         int min = systemSettingsService.getMinGigRate();
-        if (!Double.isFinite(value) || value < min || value > 1_000_000) {
+        if (!Double.isFinite(value) || value < min || value > MAX_GIG_AMOUNT) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Your price must be between ₱" + min + " and ₱1,000,000");
         }
         return Math.round(value * 100) / 100.0;

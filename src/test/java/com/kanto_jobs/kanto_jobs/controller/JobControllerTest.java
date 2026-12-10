@@ -774,6 +774,92 @@ class JobControllerTest {
         assertNotNull(controller.toDto(booking, poster).getLocation(), "poster");
     }
 
+    private JobController rulesController(User poster, JobPostRepository jobs) {
+        CurrentUser cu = mock(CurrentUser.class);
+        when(cu.requireNonAdmin()).thenReturn(poster);
+        SystemSettingsService settings = mock(SystemSettingsService.class);
+        when(settings.getMinGigRate()).thenReturn(20);
+        when(settings.isMerchantsEnabled()).thenReturn(true);
+        when(settings.isTricycleEnabled()).thenReturn(true);
+        return controllerWith(jobs, mock(ApplicationRepository.class), mock(UserRepository.class), cu, settings);
+    }
+
+    private static void assertBadRequest(String message, org.junit.jupiter.api.function.Executable call) {
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, call);
+        assertEquals(400, e.getStatusCode().value());
+        assertEquals(message, e.getReason());
+    }
+
+    @Test
+    void gigBelowMinimumIsRefused() {
+        CreateJobPostRequest r = gigRequest(null, null);
+        r.setAmount(5.0);
+        assertBadRequest("The minimum gig rate is 20",
+            () -> rulesController(User.builder().id(21L).build(), mock(JobPostRepository.class)).create(r));
+    }
+
+    @Test
+    void gigAboveMaximumIsRefused() {
+        CreateJobPostRequest r = gigRequest(null, null);
+        r.setAmount(1_000_001.0);
+        assertBadRequest("Amount must be at most ₱1,000,000",
+            () -> rulesController(User.builder().id(21L).build(), mock(JobPostRepository.class)).create(r));
+    }
+
+    @Test
+    void scheduledGigNeedsDate() {
+        CreateJobPostRequest r = gigRequest(null, null);
+        r.setTiming(JobTiming.SCHEDULED);
+        assertBadRequest("Pick a date and time.",
+            () -> rulesController(User.builder().id(21L).build(), mock(JobPostRepository.class)).create(r));
+    }
+
+    @Test
+    void scheduledGigInPastIsRefused() {
+        CreateJobPostRequest r = gigRequest(null, null);
+        r.setTiming(JobTiming.SCHEDULED);
+        r.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().minusDays(1));
+        assertBadRequest("Cannot schedule a gig in the past.",
+            () -> rulesController(User.builder().id(21L).build(), mock(JobPostRepository.class)).create(r));
+    }
+
+    @Test
+    void scheduledGigInFutureIsAccepted() {
+        CreateJobPostRequest r = gigRequest(null, null);
+        r.setTiming(JobTiming.SCHEDULED);
+        r.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusDays(1));
+        rulesController(User.builder().id(21L).build(), mock(JobPostRepository.class)).create(r);
+    }
+
+    @Test
+    void editKeepingPastScheduleIsRefused() {
+        User poster = User.builder().id(21L).build();
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(editableGig(poster, 0)));
+        UpdateJobPostRequest r = editRequest();
+        r.setTiming(JobTiming.SCHEDULED);
+        r.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().minusHours(2));
+        assertBadRequest("Cannot schedule a gig in the past.", () -> rulesController(poster, jobs).update(9L, r));
+    }
+
+    @Test
+    void editBelowMinimumIsRefused() {
+        User poster = User.builder().id(21L).build();
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(editableGig(poster, 0)));
+        UpdateJobPostRequest r = editRequest();
+        r.setAmount(5.0);
+        assertBadRequest("The minimum gig rate is 20", () -> rulesController(poster, jobs).update(9L, r));
+    }
+
+    @Test
+    void merchantOrderFeeBelowMinimumIsRefused() {
+        CreateMerchantGigRequest r = new CreateMerchantGigRequest();
+        r.setAmount(0.01);
+        assertBadRequest("The minimum gig rate is 20",
+            () -> rulesController(User.builder().id(21L).build(), mock(JobPostRepository.class)).createFromMerchant(r));
+    }
+
     private static UpdateJobPostRequest editRequest() {
         UpdateJobPostRequest r = new UpdateJobPostRequest();
         r.setTitle("New title"); r.setDescription("New desc"); r.setCategory(JobCategory.CLEANING);
