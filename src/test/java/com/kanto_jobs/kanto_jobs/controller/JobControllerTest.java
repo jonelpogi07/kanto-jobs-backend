@@ -100,6 +100,18 @@ class JobControllerTest {
     }
 
     @Test
+    void jobPosterCarriesRealRating() {
+        JobController controller = controller(mock(JobPostRepository.class), mock(ServiceProviderRepository.class), mock(CurrentUser.class));
+        JobPost job = JobPost.builder().id(8L)
+            .poster(User.builder().id(23L).firstName("Ron").ratingAverage(4.75).ratingCount(4).build()).build();
+
+        JobPostDTO dto = controller.toDto(job, null);
+
+        assertEquals(4.75, dto.getPoster().getRatingAverage());
+        assertEquals(4, dto.getPoster().getRatingCount());
+    }
+
+    @Test
     void adminPostedJobIsHiddenFromNonAdmins() {
         JobPostRepository jobRepository = mock(JobPostRepository.class);
         CurrentUser currentUser = mock(CurrentUser.class);

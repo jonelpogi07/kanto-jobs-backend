@@ -20,8 +20,8 @@ public final class ApplicationMapper {
         app.setBarangay(u.getBarangay());
         app.setCity(u.getCity());
         app.setPhoneVerified(Boolean.TRUE.equals(u.getPhoneVerified()));
-        app.setRatingAverage(0.0);
-        app.setRatingCount(0);
+        app.setRatingAverage(u.getRatingAverage() != null ? u.getRatingAverage() : 0.0);
+        app.setRatingCount(u.getRatingCount() != null ? u.getRatingCount() : 0);
         app.setCompletedGigs(u.getCompletedGigs() != null ? u.getCompletedGigs() : 0);
         app.setSkills(List.of());
 

@@ -1054,7 +1054,10 @@ public class JobController {
         UserSummaryDTO poster = UserSummaryDTO.builder().id(j.getPoster().getId())
             .fullName((first + " " + last).trim())
             .avatarUrl(j.getPoster().getProfileImage()).barangay(j.getPoster().getBarangay()).city(j.getPoster().getCity())
-            .phoneVerified(false).ratingAverage(0.0).ratingCount(0).completedGigs(0).build();
+            .phoneVerified(false)
+            .ratingAverage(j.getPoster().getRatingAverage() != null ? j.getPoster().getRatingAverage() : 0.0)
+            .ratingCount(j.getPoster().getRatingCount() != null ? j.getPoster().getRatingCount() : 0)
+            .completedGigs(0).build();
         
         // Check if current user has reported this job
         boolean reportedByMe = false;

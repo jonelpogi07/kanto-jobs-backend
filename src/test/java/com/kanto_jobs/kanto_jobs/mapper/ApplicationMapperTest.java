@@ -29,4 +29,15 @@ class ApplicationMapperTest {
         assertEquals("09170000002", accepted.getApplicantContact().getPhoneNumber());
         assertEquals("09170000001", accepted.getPosterContact().getPhoneNumber());
     }
+
+    @Test
+    void applicantCarriesRealRating() {
+        User poster = User.builder().id(21L).build();
+        User gigster = User.builder().id(40L).ratingAverage(4.25).ratingCount(4).build();
+        JobPost job = JobPost.builder().id(9L).poster(poster).build();
+        ApplicationDTO dto = ApplicationMapper.toDto(Application.builder().id(77L).job(job).applicant(gigster)
+            .status(ApplicationStatus.SCREENING).build());
+        assertEquals(4.25, dto.getApplicant().getRatingAverage());
+        assertEquals(4, dto.getApplicant().getRatingCount());
+    }
 }
