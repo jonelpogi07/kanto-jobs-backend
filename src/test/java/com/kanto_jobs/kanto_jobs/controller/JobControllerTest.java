@@ -735,6 +735,24 @@ class JobControllerTest {
         assertNull(controller.toDto(job, User.builder().id(41L).build()).getLocation());
     }
 
+    @Test
+    void venueOnlyAfterAccept() {
+        ServiceProviderRepository providers = mock(ServiceProviderRepository.class);
+        JobController controller = controller(mock(JobPostRepository.class), providers, mock(CurrentUser.class));
+        User poster = User.builder().id(21L).firstName("Jonel").lastName("Ramos").build();
+        User gigster = User.builder().id(40L).build();
+        User providerOwner = User.builder().id(50L).build();
+        JobPost booking = JobPost.builder().id(9L).title("Clown for a party").poster(poster)
+            .barangay("Anupul").city("Bamban").locationLat(15.274).locationLng(120.566)
+            .targetGigsterId(40L).targetProviderId(12L).status(JobStatus.OPEN).build();
+        when(providers.existsByIdAndOwnerId(12L, 50L)).thenReturn(true);
+
+        assertNull(controller.toDto(booking, gigster).getLocation(), "booked gigster before accepting");
+        assertNull(controller.toDto(booking, providerOwner).getLocation(), "provider owner before accepting");
+        assertNull(controller.toDto(booking, null).getLocation(), "guest");
+        assertNotNull(controller.toDto(booking, poster).getLocation(), "poster");
+    }
+
     private static SearchNearbyGigstersRequest nearbyTextRequest(String barangay, String city) {
         SearchNearbyGigstersRequest req = new SearchNearbyGigstersRequest();
         req.setBarangay(barangay);

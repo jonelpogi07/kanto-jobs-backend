@@ -1016,15 +1016,12 @@ public class JobController {
     }
 
     /**
-     * The venue pin is for the people who will do the work: the poster, an admin,
-     * the booked gigster or provider, and the accepted applicant.
+     * The exact venue is for the poster, an admin, and the gigster or provider whose
+     * application was accepted by both sides (set only in ApplicationController.hire).
      */
     private boolean canSeeVenue(JobPost j, User viewer) {
         if (viewer == null) return false;
         if (viewer.getRole() == Role.ADMIN || j.getPoster().getId().equals(viewer.getId())) return true;
-        if (j.getTargetGigsterId() != null && j.getTargetGigsterId().equals(viewer.getId())) return true;
-        if (j.getTargetProviderId() != null
-                && serviceProviderRepo.existsByIdAndOwnerId(j.getTargetProviderId(), viewer.getId())) return true;
         Long accepted = j.getAcceptedApplicationId();
         return accepted != null && applicationRepo.findById(accepted)
             .map(a -> a.getApplicant().getId().equals(viewer.getId())).orElse(false);
