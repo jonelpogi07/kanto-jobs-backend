@@ -363,14 +363,14 @@ class MerchantOrderServiceTest {
     void riderHiredMovesFindingRiderToRiderAccepted() {
         MerchantOrder o = orderWithGig(MerchantOrderStatus.FINDING_RIDER, 70L);
         o.setRiderDeadline(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusHours(1));
-        service.onRiderHired(gig(70L));
+        service.onRiderHired(gig(70L), null);
         assertEquals(MerchantOrderStatus.RIDER_ACCEPTED, o.getStatus());
         assertNull(o.getRiderDeadline());
     }
 
     @Test
     void hooksAreNoOpForLegacyGigs() {
-        service.onRiderHired(JobPost.builder().id(1L).build());
+        service.onRiderHired(JobPost.builder().id(1L).build(), null);
         service.onRiderQuit(JobPost.builder().id(1L).build());
         service.onDispatchExhausted(JobPost.builder().id(1L).build());
         verifyNoInteractions(orderRepo);
@@ -467,7 +467,7 @@ class MerchantOrderServiceTest {
     @Test
     void deliveredSetsAwaitingPayout() {
         MerchantOrder o = orderWithGig(MerchantOrderStatus.OUT_FOR_DELIVERY, 70L);
-        service.onDelivered(gig(70L));
+        service.onDelivered(gig(70L), null);
         assertEquals(MerchantOrderStatus.DELIVERED, o.getStatus());
         assertEquals(OrderPayoutStatus.AWAITING_PAYOUT, o.getPayoutStatus());
     }
@@ -516,7 +516,7 @@ class MerchantOrderServiceTest {
         JobPost g = gig(70L);
         when(jobRepo.findByIdForUpdate(70L)).thenReturn(Optional.of(g));
         service.autoCompleteIfStale(50L);
-        verify(jobCompletionService).complete(g);
+        verify(jobCompletionService).complete(g, null);
     }
 
     @Test
@@ -525,7 +525,7 @@ class MerchantOrderServiceTest {
         o.setOutForDeliveryAt(ago(25 * 60));
         when(reportRepo.existsByJobIdAndStatus(70L, ReportStatus.PENDING)).thenReturn(true);
         service.autoCompleteIfStale(50L);
-        verify(jobCompletionService, never()).complete(any());
+        verify(jobCompletionService, never()).complete(any(), any());
     }
 
     // ---- Task 9: checks the retired from-merchant tests used to cover ----
@@ -621,9 +621,31 @@ class MerchantOrderServiceTest {
     @Test
     void riderHiredNotifiesBothSidesKeyedByGig() {
         orderWithGig(MerchantOrderStatus.FINDING_RIDER, 70L);
-        service.onRiderHired(gig(70L));
+        service.onRiderHired(gig(70L), null);
         verifyNotified(client, null, NotificationType.ORDER, "/orders/50", "order-rider_accepted:50:70");
         verifyNotified(owner, null, NotificationType.ORDER, "/merchant-orders", "order-rider_accepted:50:70");
+    }
+
+    @Test
+    void clientHiringTheRiderIsTheActorButTheMerchantIsStillNotified() {
+        orderWithGig(MerchantOrderStatus.FINDING_RIDER, 70L);
+        service.onRiderHired(gig(70L), client);
+        verifyNotified(client, client, NotificationType.ORDER, "/orders/50", "order-rider_accepted:50:70");
+        verifyNotified(owner, null, NotificationType.ORDER, "/merchant-orders", "order-rider_accepted:50:70");
+    }
+
+    @Test
+    void clientConfirmingDeliveryIsTheActor() {
+        orderWithGig(MerchantOrderStatus.OUT_FOR_DELIVERY, 70L);
+        service.onDelivered(gig(70L), client);
+        verifyNotified(client, client, NotificationType.ORDER, "/orders/50", "order-delivered:50");
+    }
+
+    @Test
+    void autoCompletedDeliveryStillNotifiesTheClient() {
+        orderWithGig(MerchantOrderStatus.OUT_FOR_DELIVERY, 70L);
+        service.onDelivered(gig(70L), null);
+        verifyNotified(client, null, NotificationType.ORDER, "/orders/50", "order-delivered:50");
     }
 
     @Test
@@ -662,8 +684,8 @@ class MerchantOrderServiceTest {
         when(currentUser.requireNonAdmin()).thenReturn(rider);
         service.markPickedUp(50L);
         verifyNotified(client, rider, NotificationType.ORDER, "/orders/50", "order-out_for_delivery:50");
-        service.onDelivered(g);
-        verifyNotified(client, null, NotificationType.ORDER, "/orders/50", "order-delivered:50");
+        service.onDelivered(g, rider); // the hired rider pressed Delivered
+        verifyNotified(client, rider, NotificationType.ORDER, "/orders/50", "order-delivered:50");
         verifyNeverNotified(owner);
     }
 }

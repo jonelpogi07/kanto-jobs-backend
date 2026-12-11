@@ -237,7 +237,7 @@ public class ApplicationController {
         job.setStatus(JobStatus.IN_PROGRESS);
         job.setUpdatedAt(ManilaTime.now());
         jobRepo.save(job);
-        merchantOrderService.onRiderHired(job);
+        merchantOrderService.onRiderHired(job, accessService.currentUser());
     }
 
     /** Reverts the gig budget to the pre-quotation amount when a quotation offer dies while the gig is still open. */

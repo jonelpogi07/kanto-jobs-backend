@@ -473,7 +473,7 @@ public class JobController {
         if (!authorized) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the poster, assigned provider, or admin can complete this gig");
         }
-        jobCompletionService.complete(j);
+        jobCompletionService.complete(j, viewer);
         return toDto(j);
     }
 

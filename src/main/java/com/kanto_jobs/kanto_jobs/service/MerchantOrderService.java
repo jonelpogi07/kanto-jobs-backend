@@ -264,7 +264,7 @@ public class MerchantOrderService {
 
     /** Called when the order's gig completes (rider Delivered, client confirm, or auto-complete). */
     @Transactional
-    public void onDelivered(JobPost job) {
+    public void onDelivered(JobPost job, User actor) {
         if (job.getMerchantOrderId() == null) return;
         MerchantOrder o = lock(job.getMerchantOrderId());
         MerchantOrderStatus s = o.getStatus();
@@ -272,7 +272,7 @@ public class MerchantOrderService {
                 && s != MerchantOrderStatus.RIDER_ACCEPTED) return;
         o.setStatus(MerchantOrderStatus.DELIVERED);
         o.setPayoutStatus(OrderPayoutStatus.AWAITING_PAYOUT);
-        notifyClient(o, null, NotificationType.ORDER, "Order delivered",
+        notifyClient(o, actor, NotificationType.ORDER, "Order delivered",
                 "Your order from " + merchantName(o) + " was delivered.", "order-delivered:" + o.getId());
         orderRepo.save(o);
     }
@@ -280,7 +280,7 @@ public class MerchantOrderService {
     // ---- gig hooks (no-ops for legacy gigs without an order) ----
 
     @Transactional
-    public void onRiderHired(JobPost job) {
+    public void onRiderHired(JobPost job, User actor) {
         if (job.getMerchantOrderId() == null) return;
         MerchantOrder o = lock(job.getMerchantOrderId());
         if (o.getStatus() != MerchantOrderStatus.FINDING_RIDER) return;
@@ -288,7 +288,7 @@ public class MerchantOrderService {
         o.setRiderDeadline(null);
         // Gig id in the key: after a rider quit, the next hire is a new event.
         String key = "order-rider_accepted:" + o.getId() + ":" + job.getId();
-        notifyClient(o, null, NotificationType.ORDER, "Rider found",
+        notifyClient(o, actor, NotificationType.ORDER, "Rider found",
                 "A rider accepted the delivery of your order from " + merchantName(o) + ".", key);
         notifyMerchant(o, null, NotificationType.ORDER, "Rider found",
                 "A rider accepted order #" + o.getId() + ". You can start preparing it.", key);
@@ -376,7 +376,7 @@ public class MerchantOrderService {
                 || !o.getOutForDeliveryAt().isBefore(ManilaTime.now().minusHours(24))) return;
         if (reportRepo.existsByJobIdAndStatus(o.getGigId(), ReportStatus.PENDING)) return;
         JobPost gig = jobRepo.findByIdForUpdate(o.getGigId()).orElse(null);
-        if (gig != null) jobCompletionService.complete(gig);
+        if (gig != null) jobCompletionService.complete(gig, null);
     }
 
     // ---- admin ----

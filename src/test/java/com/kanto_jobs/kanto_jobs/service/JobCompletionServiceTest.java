@@ -40,7 +40,7 @@ class JobCompletionServiceTest {
     void orderGigChargesPercentFee() {
         JobPost j = gig(50L);
         when(orders.findById(50L)).thenReturn(Optional.of(MerchantOrder.builder().id(50L).feeGigCoins(46).build()));
-        svc.complete(j);
+        svc.complete(j, null);
         verify(ledger).debitUser(eq(owner), eq(46), eq(TransactionType.COMPLETION_DEDUCTION_MERCHANT), anyString(), eq(j), eq("system"));
         assertEquals(JobStatus.COMPLETED, j.getStatus());
     }
@@ -48,7 +48,7 @@ class JobCompletionServiceTest {
     @Test
     void legacyMerchantGigChargesFixedDeduction() {
         JobPost j = gig(null);
-        svc.complete(j);
+        svc.complete(j, null);
         verify(ledger).debitUser(eq(owner), eq(3), eq(TransactionType.COMPLETION_DEDUCTION_MERCHANT), anyString(), eq(j), eq("system"));
         verify(orders, never()).findById(any());
     }
@@ -57,15 +57,15 @@ class JobCompletionServiceTest {
     void completingOrderGigMarksDelivered() {
         JobPost j = gig(50L);
         when(orders.findById(50L)).thenReturn(Optional.of(MerchantOrder.builder().id(50L).feeGigCoins(46).build()));
-        svc.complete(j);
-        verify(orderService).onDelivered(j);
+        svc.complete(j, null);
+        verify(orderService).onDelivered(j, null);
     }
 
     @Test
     void completingTwiceChargesOnce() {
         JobPost j = gig(null);
-        svc.complete(j);
-        svc.complete(j);
+        svc.complete(j, null);
+        svc.complete(j, null);
         verify(ledger, times(1)).debitUser(any(), anyInt(), any(), anyString(), any(), anyString());
     }
 }
