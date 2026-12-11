@@ -98,8 +98,8 @@ class TricycleControllerTest {
     @Test
     void createTitleIgnoresLabelsAndUsesBarangays() {
         CreateTricycleGigRequest r = request(TricycleMode.PASAKAY);
-        r.setPickup(new PinDTO(15.49, 120.59, null, "San Nicolas", "Bamban"));
-        r.setDropoff(new PinDTO(15.50, 120.60, "  ", "Banaba", "Bamban"));
+        r.setPickup(new PinDTO(15.49, 120.59, "Plaza", "San Nicolas", "Bamban"));
+        r.setDropoff(new PinDTO(15.50, 120.60, "Market", "Banaba", "Bamban"));
 
         controller.create(r);
 
@@ -130,6 +130,27 @@ class TricycleControllerTest {
         ArgumentCaptor<JobPost> saved = ArgumentCaptor.forClass(JobPost.class);
         verify(jobRepo).save(saved.capture());
         assertEquals("San Nicolas", saved.getValue().getPickupBarangay());
+    }
+
+    @Test
+    void createRejectsBlankLandmark() {
+        CreateTricycleGigRequest a = request(TricycleMode.PASAKAY);
+        a.getPickup().setLabel(null);
+        assertStatus(400, () -> controller.create(a));
+        CreateTricycleGigRequest b = request(TricycleMode.PASAKAY);
+        b.getDropoff().setLabel("   ");
+        assertStatus(400, () -> controller.create(b));
+        verify(jobRepo, never()).save(any());
+    }
+
+    @Test
+    void createTrimsLandmark() {
+        CreateTricycleGigRequest r = request(TricycleMode.PASAKAY);
+        r.getPickup().setLabel("  Tapat ng dalidagum ");
+        controller.create(r);
+        ArgumentCaptor<JobPost> saved = ArgumentCaptor.forClass(JobPost.class);
+        verify(jobRepo).save(saved.capture());
+        assertEquals("Tapat ng dalidagum", saved.getValue().getPickupLabel());
     }
 
     @Test
@@ -197,7 +218,7 @@ class TricycleControllerTest {
     @Test
     void createPabiliAllowsSamePickupAndDropoff() {
         CreateTricycleGigRequest r = request(TricycleMode.PABILI);
-        r.setPickup(new PinDTO(15.50, 120.60, null, "Banaba", "Bamban"));
+        r.setPickup(new PinDTO(15.50, 120.60, "Market", "Banaba", "Bamban"));
         controller.create(r);
         verify(jobRepo).save(any());
     }

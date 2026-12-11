@@ -107,15 +107,20 @@ public class TricycleController {
         return jobController.toDto(job, user);
     }
 
-    /** Every pin needs a barangay and city; drivers read places, not coordinates. Trims them in place. */
+    /** Every pin needs a barangay, city and landmark; drivers read places, not coordinates. Trims them in place. */
     private static void requirePlace(com.kanto_jobs.kanto_jobs.dto.PinDTO pin, String side) {
         String barangay = pin.getBarangay() == null ? "" : pin.getBarangay().trim();
         String city = pin.getCity() == null ? "" : pin.getCity().trim();
         if (barangay.isEmpty() || city.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose the barangay and city for the " + side + ".");
         }
+        String landmark = pin.getLabel() == null ? "" : pin.getLabel().trim();
+        if (landmark.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Add a landmark for the " + side + ".");
+        }
         pin.setBarangay(barangay);
         pin.setCity(city);
+        pin.setLabel(landmark);
     }
 
     @Transactional(readOnly = true)
