@@ -94,6 +94,22 @@ public class PushService {
     int send(PushSubscription s, String payload) throws Exception {
         if (client == null) return 0;
         var req = new nl.martijndwars.webpush.Notification(s.getEndpoint(), s.getP256dh(), s.getAuth(), payload);
-        return client.send(req).getStatusLine().getStatusCode();
+        // The library prepares the encrypted, VAPID-signed request; we send it with the JDK client because the
+        // library's bundled async client sends no SNI and fails TLS against fcm.googleapis.com on Java 17.
+        var post = client.preparePost(req, nl.martijndwars.webpush.Encoding.AES128GCM);
+        var builder = java.net.http.HttpRequest.newBuilder(java.net.URI.create(s.getEndpoint()))
+                .timeout(java.time.Duration.ofSeconds(10))
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofByteArray(
+                        post.getEntity().getContent().readAllBytes()));
+        for (var h : post.getAllHeaders()) {
+            String name = h.getName();
+            if (name.equalsIgnoreCase("Content-Length") || name.equalsIgnoreCase("Host")
+                    || name.equalsIgnoreCase("Connection")) continue;
+            builder.header(name, h.getValue());
+        }
+        return HTTP.send(builder.build(), java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode();
     }
+
+    private static final java.net.http.HttpClient HTTP = java.net.http.HttpClient.newBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(10)).build();
 }
