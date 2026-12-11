@@ -53,7 +53,7 @@ public class ChatController {
             if (other == null) {
                 continue;
             }
-            ChatMessage last = msgRepo.findTop1ByThreadIdOrderByCreatedAtDescIdDesc(a.getId());
+            ChatMessage last = latestVisible(a.getId());
             ChatThreadDTO t = new ChatThreadDTO();
             t.setId(a.getId()); 
             t.setJobId(j.getId()); 
@@ -80,6 +80,7 @@ public class ChatController {
             t.setUnreadCount((int) msgRepo.countByThreadIdAndReadAtIsNullAndSenderIdNot(a.getId(), u.getId()));
             t.setUpdatedAt(last != null ? last.getCreatedAt() : a.getCreatedAt());
             t.setHasReportNotice(a.getReportId() != null);
+            t.setHasConversation(msgRepo.hasConversation(a.getId()));
             threads.add(t);
         }
         
@@ -102,7 +103,7 @@ public class ChatController {
                     if (other == null) {
                         continue;
                     }
-                    ChatMessage last = msgRepo.findTop1ByThreadIdOrderByCreatedAtDescIdDesc(-r.getId());
+                    ChatMessage last = latestVisible(-r.getId());
                     ChatThreadDTO t = new ChatThreadDTO();
                     t.setId(-r.getId()); // Negative ID for report threads
                     t.setJobId(j.getId()); 
@@ -129,6 +130,7 @@ public class ChatController {
                     t.setUnreadCount((int) msgRepo.countByThreadIdAndReadAtIsNullAndSenderIdNot(-r.getId(), u.getId()));
                     t.setUpdatedAt(r.getReportedAt());
                     t.setHasReportNotice(true);
+                    t.setHasConversation(true); // the report card holds the only Appeal button
                     threads.add(t);
                 }
             }
@@ -144,7 +146,7 @@ public class ChatController {
         if (stays.size() > 100) stays = new ArrayList<>(stays.subList(0, 100));
         for (StayBooking b : stays) {
             long threadId = com.kanto_jobs.kanto_jobs.service.ChatNotificationService.stayThreadId(b.getId());
-            ChatMessage last = msgRepo.findTop1ByThreadIdOrderByCreatedAtDescIdDesc(threadId);
+            ChatMessage last = latestVisible(threadId);
             ChatThreadDTO t = new ChatThreadDTO();
             t.setId(threadId);
             t.setJobTitle(b.getProperty().getName() + " \u00B7 " + b.getCheckIn() + "\u2013" + b.getCheckOut());
@@ -168,37 +170,17 @@ public class ChatController {
             t.setUnreadCount((int) msgRepo.countUnreadForUser(threadId, u.getId()));
             t.setUpdatedAt(last != null ? last.getCreatedAt() : b.getCreatedAt());
             t.setHasReportNotice(false);
-            threads.add(t);
-        }
-
-        // Gig-level system threads: closed-gig notices for the poster
-        for (JobPost j : jobRepo.findByPosterIdAndStatus(u.getId(), JobStatus.CANCELLED)) {
-            long threadId = com.kanto_jobs.kanto_jobs.service.ChatNotificationService.gigThreadId(j.getId());
-            ChatMessage last = msgRepo.findTop1ByThreadIdOrderByCreatedAtDescIdDesc(threadId);
-            if (last == null) continue;
-            ChatThreadDTO t = new ChatThreadDTO();
-            t.setId(threadId);
-            t.setJobId(j.getId());
-            t.setJobTitle(j.getTitle());
-            t.setJobStatus(j.getStatus());
-            t.setPosterId(u.getId());
-            UserSummaryDTO ou = new UserSummaryDTO();
-            ou.setId(0L);
-            ou.setFullName("Kanto-Jobs");
-            ou.setPhoneVerified(false);
-            ou.setRatingAverage(0.0);
-            ou.setRatingCount(0);
-            ou.setCompletedGigs(0);
-            t.setOtherUser(ou);
-            t.setLastMessage(last.getBody());
-            t.setLastMessageAt(last.getCreatedAt());
-            t.setUnreadCount((int) msgRepo.countByThreadIdAndReadAtIsNullAndSenderIdNot(threadId, u.getId()));
-            t.setUpdatedAt(last.getCreatedAt());
-            t.setHasReportNotice(true);
+            t.setHasConversation(msgRepo.hasConversation(threadId));
             threads.add(t);
         }
 
         return threads;
+    }
+
+    // Newest non-system row, so previews never show a legacy automated sentence.
+    private ChatMessage latestVisible(Long threadId) {
+        List<ChatMessage> rows = msgRepo.findVisibleLatest(threadId, org.springframework.data.domain.PageRequest.of(0, 1));
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     @GetMapping("/threads/{threadId}/messages")
@@ -209,10 +191,10 @@ public class ChatController {
         org.springframework.data.domain.Pageable page = org.springframework.data.domain.PageRequest.of(0, 200);
         List<ChatMessage> list;
         if (afterId != null) {
-            list = msgRepo.findByThreadIdAndIdGreaterThanOrderByIdAsc(threadId, afterId, page);
+            list = msgRepo.findVisibleAfter(threadId, afterId, page);
         } else {
             // Newest 200, reversed to chronological order, so long threads open at the latest message.
-            list = new java.util.ArrayList<>(msgRepo.findByThreadIdOrderByCreatedAtDescIdDesc(threadId, page));
+            list = new java.util.ArrayList<>(msgRepo.findVisibleLatest(threadId, page));
             java.util.Collections.reverse(list);
         }
 
