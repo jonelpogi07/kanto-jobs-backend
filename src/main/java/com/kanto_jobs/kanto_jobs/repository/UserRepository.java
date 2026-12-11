@@ -92,4 +92,21 @@ public interface UserRepository extends JpaRepository<User, Long> {
                                            @Param("city") String city,
                                            @Param("currentUserId") Long currentUserId,
                                            @Param("anyLocation") boolean anyLocation);
+
+    /** Enabled non-admins whose home pin is inside the box (nearby-gig prefilter). */
+    @Query("SELECT u FROM User u WHERE u.homeLat BETWEEN :minLat AND :maxLat " +
+           "AND u.homeLng BETWEEN :minLng AND :maxLng " +
+           "AND (u.enabled IS NULL OR u.enabled = true) " +
+           "AND u.role <> com.kanto_jobs.kanto_jobs.domain.Role.ADMIN")
+    List<User> findInBox(@Param("minLat") double minLat, @Param("maxLat") double maxLat,
+                         @Param("minLng") double minLng, @Param("maxLng") double maxLng);
+
+    /** Enabled non-admins without a home pin in the same barangay and city. */
+    @Query("SELECT u FROM User u WHERE u.homeLat IS NULL " +
+           "AND LOWER(TRIM(u.barangay)) = LOWER(TRIM(:barangay)) " +
+           "AND LOWER(TRIM(u.city)) = LOWER(TRIM(:city)) " +
+           "AND (u.enabled IS NULL OR u.enabled = true) " +
+           "AND u.role <> com.kanto_jobs.kanto_jobs.domain.Role.ADMIN")
+    List<User> findByBarangayAndCityAndHomeLatIsNull(@Param("barangay") String barangay,
+                                                     @Param("city") String city);
 }

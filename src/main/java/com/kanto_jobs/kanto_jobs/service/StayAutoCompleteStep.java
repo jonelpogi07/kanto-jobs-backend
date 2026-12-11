@@ -38,7 +38,7 @@ public class StayAutoCompleteStep {
         }
         finish(booking);
         chatNotifications.postStayNotice(booking, "Stay completed automatically " + daysAfterCheckout
-                + " days after check-out.");
+                + " days after check-out.", null);
         return true;
     }
 

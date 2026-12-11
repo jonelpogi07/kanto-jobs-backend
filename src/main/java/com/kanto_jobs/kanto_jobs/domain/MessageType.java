@@ -4,5 +4,6 @@ public enum MessageType {
     TEXT,
     SYSTEM,
     REPORT,
-    APPEAL
+    APPEAL,
+    MARKER
 }

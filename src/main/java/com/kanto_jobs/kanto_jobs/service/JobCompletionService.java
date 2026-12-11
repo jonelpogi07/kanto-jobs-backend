@@ -35,9 +35,9 @@ public class JobCompletionService {
         this.merchantOrderService = merchantOrderService;
     }
 
-    /** Caller holds the gig row lock. Already COMPLETED is a no-op so double taps never pay twice. */
+    /** Caller holds the gig row lock. Already COMPLETED is a no-op so double taps never pay twice. Actor is null for auto-complete. */
     @Transactional
-    public void complete(JobPost job) {
+    public void complete(JobPost job, User actor) {
         if (job.getStatus() == JobStatus.COMPLETED) return;
         if (job.getStatus() != JobStatus.IN_PROGRESS) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Only a gig in progress can be completed");
@@ -47,7 +47,7 @@ public class JobCompletionService {
         jobRepo.save(job);
         incrementCompletedGigs(job);
         processCompletionDeduction(job);
-        merchantOrderService.onDelivered(job);
+        merchantOrderService.onDelivered(job, actor);
     }
 
     /** Order gigs charge the order's snapshotted percent fee; legacy merchant gigs keep the fixed deduction. */

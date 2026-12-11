@@ -38,6 +38,7 @@ class GigcoinTopupServiceTest {
     @Mock GigCoinLedgerService ledger;
     @Mock SystemSettingsService settingsService;
     @Mock CurrentUser currentUser;
+    @Mock NotificationService notifications;
     @InjectMocks GigcoinTopupService service;
 
     private static User user(long id, String email) {
@@ -61,6 +62,26 @@ class GigcoinTopupServiceTest {
 
         verify(ledger, times(1)).creditUser(eq(target), eq(50), eq(TransactionType.GCASH_TOPUP),
             anyString(), any(), anyString());
+        verify(notifications, times(1)).notify(eq(target), org.mockito.ArgumentMatchers.isNull(),
+            eq(com.kanto_jobs.kanto_jobs.domain.NotificationType.WALLET), anyString(), anyString(),
+            eq("/top-up"), eq("topup-approved:10"));
+    }
+
+    @Test
+    void rejectNotifiesTheRequester() {
+        User target = user(2L, "t@test.invalid");
+        GigcoinTopupRequest topup = GigcoinTopupRequest.builder()
+            .id(12L).user(target).gigcoinsAmount(5).amountPhp(5)
+            .referenceNumber("REF-4").status(TopupStatus.PENDING).build();
+        when(currentUser.get()).thenReturn(user(1L, "admin@test.invalid"));
+        when(topupRepo.findByIdForUpdate(12L)).thenReturn(Optional.of(topup));
+        when(topupRepo.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        service.reject(12L, "Blurry proof");
+
+        verify(notifications).notify(eq(target), org.mockito.ArgumentMatchers.isNull(),
+            eq(com.kanto_jobs.kanto_jobs.domain.NotificationType.WALLET), eq("Top-up rejected"),
+            eq("Your top-up request was rejected. Note: Blurry proof"), eq("/top-up"), eq("topup-rejected:12"));
     }
 
     @Test

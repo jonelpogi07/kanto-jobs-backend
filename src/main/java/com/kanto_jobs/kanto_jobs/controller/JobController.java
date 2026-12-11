@@ -67,6 +67,7 @@ public class JobController {
     private final com.kanto_jobs.kanto_jobs.service.TricycleDispatchService dispatchService;
     private final com.kanto_jobs.kanto_jobs.service.TricycleAccessService accessService;
     private final com.kanto_jobs.kanto_jobs.service.JobCompletionService jobCompletionService;
+    private final org.springframework.context.ApplicationEventPublisher publisher;
 
     @GetMapping
     public Page<JobPostDTO> search(
@@ -177,6 +178,7 @@ public class JobController {
             .images(req.getImages()).isNegotiable(req.getIsNegotiable())
             .poster(u).status(JobStatus.OPEN).gigPostCost(0).isScreened(false).build();
         jobRepo.save(j);
+        publisher.publishEvent(new com.kanto_jobs.kanto_jobs.service.GigPostedEvent(j.getId()));
         return toDto(j);
     }
 
@@ -473,7 +475,7 @@ public class JobController {
         if (!authorized) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the poster, assigned provider, or admin can complete this gig");
         }
-        jobCompletionService.complete(j);
+        jobCompletionService.complete(j, viewer);
         return toDto(j);
     }
 
@@ -713,7 +715,7 @@ public class JobController {
         applicationRepo.save(a);
         j.setApplicantCount((j.getApplicantCount() == null ? 0 : j.getApplicantCount()) + 1);
         jobRepo.save(j);
-        chatNotificationService.postInvitationNotice(a.getId(), poster, gigster, j.getTitle());
+        chatNotificationService.postInvitationNotice(a.getId(), j.getId(), poster, gigster, j.getTitle());
         return toApplicationDto(a);
     }
 

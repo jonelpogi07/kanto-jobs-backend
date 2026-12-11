@@ -21,4 +21,6 @@ public class ChatThreadDTO {
     private Integer unreadCount;
     private LocalDateTime updatedAt;
     private Boolean hasReportNotice;
+    // False while the thread holds only legacy automated rows; the Inbox hides such threads.
+    private Boolean hasConversation;
 }

@@ -4,7 +4,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kanto_jobs.kanto_jobs.domain.Application;
 import com.kanto_jobs.kanto_jobs.domain.ChatMessage;
 import com.kanto_jobs.kanto_jobs.domain.JobPost;
+import com.kanto_jobs.kanto_jobs.domain.NotificationType;
+import com.kanto_jobs.kanto_jobs.domain.OfferEntry;
 import com.kanto_jobs.kanto_jobs.domain.Property;
+import com.kanto_jobs.kanto_jobs.domain.Report;
+import com.kanto_jobs.kanto_jobs.domain.ReportStatus;
+import com.kanto_jobs.kanto_jobs.domain.ReportType;
 import com.kanto_jobs.kanto_jobs.domain.StayBooking;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.repository.ChatMessageRepository;
@@ -17,28 +22,158 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 class ChatNotificationServiceTest {
-    @Test
-    void applicationAndInvitationAcceptanceNoticesAreSystemMessagesAndIdempotent() throws Exception {
-        ChatMessageRepository repository = mock(ChatMessageRepository.class);
-        when(repository.existsByThreadIdAndTypeAndDataContaining(eq(45L), eq("system"), anyString()))
-            .thenReturn(false, true, false, true);
-        ChatNotificationService service = new ChatNotificationService(repository, new ObjectMapper());
-        User gigster = User.builder().id(15L).firstName("Kai").lastName("Santos").build();
-        JobPost job = JobPost.builder().id(8L).title("Garden cleanup").build();
-        Application application = Application.builder().id(45L).applicant(gigster).job(job).build();
+    private final ChatMessageRepository repository = mock(ChatMessageRepository.class);
+    private final NotificationService notifications = mock(NotificationService.class);
+    private final ChatNotificationService service = new ChatNotificationService(repository, new ObjectMapper(), notifications);
 
-        service.postApplicationNotice(application);
-        service.postApplicationNotice(application);
-        service.postInvitationAcceptedNotice(application);
-        service.postInvitationAcceptedNotice(application);
+    private final User poster = User.builder().id(7L).firstName("Ana").lastName("Reyes").build();
+    private final User gigster = User.builder().id(15L).firstName("Kai").lastName("Santos").build();
+    private final JobPost job = JobPost.builder().id(8L).title("Garden cleanup").poster(poster).build();
+
+    @Test
+    void applicationNoticeNotifiesPosterAndWritesNoChatRow() {
+        service.postApplicationNotice(Application.builder().id(45L).applicant(gigster).job(job).build());
+
+        verify(notifications).notify(eq(poster), eq(gigster), eq(NotificationType.APPLICATION), anyString(),
+            eq("Kai Santos applied to \"Garden cleanup\"."), eq("/my-gigs?gig=8"), eq("application:45"));
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void invitationLinksToTheGig() {
+        service.postInvitationNotice(45L, 8L, poster, gigster, "Garden cleanup");
+
+        verify(notifications).notify(eq(gigster), eq(poster), eq(NotificationType.APPLICATION), anyString(),
+            anyString(), eq("/jobs/8"), eq("invitation:45"));
+    }
+
+    @Test
+    void directServiceRequestLinksToRequests() {
+        service.postDirectServiceRequestNotice(Application.builder().id(45L).applicant(gigster).job(job).build());
+        verify(notifications).notify(eq(gigster), eq(poster), eq(NotificationType.SERVICE), anyString(),
+            anyString(), eq("/my-gigs?tab=direct"), eq("direct-service-request:45"));
+
+        JobPost booking = JobPost.builder().id(9L).title("Haircut").poster(poster).targetGigsterId(15L).build();
+        service.postDirectServiceRequestNotice(Application.builder().id(46L).applicant(gigster).job(booking).build());
+        verify(notifications).notify(eq(gigster), eq(poster), eq(NotificationType.SERVICE), anyString(),
+            anyString(), eq("/explore?tab=gigsters&pill=incoming"), eq("direct-service-request:46"));
+    }
+
+    @Test
+    void chatReportOutcomeNotifiesOnlyTheReporter() {
+        Report report = Report.builder().id(9L).job(job).reporter(poster).targetUser(gigster)
+            .application(Application.builder().id(45L).build()).type(ReportType.CHAT_REPORT).chatThreadId(45L)
+            .status(ReportStatus.RESOLVED).build();
+
+        service.postReportOutcome(report);
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(notifications).notify(eq(poster), isNull(), eq(NotificationType.REPORT), anyString(),
+            body.capture(), eq("/messages/45"), eq("report-outcome:9:RESOLVED"));
+        assertFalse(body.getValue().contains("GigCoin"));
+        verify(notifications, never()).notify(eq(gigster), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void gigReportOutcomeStillNotifiesBothSides() {
+        Report report = Report.builder().id(9L).job(job).reporter(poster).targetUser(gigster)
+            .application(Application.builder().id(45L).build()).status(ReportStatus.REJECTED).build();
+
+        service.postReportOutcome(report);
+
+        verify(notifications).notify(eq(poster), isNull(), eq(NotificationType.REPORT), anyString(),
+            anyString(), eq("/messages/-9"), eq("report-outcome:9:REJECTED"));
+        verify(notifications).notify(eq(gigster), isNull(), eq(NotificationType.REPORT), anyString(),
+            anyString(), eq("/messages/-9"), eq("report-outcome:9:REJECTED"));
+    }
+
+    @Test
+    void counterOfferWritesMarkerAndNotifiesOtherSide() {
+        Application application = Application.builder().id(45L).applicant(gigster).job(job).build();
+        application.propose(OfferEntry.Party.POSTER, 450.0, null);
+
+        service.postCounterOfferNotice(application);
 
         ArgumentCaptor<ChatMessage> saved = ArgumentCaptor.forClass(ChatMessage.class);
-        verify(repository, times(2)).save(saved.capture());
-        assertEquals("system", saved.getAllValues().get(0).getType());
-        assertEquals("Kai Santos applied to \"Garden cleanup\".", saved.getAllValues().get(0).getBody());
-        assertEquals("application:45", new ObjectMapper().readTree(saved.getAllValues().get(0).getData()).get("eventKey").asText());
-        assertEquals("Kai Santos accepted your invitation for \"Garden cleanup\".", saved.getAllValues().get(1).getBody());
-        assertEquals("invitation-accepted:45", new ObjectMapper().readTree(saved.getAllValues().get(1).getData()).get("eventKey").asText());
+        verify(repository).save(saved.capture());
+        assertEquals("marker", saved.getValue().getType());
+        assertEquals("Counteroffer: ₱450", saved.getValue().getBody());
+        assertEquals(45L, saved.getValue().getThreadId());
+        verify(notifications).notify(eq(gigster), eq(poster), eq(NotificationType.OFFER), anyString(),
+            anyString(), eq("/messages/45"), eq("counter-offer:45:0"));
+    }
+
+    @Test
+    void markerIsIdempotentOnEventKey() {
+        when(repository.existsByThreadIdAndTypeAndDataContaining(eq(45L), eq("marker"), anyString()))
+            .thenReturn(false, true);
+        Application application = Application.builder().id(45L).applicant(gigster).job(job).build();
+
+        service.postOfferAcceptedNotice(application);
+        service.postOfferAcceptedNotice(application);
+
+        ArgumentCaptor<ChatMessage> saved = ArgumentCaptor.forClass(ChatMessage.class);
+        verify(repository).save(saved.capture());
+        assertEquals("Accepted", saved.getValue().getBody());
+        verify(notifications, times(2)).notify(eq(poster), eq(gigster), eq(NotificationType.OFFER), anyString(),
+            eq("Kai Santos accepted your offer for \"Garden cleanup\"."), eq("/messages/45"), eq("offer-accepted:45"));
+    }
+
+    @Test
+    void invitationAcceptThenHireOfferAcceptAreDistinctEvents() {
+        Application application = Application.builder().id(45L).applicant(gigster).job(job).build();
+
+        service.postInvitationAcceptedNotice(application);
+        service.postOfferAcceptedNotice(application);
+
+        verify(notifications).notify(eq(poster), eq(gigster), eq(NotificationType.OFFER), eq("Invitation accepted"),
+            anyString(), eq("/messages/45"), eq("invitation-accepted:45"));
+        verify(notifications).notify(eq(poster), eq(gigster), eq(NotificationType.OFFER), eq("Offer accepted"),
+            anyString(), eq("/messages/45"), eq("offer-accepted:45"));
+        verify(repository).existsByThreadIdAndTypeAndDataContaining(45L, "marker", "\"eventKey\":\"invitation-accepted:45\"");
+        verify(repository).existsByThreadIdAndTypeAndDataContaining(45L, "marker", "\"eventKey\":\"offer-accepted:45\"");
+        verify(repository, times(2)).save(any());
+    }
+
+    @Test
+    void reportNoticeKeepsReportCardAndNotifiesTarget() {
+        Report report = Report.builder().id(9L).job(job).reporter(poster).targetUser(gigster)
+            .application(Application.builder().id(45L).build()).reason("No-show").build();
+
+        service.postReportNotice(report, "CLIENT");
+
+        ArgumentCaptor<ChatMessage> saved = ArgumentCaptor.forClass(ChatMessage.class);
+        verify(repository).save(saved.capture());
+        assertEquals("report", saved.getValue().getType());
+        assertEquals(-9L, saved.getValue().getThreadId());
+        verify(notifications).notify(eq(gigster), eq(poster), eq(NotificationType.REPORT), anyString(),
+            anyString(), eq("/messages/-9"), eq("report:9"));
+    }
+
+    @Test
+    void stayNoticeWithNullRecipientNotifiesGuestAndOwnerAndWritesNoChatRow() {
+        User owner = User.builder().id(3L).build();
+        User guest = User.builder().id(4L).build();
+        Property property = Property.builder().id(3L).name("Villa").owner(owner).build();
+        StayBooking booking = StayBooking.builder().id(12L).property(property).guest(guest).build();
+
+        service.postStayNotice(booking, "Stay completed automatically 3 days after check-out.", null);
+
+        String link = "/messages/" + ChatNotificationService.stayThreadId(12L);
+        verify(notifications).notify(eq(guest), isNull(), eq(NotificationType.STAY), anyString(),
+            eq("Stay completed automatically 3 days after check-out."), eq(link), anyString());
+        verify(notifications).notify(eq(owner), isNull(), eq(NotificationType.STAY), anyString(),
+            eq("Stay completed automatically 3 days after check-out."), eq(link), anyString());
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void gigExpiredToPosterWritesNoChatRow() {
+        service.postGigExpiredNoticeToPoster(job);
+
+        verify(notifications).notify(eq(poster), isNull(), eq(NotificationType.GIG), anyString(),
+            eq("\"Garden cleanup\" was closed because its scheduled time has passed."), eq("/jobs/8"), eq("gig-expired-poster:8"));
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -52,33 +187,5 @@ class ChatNotificationServiceTest {
         assertFalse(ChatNotificationService.isGigThread(-7L));
         assertFalse(ChatNotificationService.isStayThread(-7L));
         assertFalse(ChatNotificationService.isGigThread(null));
-    }
-
-    @Test
-    void stayNoticeIsOneSystemMessageInTheStayThread() {
-        ChatMessageRepository repository = mock(ChatMessageRepository.class);
-        ChatNotificationService service = new ChatNotificationService(repository, new ObjectMapper());
-        Property property = Property.builder().id(3L).name("Villa").build();
-        StayBooking booking = StayBooking.builder().id(12L).property(property).build();
-
-        service.postStayNotice(booking, "Gina booked Deluxe \u00D72.");
-
-        ArgumentCaptor<ChatMessage> saved = ArgumentCaptor.forClass(ChatMessage.class);
-        verify(repository).save(saved.capture());
-        assertEquals(ChatNotificationService.stayThreadId(12L), saved.getValue().getThreadId());
-        assertEquals("system", saved.getValue().getType());
-        assertEquals("Gina booked Deluxe \u00D72.", saved.getValue().getBody());
-    }
-
-    @Test
-    void hireOfferAcceptanceSaysOfferNotInvitation() {
-        ChatMessageRepository repository = mock(ChatMessageRepository.class);
-        ChatNotificationService service = new ChatNotificationService(repository, new ObjectMapper());
-        User gigster = User.builder().id(15L).firstName("Kai").lastName("Santos").build();
-        JobPost job = JobPost.builder().id(8L).title("Garden cleanup").build();
-        service.postOfferAcceptedNotice(Application.builder().id(45L).applicant(gigster).job(job).build());
-        ArgumentCaptor<ChatMessage> saved = ArgumentCaptor.forClass(ChatMessage.class);
-        verify(repository).save(saved.capture());
-        assertEquals("Kai Santos accepted your offer for \"Garden cleanup\".", saved.getValue().getBody());
     }
 }

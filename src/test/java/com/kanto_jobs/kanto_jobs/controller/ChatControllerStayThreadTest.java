@@ -51,7 +51,7 @@ class ChatControllerStayThreadTest {
         when(currentUser.requireNonAdmin()).thenReturn(owner);
         controller.messages(threadId, null);
 
-        verify(msgRepo, times(2)).findByThreadIdOrderByCreatedAtDescIdDesc(eq(threadId), any());
+        verify(msgRepo, times(2)).findVisibleLatest(eq(threadId), any());
     }
 
     @Test
@@ -60,7 +60,7 @@ class ChatControllerStayThreadTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> controller.messages(threadId, null));
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
-        verify(msgRepo, never()).findByThreadIdOrderByCreatedAtDescIdDesc(any(), any());
+        verify(msgRepo, never()).findVisibleLatest(any(), any());
     }
 
     @Test

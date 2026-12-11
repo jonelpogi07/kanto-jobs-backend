@@ -237,7 +237,7 @@ public class ApplicationController {
         job.setStatus(JobStatus.IN_PROGRESS);
         job.setUpdatedAt(ManilaTime.now());
         jobRepo.save(job);
-        merchantOrderService.onRiderHired(job);
+        merchantOrderService.onRiderHired(job, accessService.currentUser());
     }
 
     /** Reverts the gig budget to the pre-quotation amount when a quotation offer dies while the gig is still open. */
@@ -294,7 +294,7 @@ public class ApplicationController {
             jobRepo.save(job);
             merchantOrderService.onRiderQuit(job);
             // Notify the client via a system message in the application's chat thread.
-            chatNotificationService.postWithdrawalNotice(a.getId(), accessService.currentUser(), job.getTitle());
+            chatNotificationService.postWithdrawalNotice(a.getId(), accessService.currentUser(), job.getPoster(), job.getTitle());
         }
         return toDto(a);
     }
@@ -311,7 +311,7 @@ public class ApplicationController {
         a.setStatus(ApplicationStatus.INVITED);
         appRepo.save(a);
         chatNotificationService.postInvitationNotice(
-            a.getId(), accessService.currentUser(), a.getApplicant(), a.getJob().getTitle());
+            a.getId(), a.getJob().getId(), accessService.currentUser(), a.getApplicant(), a.getJob().getTitle());
         return toDto(a);
     }
 

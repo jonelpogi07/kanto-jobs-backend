@@ -245,7 +245,7 @@ class ApplicationControllerTest {
         f.controller.counterOffer(45L, new OfferActionRequest(0, 1650.0, null));
         f.as(gigster);
         f.controller.acceptOffer(45L, new OfferActionRequest(1, null, null));
-        verify(f.orderService).onRiderHired(f.job);
+        verify(f.orderService).onRiderHired(f.job, gigster);
     }
 
     @Test

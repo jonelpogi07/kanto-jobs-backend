@@ -57,7 +57,7 @@ class StayLifecycleServiceTest {
         assertEquals(StayStatus.CANCELLED, booking.getStatus());
         assertNotNull(booking.getCancelledAt());
         assertSame(guest, booking.getCancelledBy());
-        verify(chat).postStayNotice(eq(booking), contains("cancelled"));
+        verify(chat).postStayNotice(eq(booking), contains("cancelled"), eq(owner));
         verify(ledger, never()).debitUser(any(), anyInt(), any(), any(), any(), any());
     }
 
@@ -80,7 +80,7 @@ class StayLifecycleServiceTest {
         assertEquals(StayStatus.CANCELLED, booking.getStatus());
         assertEquals("Flooding", booking.getCancelReason());
         assertEquals(1, property.getOwnerCancellationCount());
-        verify(chat).postStayNotice(eq(booking), contains("Flooding"));
+        verify(chat).postStayNotice(eq(booking), contains("Flooding"), eq(guest));
     }
 
     @Test
@@ -220,7 +220,7 @@ class StayLifecycleServiceTest {
         order.verify(bookingRepo).findByIdForUpdate(12L);
         order.verify(bookingRepo).save(booking);
         order.verify(ledger).debitUser(eq(owner), eq(10), eq(TransactionType.COMPLETION_DEDUCTION_STAY), anyString(), isNull(), eq("system"));
-        order.verify(chat).postStayNotice(eq(booking), contains("automatically"));
+        order.verify(chat).postStayNotice(eq(booking), contains("automatically"), isNull());
         verify(bookingRepo, never()).findById(any());
     }
 
@@ -304,7 +304,7 @@ class StayLifecycleServiceTest {
 
         assertEquals(StayStatus.COMPLETED, booking.getStatus());
         verify(ledger).debitUser(eq(owner), eq(10), eq(TransactionType.COMPLETION_DEDUCTION_STAY), anyString(), isNull(), eq("system"));
-        verify(chat).postStayNotice(eq(booking), contains("automatically"));
+        verify(chat).postStayNotice(eq(booking), contains("automatically"), isNull());
     }
 
     @Test
@@ -318,7 +318,7 @@ class StayLifecycleServiceTest {
         assertEquals(StayStatus.CANCELLED, first.getStatus());
         assertNull(first.getCancelledBy());
         assertNotNull(first.getCancelledAt());
-        verify(chat).postStayNotice(eq(first), contains("admin"));
+        verify(chat).postStayNotice(eq(first), contains("admin"), eq(guest));
     }
 
     @Test

@@ -39,6 +39,8 @@ class MerchantOrderServiceTest {
     @Mock MerchantOrderGigFactory gigFactory;
     @Mock ApplicationRepository applicationRepo;
     @Mock JobCompletionService jobCompletionService;
+    @Mock NotificationService notifications;
+    @Mock org.springframework.context.ApplicationEventPublisher publisher;
     @InjectMocks MerchantOrderService service;
 
     User owner = User.builder().id(5L).gigCoins(100).role(Role.USER).build();
@@ -362,14 +364,14 @@ class MerchantOrderServiceTest {
     void riderHiredMovesFindingRiderToRiderAccepted() {
         MerchantOrder o = orderWithGig(MerchantOrderStatus.FINDING_RIDER, 70L);
         o.setRiderDeadline(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusHours(1));
-        service.onRiderHired(gig(70L));
+        service.onRiderHired(gig(70L), null);
         assertEquals(MerchantOrderStatus.RIDER_ACCEPTED, o.getStatus());
         assertNull(o.getRiderDeadline());
     }
 
     @Test
     void hooksAreNoOpForLegacyGigs() {
-        service.onRiderHired(JobPost.builder().id(1L).build());
+        service.onRiderHired(JobPost.builder().id(1L).build(), null);
         service.onRiderQuit(JobPost.builder().id(1L).build());
         service.onDispatchExhausted(JobPost.builder().id(1L).build());
         verifyNoInteractions(orderRepo);
@@ -466,7 +468,7 @@ class MerchantOrderServiceTest {
     @Test
     void deliveredSetsAwaitingPayout() {
         MerchantOrder o = orderWithGig(MerchantOrderStatus.OUT_FOR_DELIVERY, 70L);
-        service.onDelivered(gig(70L));
+        service.onDelivered(gig(70L), null);
         assertEquals(MerchantOrderStatus.DELIVERED, o.getStatus());
         assertEquals(OrderPayoutStatus.AWAITING_PAYOUT, o.getPayoutStatus());
     }
@@ -515,7 +517,7 @@ class MerchantOrderServiceTest {
         JobPost g = gig(70L);
         when(jobRepo.findByIdForUpdate(70L)).thenReturn(Optional.of(g));
         service.autoCompleteIfStale(50L);
-        verify(jobCompletionService).complete(g);
+        verify(jobCompletionService).complete(g, null);
     }
 
     @Test
@@ -524,7 +526,7 @@ class MerchantOrderServiceTest {
         o.setOutForDeliveryAt(ago(25 * 60));
         when(reportRepo.existsByJobIdAndStatus(70L, ReportStatus.PENDING)).thenReturn(true);
         service.autoCompleteIfStale(50L);
-        verify(jobCompletionService, never()).complete(any());
+        verify(jobCompletionService, never()).complete(any(), any());
     }
 
     // ---- Task 9: checks the retired from-merchant tests used to cover ----
@@ -547,5 +549,144 @@ class MerchantOrderServiceTest {
         CreateMerchantOrderRequest r = req();
         r.setAmount(0.01);
         assertStatus(400, "The minimum gig rate is 20", () -> service.place(r));
+    }
+
+    // ---- Notifications ----
+    private void verifyNotified(User to, User actor, NotificationType type, String link, String key) {
+        verify(notifications).notify(eq(to), actor == null ? isNull() : eq(actor), eq(type), anyString(), anyString(),
+            eq(link), eq(key));
+    }
+
+    private void verifyNeverNotified(User to) {
+        verify(notifications, never()).notify(eq(to), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void placingAnOrderNotifiesTheMerchantOwner() {
+        when(orderRepo.save(any())).thenAnswer(i -> { MerchantOrder o = i.getArgument(0); o.setId(50L); return o; });
+        service.place(req());
+        verifyNotified(owner, client, NotificationType.ORDER, "/merchant-orders", "order-placed:50");
+        verifyNeverNotified(client);
+    }
+
+    @Test
+    void acceptingNotifiesTheClient() {
+        asOwner();
+        MerchantOrder o = order(MerchantOrderStatus.AWAITING_MERCHANT);
+        o.setMerchantDeadline(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusMinutes(30));
+        when(orderRepo.findByIdForUpdate(50L)).thenReturn(Optional.of(o));
+        when(gigFactory.createAndDispatch(o)).thenReturn(JobPost.builder().id(70L).build());
+        service.accept(50L);
+        verifyNotified(client, owner, NotificationType.ORDER, "/orders/50", "order-finding_rider:50");
+        verifyNeverNotified(owner);
+    }
+
+    @Test
+    void decliningNotifiesTheClient() {
+        asOwner();
+        when(orderRepo.findByIdForUpdate(50L)).thenReturn(Optional.of(order(MerchantOrderStatus.AWAITING_MERCHANT)));
+        service.decline(50L, "Out of stock");
+        verifyNotified(client, owner, NotificationType.ORDER, "/orders/50", "order-cancelled:50");
+        verifyNeverNotified(owner);
+    }
+
+    @Test
+    void clientCancelNotifiesTheMerchantOwnerNotTheClient() {
+        when(orderRepo.findByIdForUpdate(50L)).thenReturn(Optional.of(order(MerchantOrderStatus.AWAITING_MERCHANT)));
+        service.cancelByClient(50L);
+        verifyNotified(owner, client, NotificationType.ORDER, "/merchant-orders", "order-cancelled:50");
+        verifyNeverNotified(client);
+    }
+
+    @Test
+    void repeatedMerchantSilentTimerNotifiesOnceWithTheSameKey() {
+        MerchantOrder o = order(MerchantOrderStatus.AWAITING_MERCHANT);
+        o.setMerchantDeadline(ago(1));
+        when(orderRepo.findByIdForUpdate(50L)).thenReturn(Optional.of(o));
+        service.expireIfMerchantSilent(50L);
+        service.expireIfMerchantSilent(50L);
+        verify(notifications, times(1)).notify(eq(client), isNull(), eq(NotificationType.ORDER), anyString(), anyString(),
+            eq("/orders/50"), eq("order-expired:50"));
+        verifyNeverNotified(owner);
+    }
+
+    @Test
+    void noRiderExpiryNotifiesTheClient() {
+        MerchantOrder o = orderWithGig(MerchantOrderStatus.FINDING_RIDER, 70L);
+        o.setRiderDeadline(ago(1));
+        when(jobRepo.findByIdForUpdate(70L)).thenReturn(Optional.of(gig(70L)));
+        service.expireIfNoRiderHired(50L);
+        verifyNotified(client, null, NotificationType.ORDER, "/orders/50", "order-expired:50");
+    }
+
+    @Test
+    void riderHiredNotifiesBothSidesKeyedByGig() {
+        orderWithGig(MerchantOrderStatus.FINDING_RIDER, 70L);
+        service.onRiderHired(gig(70L), null);
+        verifyNotified(client, null, NotificationType.ORDER, "/orders/50", "order-rider_accepted:50:70");
+        verifyNotified(owner, null, NotificationType.ORDER, "/merchant-orders", "order-rider_accepted:50:70");
+    }
+
+    @Test
+    void clientHiringTheRiderIsTheActorButTheMerchantIsStillNotified() {
+        orderWithGig(MerchantOrderStatus.FINDING_RIDER, 70L);
+        service.onRiderHired(gig(70L), client);
+        verifyNotified(client, client, NotificationType.ORDER, "/orders/50", "order-rider_accepted:50:70");
+        verifyNotified(owner, null, NotificationType.ORDER, "/merchant-orders", "order-rider_accepted:50:70");
+    }
+
+    @Test
+    void clientConfirmingDeliveryIsTheActor() {
+        orderWithGig(MerchantOrderStatus.OUT_FOR_DELIVERY, 70L);
+        service.onDelivered(gig(70L), client);
+        verifyNotified(client, client, NotificationType.ORDER, "/orders/50", "order-delivered:50");
+    }
+
+    @Test
+    void autoCompletedDeliveryStillNotifiesTheClient() {
+        orderWithGig(MerchantOrderStatus.OUT_FOR_DELIVERY, 70L);
+        service.onDelivered(gig(70L), null);
+        verifyNotified(client, null, NotificationType.ORDER, "/orders/50", "order-delivered:50");
+    }
+
+    @Test
+    void paymentConfirmAndRejectNotifyTheClient() {
+        asAdmin();
+        MerchantOrder o = order(MerchantOrderStatus.PENDING_PAYMENT);
+        when(orderRepo.findByIdForUpdate(50L)).thenReturn(Optional.of(o));
+        service.confirmPayment(50L);
+        verifyNotified(client, null, NotificationType.ORDER, "/orders/50", "order-awaiting_merchant:50");
+        verifyNotified(owner, null, NotificationType.ORDER, "/merchant-orders", "order-awaiting_merchant:50");
+
+        MerchantOrder p = order(MerchantOrderStatus.PENDING_PAYMENT);
+        p.setId(51L);
+        when(orderRepo.findByIdForUpdate(51L)).thenReturn(Optional.of(p));
+        service.rejectPayment(51L, "Blurry proof");
+        verifyNotified(client, null, NotificationType.ORDER, "/orders/51", "order-cancelled:51");
+    }
+
+    @Test
+    void markRefundedNotifiesTheClientWallet() {
+        MerchantOrder o = order(MerchantOrderStatus.CANCELLED);
+        o.setRefundStatus(OrderRefundStatus.OWED);
+        when(orderRepo.findByIdForUpdate(50L)).thenReturn(Optional.of(o));
+        service.markRefunded(50L, "GC-1");
+        verifyNotified(client, null, NotificationType.WALLET, "/orders/50", "order-refunded:50");
+    }
+
+    @Test
+    void pickedUpAndDeliveredNotifyTheClient() {
+        User rider = User.builder().id(40L).build();
+        MerchantOrder o = orderWithGig(MerchantOrderStatus.PREPARING, 70L);
+        JobPost g = gig(70L);
+        g.setAcceptedApplicationId(77L);
+        when(jobRepo.findById(70L)).thenReturn(Optional.of(g));
+        when(applicationRepo.findById(77L)).thenReturn(Optional.of(Application.builder().id(77L).applicant(rider).build()));
+        when(currentUser.requireNonAdmin()).thenReturn(rider);
+        service.markPickedUp(50L);
+        verifyNotified(client, rider, NotificationType.ORDER, "/orders/50", "order-out_for_delivery:50");
+        service.onDelivered(g, rider); // the hired rider pressed Delivered
+        verifyNotified(client, rider, NotificationType.ORDER, "/orders/50", "order-delivered:50");
+        verifyNeverNotified(owner);
     }
 }

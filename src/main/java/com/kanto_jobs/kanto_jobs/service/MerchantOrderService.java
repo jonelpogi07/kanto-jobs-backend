@@ -38,6 +38,8 @@ public class MerchantOrderService {
     private final MerchantOrderGigFactory gigFactory;
     private final ApplicationRepository applicationRepo;
     private final JobCompletionService jobCompletionService;
+    private final NotificationService notifications;
+    private final org.springframework.context.ApplicationEventPublisher publisher;
 
     @Transactional
     public MerchantOrderDTO place(CreateMerchantOrderRequest req) {
@@ -103,6 +105,10 @@ public class MerchantOrderService {
                 .referenceNumber(ref).proofUrl(req.getProofUrl()).clientGcashNumber(req.getClientGcashNumber().trim())
                 .status(MerchantOrderStatus.PENDING_PAYMENT)
                 .build());
+        // The order only shows in the merchant's list once an admin confirms the payment.
+        notifyMerchant(order, client, NotificationType.ORDER, "New order",
+                "A new order was placed at " + merchant.getName() + ". It will show in your orders once the payment is confirmed.",
+                "order-placed:" + order.getId());
         return toDto(order, client);
     }
 
@@ -143,6 +149,8 @@ public class MerchantOrderService {
         }
         if (o.getPaymentReviewedAt() != null) o.setRefundStatus(OrderRefundStatus.OWED);
         o.setStatus(MerchantOrderStatus.CANCELLED);
+        notifyMerchant(o, client, NotificationType.ORDER, "Order cancelled",
+                "Order #" + o.getId() + " was cancelled by the customer.", "order-cancelled:" + o.getId());
         return toDto(orderRepo.save(o), client);
     }
 
@@ -185,9 +193,12 @@ public class MerchantOrderService {
             throw conflict("This order has expired");
         }
         JobPost gig = gigFactory.createAndDispatch(o);
+        publisher.publishEvent(new GigPostedEvent(gig.getId()));
         o.setGigId(gig.getId());
         o.setStatus(MerchantOrderStatus.FINDING_RIDER);
         o.setRiderDeadline(ManilaTime.now().plusHours(2));
+        notifyClient(o, owner(o), NotificationType.ORDER, "Order accepted",
+                merchantName(o) + " accepted your order. We're finding a rider.", "order-finding_rider:" + o.getId());
         return toDto(orderRepo.save(o), currentUser.get());
     }
 
@@ -198,6 +209,9 @@ public class MerchantOrderService {
         o.setDeclineReason(reason.trim());
         o.setRefundStatus(OrderRefundStatus.OWED);
         o.setStatus(MerchantOrderStatus.CANCELLED);
+        notifyClient(o, owner(o), NotificationType.ORDER, "Order declined",
+                merchantName(o) + " declined your order: " + o.getDeclineReason() + ". Your payment will be refunded.",
+                "order-cancelled:" + o.getId());
         return toDto(orderRepo.save(o), currentUser.get());
     }
 
@@ -206,6 +220,9 @@ public class MerchantOrderService {
         MerchantOrder o = lockOwned(id);
         requireStatus(o, MerchantOrderStatus.RIDER_ACCEPTED);
         o.setStatus(MerchantOrderStatus.PREPARING);
+        // Gig id in the key: a rider quit can send the order through preparing again.
+        notifyClient(o, owner(o), NotificationType.ORDER, "Order being prepared",
+                merchantName(o) + " is preparing your order.", "order-preparing:" + o.getId() + ":" + o.getGigId());
         return toDto(orderRepo.save(o), currentUser.get());
     }
 
@@ -242,12 +259,14 @@ public class MerchantOrderService {
         requireStatus(o, MerchantOrderStatus.PREPARING);
         o.setStatus(MerchantOrderStatus.OUT_FOR_DELIVERY);
         o.setOutForDeliveryAt(ManilaTime.now());
+        notifyClient(o, caller, NotificationType.ORDER, "Order on the way",
+                "Your rider picked up your order from " + merchantName(o) + ".", "order-out_for_delivery:" + o.getId());
         return toDto(orderRepo.save(o), caller);
     }
 
     /** Called when the order's gig completes (rider Delivered, client confirm, or auto-complete). */
     @Transactional
-    public void onDelivered(JobPost job) {
+    public void onDelivered(JobPost job, User actor) {
         if (job.getMerchantOrderId() == null) return;
         MerchantOrder o = lock(job.getMerchantOrderId());
         MerchantOrderStatus s = o.getStatus();
@@ -255,18 +274,26 @@ public class MerchantOrderService {
                 && s != MerchantOrderStatus.RIDER_ACCEPTED) return;
         o.setStatus(MerchantOrderStatus.DELIVERED);
         o.setPayoutStatus(OrderPayoutStatus.AWAITING_PAYOUT);
+        notifyClient(o, actor, NotificationType.ORDER, "Order delivered",
+                "Your order from " + merchantName(o) + " was delivered.", "order-delivered:" + o.getId());
         orderRepo.save(o);
     }
 
     // ---- gig hooks (no-ops for legacy gigs without an order) ----
 
     @Transactional
-    public void onRiderHired(JobPost job) {
+    public void onRiderHired(JobPost job, User actor) {
         if (job.getMerchantOrderId() == null) return;
         MerchantOrder o = lock(job.getMerchantOrderId());
         if (o.getStatus() != MerchantOrderStatus.FINDING_RIDER) return;
         o.setStatus(MerchantOrderStatus.RIDER_ACCEPTED);
         o.setRiderDeadline(null);
+        // Gig id in the key: after a rider quit, the next hire is a new event.
+        String key = "order-rider_accepted:" + o.getId() + ":" + job.getId();
+        notifyClient(o, actor, NotificationType.ORDER, "Rider found",
+                "A rider accepted the delivery of your order from " + merchantName(o) + ".", key);
+        notifyMerchant(o, null, NotificationType.ORDER, "Rider found",
+                "A rider accepted order #" + o.getId() + ". You can start preparing it.", key);
         orderRepo.save(o);
     }
 
@@ -284,6 +311,11 @@ public class MerchantOrderService {
             o.setGigId(fresh.getId());
             o.setStatus(MerchantOrderStatus.FINDING_RIDER);
             o.setRiderDeadline(ManilaTime.now().plusHours(2));
+            String key = "order-rider-quit:" + o.getId() + ":" + oldJob.getId();
+            notifyClient(o, null, NotificationType.ORDER, "Finding a new rider",
+                    "Your rider cancelled. We're finding a new rider for your order from " + merchantName(o) + ".", key);
+            notifyMerchant(o, null, NotificationType.ORDER, "Finding a new rider",
+                    "The rider for order #" + o.getId() + " cancelled. We're finding a new one.", key);
         } catch (ResponseStatusException e) {
             // Coverage lost: the rider's cancel must still go through, so the order expires instead.
             expire(o);
@@ -304,6 +336,12 @@ public class MerchantOrderService {
     void expire(MerchantOrder o) {
         o.setStatus(MerchantOrderStatus.EXPIRED);
         if (!Boolean.TRUE.equals(o.getPreparedBeforeRiderQuit())) o.setRefundStatus(OrderRefundStatus.OWED);
+        notifyExpired(o, "we couldn't find a rider");
+    }
+
+    private void notifyExpired(MerchantOrder o, String why) {
+        notifyClient(o, null, NotificationType.ORDER, "Order expired",
+                "Your order from " + merchantName(o) + " expired because " + why + ".", "order-expired:" + o.getId());
     }
 
     // ---- timers (each runs in its own transaction, re-checks under the row lock) ----
@@ -315,6 +353,7 @@ public class MerchantOrderService {
                 || o.getMerchantDeadline() == null || !o.getMerchantDeadline().isBefore(ManilaTime.now())) return;
         o.setStatus(MerchantOrderStatus.EXPIRED);
         o.setRefundStatus(OrderRefundStatus.OWED);
+        notifyExpired(o, "the store did not respond in time. Your payment will be refunded");
         orderRepo.save(o);
     }
 
@@ -339,7 +378,7 @@ public class MerchantOrderService {
                 || !o.getOutForDeliveryAt().isBefore(ManilaTime.now().minusHours(24))) return;
         if (reportRepo.existsByJobIdAndStatus(o.getGigId(), ReportStatus.PENDING)) return;
         JobPost gig = jobRepo.findByIdForUpdate(o.getGigId()).orElse(null);
-        if (gig != null) jobCompletionService.complete(gig);
+        if (gig != null) jobCompletionService.complete(gig, null);
     }
 
     // ---- admin ----
@@ -357,6 +396,11 @@ public class MerchantOrderService {
         o.setPaymentReviewedAt(ManilaTime.now());
         o.setStatus(MerchantOrderStatus.AWAITING_MERCHANT);
         o.setMerchantDeadline(ManilaTime.now().plusHours(1));
+        String key = "order-awaiting_merchant:" + o.getId();
+        notifyClient(o, null, NotificationType.ORDER, "Payment confirmed",
+                "Your payment was confirmed. Waiting for " + merchantName(o) + " to accept your order.", key);
+        notifyMerchant(o, null, NotificationType.ORDER, "New order to accept",
+                "Order #" + o.getId() + " is paid. Accept or decline it within 1 hour.", key);
         return adminDto(orderRepo.save(o));
     }
 
@@ -368,6 +412,10 @@ public class MerchantOrderService {
         o.setPaymentReviewedAt(ManilaTime.now());
         o.setAdminNote(adminNote);
         o.setStatus(MerchantOrderStatus.CANCELLED);
+        notifyClient(o, null, NotificationType.ORDER, "Payment not confirmed",
+                "We couldn't confirm your payment for your order from " + merchantName(o) + "."
+                        + (blank(adminNote) ? "" : " Note: " + adminNote.trim()),
+                "order-cancelled:" + o.getId());
         return adminDto(orderRepo.save(o));
     }
 
@@ -389,6 +437,9 @@ public class MerchantOrderService {
         o.setRefundStatus(OrderRefundStatus.REFUNDED);
         o.setRefundReference(reference.trim());
         o.setRefundedAt(ManilaTime.now());
+        notifyClient(o, null, NotificationType.WALLET, "Order refunded",
+                "Your payment for your order from " + merchantName(o) + " was refunded (ref " + o.getRefundReference() + ").",
+                "order-refunded:" + o.getId());
         return adminDto(orderRepo.save(o));
     }
 
@@ -400,6 +451,9 @@ public class MerchantOrderService {
         o.setPayoutReference(reference.trim());
         o.setPaidOutAt(ManilaTime.now());
         o.setPaidOutBy(currentUser.get().getId());
+        notifyMerchant(o, null, NotificationType.WALLET, "Payout sent",
+                "The payout for order #" + o.getId() + " was sent (ref " + o.getPayoutReference() + ").",
+                "order-paid-out:" + o.getId());
         return adminDto(orderRepo.save(o));
     }
 
@@ -426,6 +480,20 @@ public class MerchantOrderService {
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown queue");
         };
         return result.map(o -> toDto(o, admin));
+    }
+
+    private void notifyClient(MerchantOrder o, User actor, NotificationType type, String title, String body, String key) {
+        notifications.notify(o.getClient(), actor, type, title, body, "/orders/" + o.getId(), key);
+    }
+
+    private void notifyMerchant(MerchantOrder o, User actor, NotificationType type, String title, String body, String key) {
+        notifications.notify(owner(o), actor, type, title, body, "/merchant-orders", key);
+    }
+
+    private static User owner(MerchantOrder o) { return o.getMerchant() == null ? null : o.getMerchant().getOwner(); }
+
+    private static String merchantName(MerchantOrder o) {
+        return o.getMerchant() == null || blank(o.getMerchant().getName()) ? "the store" : o.getMerchant().getName();
     }
 
     private MerchantOrderDTO adminDto(MerchantOrder o) { return toDto(o, currentUser.get()); }

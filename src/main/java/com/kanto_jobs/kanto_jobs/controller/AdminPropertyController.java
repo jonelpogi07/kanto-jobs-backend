@@ -7,6 +7,7 @@ import com.kanto_jobs.kanto_jobs.repository.PropertyRepository;
 import com.kanto_jobs.kanto_jobs.repository.RoomTypeRepository;
 import com.kanto_jobs.kanto_jobs.repository.StayBookingRepository;
 import com.kanto_jobs.kanto_jobs.service.AdminAuditService;
+import com.kanto_jobs.kanto_jobs.service.NotificationService;
 import com.kanto_jobs.kanto_jobs.service.StayLifecycleService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,7 @@ public class AdminPropertyController {
     private final StayBookingRepository stayRepo;
     private final StayLifecycleService stayLifecycleService;
     private final AdminAuditService adminAuditService;
+    private final NotificationService notifications;
 
     @GetMapping("/properties")
     @PreAuthorize("hasRole('ADMIN')")
@@ -62,6 +64,11 @@ public class AdminPropertyController {
             @Valid @RequestBody UpdateCatalogPartnerModerationRequest request) {
         Property property = propertyRepo.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+        if (!Boolean.TRUE.equals(property.getIsVerified()) && Boolean.TRUE.equals(request.getIsVerified())) {
+            notifications.notify(property.getOwner(), null, NotificationType.ACCOUNT, "Property verified",
+                    "Your property \"" + property.getName() + "\" was verified by an admin.",
+                    "/property-dashboard", "verified-property:" + id);
+        }
         property.setIsVerified(request.getIsVerified());
         property.setIsActive(request.getIsActive());
         property.setUpdatedAt(ManilaTime.now());

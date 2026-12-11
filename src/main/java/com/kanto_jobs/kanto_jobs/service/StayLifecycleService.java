@@ -48,7 +48,8 @@ public class StayLifecycleService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A stay can only be cancelled before its check-in date");
         }
         cancelBooking(booking, guest, null);
-        chatNotifications.postStayNotice(booking, fullName(guest) + " cancelled the stay. The rooms are free again.");
+        chatNotifications.postStayNotice(booking, fullName(guest) + " cancelled the stay. The rooms are free again.",
+                booking.getProperty().getOwner());
     }
 
     private void cancelAsOwner(StayBooking booking, User owner, String reason) {
@@ -61,7 +62,7 @@ public class StayLifecycleService {
         cancelBooking(booking, owner, reason.trim());
         Property property = booking.getProperty();
         property.setOwnerCancellationCount((property.getOwnerCancellationCount() == null ? 0 : property.getOwnerCancellationCount()) + 1);
-        chatNotifications.postStayNotice(booking, "The property cancelled your stay: " + reason.trim());
+        chatNotifications.postStayNotice(booking, "The property cancelled your stay: " + reason.trim(), booking.getGuest());
     }
 
     @Transactional
@@ -77,7 +78,7 @@ public class StayLifecycleService {
         booking.setStatus(StayStatus.CHECKED_IN);
         booking.setUpdatedAt(ManilaTime.now());
         bookingRepo.save(booking);
-        chatNotifications.postStayNotice(booking, "Checked in. Enjoy your stay.");
+        chatNotifications.postStayNotice(booking, "Checked in. Enjoy your stay.", booking.getGuest());
     }
 
     @Transactional
@@ -107,7 +108,7 @@ public class StayLifecycleService {
         booking.setStatus(StayStatus.NO_SHOW);
         booking.setUpdatedAt(ManilaTime.now());
         bookingRepo.save(booking);
-        chatNotifications.postStayNotice(booking, "The property marked this stay as a no-show.");
+        chatNotifications.postStayNotice(booking, "The property marked this stay as a no-show.", booking.getGuest());
     }
 
     /** Completes stays nobody closed 3 days after checkout, one transaction per stay. Returns how many it completed. */
@@ -131,7 +132,7 @@ public class StayLifecycleService {
         List<StayBooking> future = bookingRepo.findFutureConfirmedByPropertyId(property.getId(), ManilaTime.today());
         for (StayBooking booking : future) {
             cancelBooking(booking, null, reason);
-            chatNotifications.postStayNotice(booking, "The property cancelled your stay: " + reason);
+            chatNotifications.postStayNotice(booking, "The property cancelled your stay: " + reason, booking.getGuest());
         }
         return future.size();
     }

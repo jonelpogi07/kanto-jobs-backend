@@ -67,6 +67,7 @@ public class AdminController {
     private final PropertyRepository propertyRepo;
     private final StayBookingRepository stayBookingRepo;
     private final GigCoinTransactionRepository gigCoinTransactionRepo;
+    private final com.kanto_jobs.kanto_jobs.service.NotificationService notifications;
 
     @GetMapping("/settings")
     @PreAuthorize("hasRole('ADMIN')")
@@ -247,6 +248,11 @@ public class AdminController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateCatalogPartnerModerationRequest request) {
         Merchant merchant = merchantRepo.findById(id).orElseThrow();
+        if (!Boolean.TRUE.equals(merchant.getIsVerified()) && Boolean.TRUE.equals(request.getIsVerified())) {
+            notifications.notify(merchant.getOwner(), null, com.kanto_jobs.kanto_jobs.domain.NotificationType.ACCOUNT,
+                "Store verified", "Your store \"" + merchant.getName() + "\" was verified by an admin.",
+                "/merchant-dashboard", "verified-merchant:" + id);
+        }
         merchant.setIsVerified(request.getIsVerified());
         merchant.setIsActive(request.getIsActive());
         merchant.setUpdatedAt(ManilaTime.now());
@@ -338,6 +344,11 @@ public class AdminController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateCatalogPartnerModerationRequest request) {
         ServiceProvider provider = serviceProviderRepo.findById(id).orElseThrow();
+        if (!Boolean.TRUE.equals(provider.getIsVerified()) && Boolean.TRUE.equals(request.getIsVerified())) {
+            notifications.notify(provider.getOwner(), null, com.kanto_jobs.kanto_jobs.domain.NotificationType.ACCOUNT,
+                "Service verified", "Your service profile \"" + provider.getName() + "\" was verified by an admin.",
+                "/service-dashboard", "verified-service-provider:" + id);
+        }
         provider.setIsVerified(request.getIsVerified());
         provider.setIsActive(request.getIsActive());
         provider.setUpdatedAt(ManilaTime.now());

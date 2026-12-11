@@ -9,6 +9,8 @@ import com.kanto_jobs.kanto_jobs.dto.AdminCatalogPartnerDTO;
 import com.kanto_jobs.kanto_jobs.dto.UpdateCatalogPartnerModerationRequest;
 import com.kanto_jobs.kanto_jobs.repository.*;
 import com.kanto_jobs.kanto_jobs.service.ChatNotificationService;
+import com.kanto_jobs.kanto_jobs.service.NotificationService;
+import com.kanto_jobs.kanto_jobs.domain.NotificationType;
 import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
 class AdminControllerTest {
+    private final NotificationService notifications = mock(NotificationService.class);
+
     @Test
     void merchantModerationUpdatesVerificationAndActiveState() {
         MerchantRepository merchants = mock(MerchantRepository.class);
@@ -49,6 +53,26 @@ class AdminControllerTest {
         assertEquals(false, merchant.getIsActive());
         assertEquals(3L, result.getCatalogItemCount());
         assertEquals("Kai Santos", result.getOwnerName());
+        verify(notifications).notify(eq(merchant.getOwner()), isNull(), eq(NotificationType.ACCOUNT), anyString(),
+            anyString(), eq("/merchant-dashboard"), eq("verified-merchant:5"));
+    }
+
+    @Test
+    void verifyingAnAlreadyVerifiedMerchantDoesNotNotify() {
+        MerchantRepository merchants = mock(MerchantRepository.class);
+        Merchant merchant = Merchant.builder().id(5L).owner(User.builder().id(12L).build()).name("Kai's Kitchen")
+            .categories(java.util.Set.of(MerchantCategory.FOOD)).isVerified(true).isActive(true).build();
+        when(merchants.findById(5L)).thenReturn(Optional.of(merchant));
+        when(merchants.save(merchant)).thenReturn(merchant);
+        AdminController controller = controller(merchants, mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class));
+        UpdateCatalogPartnerModerationRequest request = new UpdateCatalogPartnerModerationRequest();
+        request.setIsVerified(true);
+        request.setIsActive(true);
+        controller.moderateMerchant(5L, request);
+        request.setIsVerified(false); // un-verifying notifies nobody either
+        controller.moderateMerchant(5L, request);
+        verifyNoInteractions(notifications);
     }
 
     @Test
@@ -80,6 +104,8 @@ class AdminControllerTest {
         assertEquals(true, provider.getIsVerified());
         assertEquals(true, provider.getIsActive());
         assertEquals(2L, result.getCatalogItemCount());
+        verify(notifications).notify(eq(provider.getOwner()), isNull(), eq(NotificationType.ACCOUNT), anyString(),
+            anyString(), eq("/service-dashboard"), eq("verified-service-provider:7"));
     }
 
     @Test
@@ -280,7 +306,8 @@ class AdminControllerTest {
             mock(TricycleDriverRepository.class),
             mock(PropertyRepository.class),
             mock(StayBookingRepository.class),
-            mock(GigCoinTransactionRepository.class)
+            mock(GigCoinTransactionRepository.class),
+            notifications
         );
     }
 }
