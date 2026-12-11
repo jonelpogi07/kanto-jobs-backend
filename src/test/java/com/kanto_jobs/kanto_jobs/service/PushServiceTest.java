@@ -25,7 +25,7 @@ class PushServiceTest {
     }
 
     private PushSubscription sub() {
-        return PushSubscription.builder().id(3L).endpoint("https://push/x").p256dh("k").auth("a").build();
+        return PushSubscription.builder().id(3L).endpoint("https://fcm.googleapis.com/x").p256dh("k").auth("a").build();
     }
 
     @Test
@@ -43,7 +43,7 @@ class PushServiceTest {
         when(repo.findByUserId(7L)).thenReturn(List.of(sub()));
         doReturn(410).when(s).send(any(), any());
         s.sendTo(notification());
-        verify(repo).deleteByEndpoint("https://push/x");
+        verify(repo).deleteByEndpoint("https://fcm.googleapis.com/x");
     }
 
     @Test

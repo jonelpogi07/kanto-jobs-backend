@@ -61,10 +61,14 @@ public class PushService {
         if (!isEnabled()) return;
         try {
             String payload = mapper.writeValueAsString(Map.of(
-                    "title", String.valueOf(n.getTitle()),
-                    "body", String.valueOf(n.getBody()),
-                    "link", String.valueOf(n.getLink())));
+                    "title", nz(n.getTitle()),
+                    "body", nz(n.getBody()),
+                    "link", nz(n.getLink())));
             for (PushSubscription s : repository.findByUserId(n.getUser().getId())) {
+                if (!PushEndpointValidator.isValid(s.getEndpoint())) {
+                    log.warn("Skipping push to subscription {}: endpoint not allowed", s.getId());
+                    continue;
+                }
                 try {
                     int status = send(s, payload);
                     if (status == 404 || status == 410) repository.deleteByEndpoint(s.getEndpoint());
@@ -76,6 +80,10 @@ public class PushService {
         } catch (Exception e) {
             log.warn("Push for notification {} failed: {}", n.getId(), e.toString());
         }
+    }
+
+    private static String nz(String v) {
+        return v == null ? "" : v;
     }
 
     /** Performs the HTTP call; returns the push service's status code. */
