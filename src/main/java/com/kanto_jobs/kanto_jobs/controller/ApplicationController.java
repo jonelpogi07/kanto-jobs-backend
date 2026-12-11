@@ -294,7 +294,7 @@ public class ApplicationController {
             jobRepo.save(job);
             merchantOrderService.onRiderQuit(job);
             // Notify the client via a system message in the application's chat thread.
-            chatNotificationService.postWithdrawalNotice(a.getId(), accessService.currentUser(), job.getTitle());
+            chatNotificationService.postWithdrawalNotice(a.getId(), accessService.currentUser(), job.getPoster(), job.getTitle());
         }
         return toDto(a);
     }

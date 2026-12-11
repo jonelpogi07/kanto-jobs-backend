@@ -67,7 +67,7 @@ public class StayBookingService {
                 .build());
         chatNotifications.postStayNotice(booking, fullName(guest) + " booked " + room.getName() + " \u00D7"
                 + req.getQuantity() + ", " + req.getCheckIn() + "\u2013" + req.getCheckOut()
-                + ". Pay at the property.");
+                + ". Pay at the property.", property.getOwner());
         return StayMapper.toDto(booking);
     }
 

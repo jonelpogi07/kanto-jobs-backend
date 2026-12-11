@@ -16,9 +16,9 @@ import java.util.Map;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 
 /**
- * Posts system notification cards (report / appeal) into the chat thread that
- * belongs to a report. Report threads use a negative id (-reportId) so they do
- * not collide with application threads.
+ * Turns automated gig, report and stay events into notifications. Price steps also leave a one-line
+ * {@code marker} row in the chat, and report/appeal cards still go into the report thread (-reportId)
+ * because the report card holds the Appeal button.
  */
 @Service
 @RequiredArgsConstructor
@@ -40,6 +40,7 @@ public class ChatNotificationService {
 
     private final ChatMessageRepository msgRepo;
     private final ObjectMapper objectMapper;
+    private final NotificationService notifications;
 
     @Transactional
     public void postReportNotice(Report report, String reporterRole) {
@@ -48,10 +49,10 @@ public class ChatNotificationService {
         User target = report.getTargetUser();
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("reportId", report.getId());
-        data.put("jobId", job != null ? job.getId() : null);
+        data.put("jobId", jobId(job));
         data.put("jobTitle", job != null ? job.getTitle() : null);
-        data.put("reporterId", report.getReporter() != null ? report.getReporter().getId() : null);
-        data.put("targetUserId", target != null ? target.getId() : null);
+        data.put("reporterId", id(report.getReporter()));
+        data.put("targetUserId", id(target));
         data.put("reporterRole", reporterRole);
         data.put("status", report.getStatus() != null ? report.getStatus().name() : "PENDING");
         data.put("appealDeadline", report.getAppealDeadline() != null ? report.getAppealDeadline().toString() : null);
@@ -61,6 +62,8 @@ public class ChatNotificationService {
         String body = "Report filed: " + (report.getReason() == null ? "No-show reported" : report.getReason())
             + ". The reported party has 24 hours to appeal.";
         save(-report.getId(), body, MessageType.REPORT, data);
+        notifications.notify(target, report.getReporter(), NotificationType.REPORT, "You were reported", body,
+            reportLink(report), "report:" + report.getId());
     }
 
     @Transactional
@@ -71,32 +74,28 @@ public class ChatNotificationService {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("appealId", appeal.getId());
         data.put("reportId", report.getId());
-        data.put("jobId", job != null ? job.getId() : null);
+        data.put("jobId", jobId(job));
         data.put("jobTitle", job != null ? job.getTitle() : null);
-        data.put("appellantId", appellant != null ? appellant.getId() : null);
+        data.put("appellantId", id(appellant));
         data.put("status", appeal.getStatus() != null ? appeal.getStatus().name() : "PENDING");
         data.put("reason", appeal.getReason());
         data.put("evidenceCount", appeal.getEvidence() != null ? appeal.getEvidence().size() : 0);
 
-        String role = appellant != null && job != null && appellant.getId().equals(job.getPoster().getId())
-            ? "the client" : "the gigster";
+        String role = id(appellant) != null && id(appellant).equals(id(poster(job))) ? "the client" : "the gigster";
         String body = "Appeal submitted by " + role + " — Under Review.";
         save(-report.getId(), body, MessageType.APPEAL, data);
+        User other = id(appellant) != null && id(appellant).equals(id(report.getReporter()))
+            ? report.getTargetUser() : report.getReporter();
+        notifications.notify(other, appellant, NotificationType.REPORT, "Appeal submitted", body,
+            reportLink(report), "appeal:" + appeal.getId());
     }
 
     @Transactional
     public void postReportOutcome(Report report) {
-        if (report.getApplication() == null) return; // no thread to post into
+        if (report.getApplication() == null) return; // no report thread for the link to open
         JobPost job = report.getJob();
         String status = report.getStatus() != null ? report.getStatus().name() : "RESOLVED";
         String jobTitle = job != null ? job.getTitle() : "the gig";
-
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("eventKey", "report-outcome:" + report.getId() + ":" + status);
-        data.put("reportId", report.getId());
-        data.put("jobId", job != null ? job.getId() : null);
-        data.put("jobTitle", jobTitle);
-        data.put("status", status);
 
         String body;
         if ("REJECTED".equals(status)) {
@@ -106,74 +105,56 @@ public class ChatNotificationService {
             body = "Admin decision on Report #" + report.getId() + " for '" + jobTitle
                 + "': Dispute resolved. GigCoin escrow/refund adjustments have been finalized.";
         }
-        // Idempotent: saveSystemEvent dedupes on the eventKey so repeated clicks never double-post.
-        saveSystemEvent(-report.getId(), body, data);
+        // Idempotent: notify dedupes on the eventKey per user, so repeated clicks never double-notify.
+        String eventKey = "report-outcome:" + report.getId() + ":" + status;
+        notifications.notify(report.getReporter(), null, NotificationType.REPORT, "Report decision", body, reportLink(report), eventKey);
+        notifications.notify(report.getTargetUser(), null, NotificationType.REPORT, "Report decision", body, reportLink(report), eventKey);
     }
 
     @Transactional
     public void postInvitationNotice(Long threadId, User poster, User gigster, String jobTitle) {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("eventKey", "invitation:" + threadId);
-        data.put("gigsterId", gigster.getId());
-        data.put("posterId", poster.getId());
-        data.put("posterName", poster.getFirstName() + " " + poster.getLastName());
-        data.put("jobTitle", jobTitle);
-        String posterName = poster.getFirstName() + " " + poster.getLastName();
-        String body = posterName + " invited you to apply for \"" + jobTitle + "\". Open the gig to accept or decline.";
-        saveSystemEvent(threadId, body, data);
+        String body = fullName(poster) + " invited you to apply for \"" + jobTitle + "\". Open the gig to accept or decline.";
+        notifications.notify(gigster, poster, NotificationType.APPLICATION, "Gig invitation", body,
+            "/messages/" + threadId, "invitation:" + threadId);
     }
 
     @Transactional
     public void postOfferNotice(Application application) {
         Long threadId = application.getId();
-        User poster = application.getJob().getPoster();
         JobPost job = application.getJob();
+        User poster = poster(job);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("eventKey", "offer:" + threadId);
         data.put("applicationId", threadId);
-        data.put("jobId", job.getId());
-        data.put("jobTitle", job.getTitle());
-        data.put("posterId", poster.getId());
+        data.put("jobId", jobId(job));
+        data.put("jobTitle", jobTitle(job));
+        data.put("posterId", id(poster));
         // Quote the agreed price; the budget itself only moves when the gigster accepts.
-        Double amount = application.getQuoteAmount() != null ? application.getQuoteAmount() : job.getAmount();
-        String price = amount != null ? " at \u20B1" + String.format("%,.0f", amount) : "";
-        saveSystemEvent(threadId, fullName(poster) + " offered you \"" + job.getTitle() + "\"" + price
-            + ". Open the gig to accept or decline.", data);
+        Double amount = application.getQuoteAmount() != null ? application.getQuoteAmount() : job != null ? job.getAmount() : null;
+        String price = amount != null ? " at " + peso(amount) : "";
+        saveMarker(threadId, priced("Offer: ", amount, "Offer"), data);
+        notifications.notify(application.getApplicant(), poster, NotificationType.OFFER, "New offer",
+            fullName(poster) + " offered you \"" + jobTitle(job) + "\"" + price + ". Open the gig to accept or decline.",
+            "/messages/" + threadId, "offer:" + threadId);
     }
 
     @Transactional
     public void postDirectServiceRequestNotice(Application application) {
         Long threadId = application.getId();
-        User client = application.getJob().getPoster();
-        User provider = application.getApplicant();
-        String clientName = fullName(client);
-        String jobTitle = application.getJob().getTitle();
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("eventKey", "direct-service-request:" + threadId);
-        data.put("applicationId", threadId);
-        data.put("jobId", application.getJob().getId());
-        data.put("jobTitle", jobTitle);
-        data.put("providerId", provider.getId());
-        data.put("clientId", client.getId());
-        saveSystemEvent(threadId, clientName + " requested your service for \"" + jobTitle
-            + "\". Open My Gigs to accept or decline.", data);
+        User client = poster(application.getJob());
+        String body = fullName(client) + " requested your service for \"" + jobTitle(application.getJob())
+            + "\". Open My Gigs to accept or decline.";
+        notifications.notify(application.getApplicant(), client, NotificationType.SERVICE, "Service request", body,
+            "/messages/" + threadId, "direct-service-request:" + threadId);
     }
 
     @Transactional
     public void postApplicationNotice(Application application) {
         Long threadId = application.getId();
         User gigster = application.getApplicant();
-        JobPost job = application.getJob();
-        String gigsterName = fullName(gigster);
-        String body = gigsterName + " applied to \"" + job.getTitle() + "\".";
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("eventKey", "application:" + threadId);
-        data.put("applicationId", threadId);
-        data.put("jobId", job.getId());
-        data.put("jobTitle", job.getTitle());
-        data.put("gigsterId", gigster.getId());
-        data.put("gigsterName", gigsterName);
-        saveSystemEvent(threadId, body, data);
+        String body = fullName(gigster) + " applied to \"" + jobTitle(application.getJob()) + "\".";
+        notifications.notify(poster(application.getJob()), gigster, NotificationType.APPLICATION, "New application", body,
+            "/messages/" + threadId, "application:" + threadId);
     }
 
     /** The gigster confirmed the poster's hire offer. */
@@ -192,15 +173,17 @@ public class ChatNotificationService {
         User gigster = application.getApplicant();
         JobPost job = application.getJob();
         String gigsterName = fullName(gigster);
-        String body = gigsterName + " accepted your " + what + " for \"" + job.getTitle() + "\".";
+        String eventKey = "invitation-accepted:" + threadId;
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("eventKey", "invitation-accepted:" + threadId);
+        data.put("eventKey", eventKey);
         data.put("applicationId", threadId);
-        data.put("jobId", job.getId());
-        data.put("jobTitle", job.getTitle());
-        data.put("gigsterId", gigster.getId());
+        data.put("jobId", jobId(job));
+        data.put("jobTitle", jobTitle(job));
+        data.put("gigsterId", id(gigster));
         data.put("gigsterName", gigsterName);
-        saveSystemEvent(threadId, body, data);
+        saveMarker(threadId, "Accepted", data);
+        notifications.notify(poster(job), gigster, NotificationType.OFFER, "Offer accepted",
+            gigsterName + " accepted your " + what + " for \"" + jobTitle(job) + "\".", "/messages/" + threadId, eventKey);
     }
 
     /** A new price is on the table: tells the other side it is their turn. */
@@ -209,17 +192,22 @@ public class ChatNotificationService {
         Long threadId = application.getId();
         JobPost job = application.getJob();
         boolean fromPoster = application.getOfferBy() == OfferEntry.Party.POSTER;
-        User sender = fromPoster ? job.getPoster() : application.getApplicant();
-        Map<String, Object> data = new LinkedHashMap<>();
+        User sender = fromPoster ? poster(job) : application.getApplicant();
+        User receiver = fromPoster ? application.getApplicant() : poster(job);
         // Offer id in the key: every counteroffer is its own event, not a duplicate.
-        data.put("eventKey", "counter-offer:" + threadId + ":" + application.activeOfferId());
+        String eventKey = "counter-offer:" + threadId + ":" + application.activeOfferId();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventKey", eventKey);
         data.put("applicationId", threadId);
-        data.put("jobId", job.getId());
-        data.put("jobTitle", job.getTitle());
+        data.put("jobId", jobId(job));
+        data.put("jobTitle", jobTitle(job));
         data.put("amount", application.getQuoteAmount());
-        data.put("offerBy", application.getOfferBy().name());
-        saveSystemEvent(threadId, fullName(sender) + " sent a counteroffer of " + peso(application.getQuoteAmount())
-            + " for \"" + job.getTitle() + "\". Open My Gigs to accept, counter or decline.", data);
+        data.put("offerBy", String.valueOf(application.getOfferBy()));
+        saveMarker(threadId, priced("Counteroffer: ", application.getQuoteAmount(), "Counteroffer"), data);
+        notifications.notify(receiver, sender, NotificationType.OFFER, "Counteroffer received",
+            fullName(sender) + " sent a counteroffer of " + peso(application.getQuoteAmount()) + " for \""
+                + jobTitle(job) + "\". Open My Gigs to accept, counter or decline.",
+            "/messages/" + threadId, eventKey);
     }
 
     /** The gigster accepted the poster's counteroffer, which hires them at that price. */
@@ -227,18 +215,27 @@ public class ChatNotificationService {
     public void postCounterOfferAcceptedNotice(Application application) {
         Long threadId = application.getId();
         JobPost job = application.getJob();
+        String eventKey = "counter-offer-accepted:" + threadId;
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("eventKey", "counter-offer-accepted:" + threadId);
+        data.put("eventKey", eventKey);
         data.put("applicationId", threadId);
-        data.put("jobId", job.getId());
-        data.put("jobTitle", job.getTitle());
+        data.put("jobId", jobId(job));
+        data.put("jobTitle", jobTitle(job));
         data.put("amount", application.getQuoteAmount());
-        saveSystemEvent(threadId, fullName(application.getApplicant()) + " accepted your counteroffer of "
-            + peso(application.getQuoteAmount()) + " for \"" + job.getTitle() + "\". The gig is now in progress.", data);
+        saveMarker(threadId, priced("Accepted at ", application.getQuoteAmount(), "Accepted"), data);
+        notifications.notify(poster(job), application.getApplicant(), NotificationType.OFFER, "Counteroffer accepted",
+            fullName(application.getApplicant()) + " accepted your counteroffer of " + peso(application.getQuoteAmount())
+                + " for \"" + jobTitle(job) + "\". The gig is now in progress.",
+            "/messages/" + threadId, eventKey);
     }
 
     private static String peso(Double amount) {
         return amount == null ? "" : "₱" + String.format("%,.0f", amount);
+    }
+
+    /** Marker text with the price, or the bare fallback when there is no amount. */
+    private static String priced(String prefix, Double amount, String fallback) {
+        return amount == null ? fallback : prefix + peso(amount);
     }
 
     /** The gigster dropped an offer that carried an agreed price, so the client's budget was restored. */
@@ -247,60 +244,73 @@ public class ChatNotificationService {
         Long threadId = application.getId();
         User gigster = application.getApplicant();
         JobPost job = application.getJob();
+        String eventKey = "offer-ended:" + threadId + (declined ? ":declined" : ":withdrawn");
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("eventKey", "offer-ended:" + threadId + (declined ? ":declined" : ":withdrawn"));
+        data.put("eventKey", eventKey);
         data.put("applicationId", threadId);
-        data.put("jobId", job.getId());
-        data.put("jobTitle", job.getTitle());
-        data.put("gigsterId", gigster.getId());
-        String price = job.getAmount() != null ? " Your budget is back to \u20B1" + String.format("%,.0f", job.getAmount()) + "." : "";
+        data.put("jobId", jobId(job));
+        data.put("jobTitle", jobTitle(job));
+        data.put("gigsterId", id(gigster));
+        String price = job != null && job.getAmount() != null ? " Your budget is back to " + peso(job.getAmount()) + "." : "";
         String body = fullName(gigster)
             + (declined ? " declined your offer for \"" : " withdrew their application for \"")
-            + job.getTitle() + "\"." + price;
-        saveSystemEvent(threadId, body, data);
+            + jobTitle(job) + "\"." + price;
+        saveMarker(threadId, declined ? "Offer declined" : "Withdrew", data);
+        notifications.notify(poster(job), gigster, NotificationType.OFFER, declined ? "Offer declined" : "Application withdrawn",
+            body, "/messages/" + threadId, eventKey);
     }
 
     @Transactional
-    public void postWithdrawalNotice(Long threadId, User gigster, String jobTitle) {
+    public void postWithdrawalNotice(Long threadId, User gigster, User poster, String jobTitle) {
+        String eventKey = "withdrawal:" + threadId;
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("gigsterId", gigster.getId());
-        data.put("gigsterName", gigster.getFirstName() + " " + gigster.getLastName());
+        data.put("eventKey", eventKey);
+        data.put("gigsterId", id(gigster));
+        data.put("gigsterName", fullName(gigster));
         data.put("jobTitle", jobTitle);
-        String body = gigster.getFirstName() + " " + gigster.getLastName() + " withdrew from \"" + jobTitle + "\".";
-        save(threadId, body, MessageType.SYSTEM, data);
+        saveMarker(threadId, "Withdrew", data);
+        notifications.notify(poster, gigster, NotificationType.APPLICATION, "Gigster withdrew",
+            fullName(gigster) + " withdrew from \"" + jobTitle + "\".", "/messages/" + threadId, eventKey);
     }
 
-    /** System notice for the poster of a gig that was closed because its scheduled time passed (works with no applicants). */
+    /** Tells the poster a gig was closed because its scheduled time passed (works with no applicants). */
     @Transactional
     public void postGigExpiredNoticeToPoster(JobPost job) {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("eventKey", "gig-expired-poster:" + job.getId());
-        data.put("jobId", job.getId());
-        data.put("jobTitle", job.getTitle());
-        saveSystemEvent(gigThreadId(job.getId()),
-            "\"" + job.getTitle() + "\" was closed because its scheduled time has passed.", data);
+        notifications.notify(job.getPoster(), null, NotificationType.GIG, "Gig closed",
+            "\"" + job.getTitle() + "\" was closed because its scheduled time has passed.",
+            "/jobs/" + job.getId(), "gig-expired-poster:" + job.getId());
     }
 
-    /** Tells everyone in an application thread that the gig was closed because its scheduled time passed. */
+    /** Tells an applicant the gig was closed because its scheduled time passed. */
     @Transactional
     public void postGigExpiredNotice(Application application) {
         JobPost job = application.getJob();
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("eventKey", "gig-expired:" + application.getId());
-        data.put("jobId", job.getId());
-        data.put("jobTitle", job.getTitle());
-        saveSystemEvent(application.getId(),
-            "\"" + job.getTitle() + "\" was closed because its scheduled time has passed.", data);
+        notifications.notify(application.getApplicant(), null, NotificationType.GIG, "Gig closed",
+            "\"" + jobTitle(job) + "\" was closed because its scheduled time has passed.",
+            "/jobs/" + jobId(job), "gig-expired:" + application.getId());
     }
 
-    /** System notice in a stay's chat thread (guest and property owner both see it). */
+    /** Stay update for {@code recipient}; null notifies both the guest and the property owner. */
     @Transactional
-    public void postStayNotice(StayBooking booking, String body) {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("bookingId", booking.getId());
-        data.put("propertyId", booking.getProperty() != null ? booking.getProperty().getId() : null);
-        data.put("status", booking.getStatus() != null ? booking.getStatus().name() : null);
-        save(stayThreadId(booking.getId()), body, MessageType.SYSTEM, data);
+    public void postStayNotice(StayBooking booking, String body, User recipient) {
+        StayStatus status = booking.getStatus();
+        String title = status == null ? "Stay update" : switch (status) {
+            case CONFIRMED -> "New booking";
+            case CANCELLED -> "Stay cancelled";
+            case CHECKED_IN -> "Checked in";
+            case NO_SHOW -> "Marked as no-show";
+            case COMPLETED -> "Stay completed";
+        };
+        String link = "/messages/" + stayThreadId(booking.getId());
+        // Status in the key: each notice follows a status change, so one booking's events never collide.
+        String eventKey = "stay:" + booking.getId() + ":" + status;
+        if (recipient != null) {
+            notifications.notify(recipient, null, NotificationType.STAY, title, body, link, eventKey);
+            return;
+        }
+        notifications.notify(booking.getGuest(), null, NotificationType.STAY, title, body, link, eventKey);
+        notifications.notify(booking.getProperty() != null ? booking.getProperty().getOwner() : null,
+            null, NotificationType.STAY, title, body, link, eventKey);
     }
 
     private void save(Long threadId, String body, MessageType type, Map<String, Object> data) {
@@ -321,16 +331,28 @@ public class ChatNotificationService {
         msgRepo.save(msg);
     }
 
-    private void saveSystemEvent(Long threadId, String body, Map<String, Object> data) {
+    /** One-line chat marker, written once per eventKey. */
+    private void saveMarker(Long threadId, String body, Map<String, Object> data) {
         String eventKey = (String) data.get("eventKey");
         if (msgRepo.existsByThreadIdAndTypeAndDataContaining(
-                threadId, MessageType.SYSTEM.name().toLowerCase(), "\"eventKey\":\"" + eventKey + "\"")) {
+                threadId, MessageType.MARKER.name().toLowerCase(), "\"eventKey\":\"" + eventKey + "\"")) {
             return;
         }
-        save(threadId, body, MessageType.SYSTEM, data);
+        save(threadId, body, MessageType.MARKER, data);
     }
 
+    private static String reportLink(Report report) { return "/messages/-" + report.getId(); }
+
+    private static User poster(JobPost job) { return job != null ? job.getPoster() : null; }
+
+    private static Long jobId(JobPost job) { return job != null ? job.getId() : null; }
+
+    private static String jobTitle(JobPost job) { return job != null ? job.getTitle() : ""; }
+
+    private static Long id(User user) { return user != null ? user.getId() : null; }
+
     private static String fullName(User user) {
+        if (user == null) return "";
         String first = user.getFirstName() != null ? user.getFirstName() : "";
         String last = user.getLastName() != null ? user.getLastName() : "";
         return (first + " " + last).trim();
