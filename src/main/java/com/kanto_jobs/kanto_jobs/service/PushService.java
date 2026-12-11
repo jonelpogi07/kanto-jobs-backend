@@ -1,0 +1,87 @@
+package com.kanto_jobs.kanto_jobs.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kanto_jobs.kanto_jobs.domain.Notification;
+import com.kanto_jobs.kanto_jobs.domain.PushSubscription;
+import com.kanto_jobs.kanto_jobs.repository.PushSubscriptionRepository;
+import jakarta.annotation.PostConstruct;
+import lombok.extern.slf4j.Slf4j;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.security.Security;
+import java.util.Map;
+
+@Slf4j
+@Service
+public class PushService {
+    private final PushSubscriptionRepository repository;
+    private final ObjectMapper mapper;
+    private final String publicKey;
+    private final String privateKey;
+    private final String subject;
+    private nl.martijndwars.webpush.PushService client;
+
+    public PushService(PushSubscriptionRepository repository, ObjectMapper mapper,
+                       @Value("${push.vapid.public:}") String publicKey,
+                       @Value("${push.vapid.private:}") String privateKey,
+                       @Value("${push.vapid.subject:}") String subject) {
+        this.repository = repository;
+        this.mapper = mapper;
+        this.publicKey = publicKey;
+        this.privateKey = privateKey;
+        this.subject = subject;
+    }
+
+    @PostConstruct
+    void init() {
+        if (!isEnabled()) return;
+        try {
+            if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
+                Security.addProvider(new BouncyCastleProvider());
+            }
+            client = new nl.martijndwars.webpush.PushService(publicKey, privateKey, subject);
+        } catch (Exception e) {
+            log.warn("Web push disabled: invalid VAPID configuration", e);
+            client = null;
+        }
+    }
+
+    public boolean isEnabled() {
+        return publicKey != null && !publicKey.isBlank() && privateKey != null && !privateKey.isBlank();
+    }
+
+    public String getPublicKey() {
+        return isEnabled() ? publicKey : "";
+    }
+
+    /** Pushes to every subscription of the notification's user; never throws. */
+    public void sendTo(Notification n) {
+        if (!isEnabled()) return;
+        try {
+            String payload = mapper.writeValueAsString(Map.of(
+                    "title", String.valueOf(n.getTitle()),
+                    "body", String.valueOf(n.getBody()),
+                    "link", String.valueOf(n.getLink())));
+            for (PushSubscription s : repository.findByUserId(n.getUser().getId())) {
+                try {
+                    int status = send(s, payload);
+                    if (status == 404 || status == 410) repository.deleteByEndpoint(s.getEndpoint());
+                    else if (status >= 400) log.warn("Push to subscription {} failed with HTTP {}", s.getId(), status);
+                } catch (Exception e) {
+                    log.warn("Push to subscription {} failed: {}", s.getId(), e.toString());
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Push for notification {} failed: {}", n.getId(), e.toString());
+        }
+    }
+
+    /** Performs the HTTP call; returns the push service's status code. */
+    int send(PushSubscription s, String payload) throws Exception {
+        if (client == null) return 0;
+        var req = new nl.martijndwars.webpush.Notification(s.getEndpoint(), s.getP256dh(), s.getAuth(), payload);
+        return client.send(req).getStatusLine().getStatusCode();
+    }
+}
