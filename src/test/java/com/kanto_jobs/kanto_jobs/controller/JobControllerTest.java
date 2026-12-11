@@ -73,7 +73,7 @@ class JobControllerTest {
             jobRepository, userRepository, applicationRepository, reportRepository, reviewRepository,
             currentUser, notifications, merchantRepository, merchantProductRepository,
             serviceProviderRepository, servicePackageRepository, gigsterServices(),
-            mock(SystemSettingsService.class), mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
+            mock(SystemSettingsService.class), mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
         User gigster = User.builder().id(15L).firstName("Kai").lastName("Santos").build();
         JobPost job = JobPost.builder().id(8L).title("Garden cleanup").build();
         when(currentUser.requireNonAdmin()).thenReturn(gigster);
@@ -182,7 +182,7 @@ class JobControllerTest {
             jobRepository, userRepository, applicationRepository, mock(ReportRepository.class),
             mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
             merchantRepository, mock(MerchantProductRepository.class), mock(ServiceProviderRepository.class),
-            mock(ServicePackageRepository.class), gigsterServices(), mock(SystemSettingsService.class), ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
+            mock(ServicePackageRepository.class), gigsterServices(), mock(SystemSettingsService.class), ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
 
         var firstResponse = controller.screen(8L);
         var secondResponse = controller.screen(8L);
@@ -219,7 +219,7 @@ class JobControllerTest {
             mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
             mock(MerchantRepository.class), mock(MerchantProductRepository.class),
             mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices(),
-            mock(SystemSettingsService.class), ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
+            mock(SystemSettingsService.class), ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
 
         ResponseStatusException error = assertThrows(ResponseStatusException.class, () -> controller.screen(8L));
 
@@ -262,7 +262,7 @@ class JobControllerTest {
             jobRepository, userRepository, applicationRepository, mock(ReportRepository.class),
             mock(ReviewRepository.class), currentUser, notifications, mock(MerchantRepository.class),
             mock(MerchantProductRepository.class), serviceProviderRepository, mock(ServicePackageRepository.class),
-            gigsterServices(), settings, ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
+            gigsterServices(), settings, ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
         CreateServiceGigRequest request = new CreateServiceGigRequest();
         request.setProviderId(12L);
         request.setPackageIds(java.util.List.of(75L));
@@ -315,7 +315,7 @@ class JobControllerTest {
             mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
             providers, mock(ServicePackageRepository.class), gigsterServices(), settings, ledger,
             mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
         CreateServiceGigRequest request = new CreateServiceGigRequest();
         request.setProviderId(12L);
         request.setPackageIds(java.util.List.of(75L));
@@ -344,7 +344,7 @@ class JobControllerTest {
             mock(ChatNotificationService.class), merchantRepository, mock(MerchantProductRepository.class),
             mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices(),
             settings, mock(GigCoinLedgerService.class), dispatch,
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
     }
 
     private static CreateMerchantGigRequest merchantRequest() {
@@ -494,7 +494,7 @@ class JobControllerTest {
             currentUser, mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
             mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), services,
             mock(SystemSettingsService.class), mock(GigCoinLedgerService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
 
         ResponseStatusException error = assertThrows(ResponseStatusException.class,
             () -> controller.createFromGigster(booking(5L)));
@@ -657,7 +657,7 @@ class JobControllerTest {
             mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), services,
             mock(SystemSettingsService.class), mock(GigCoinLedgerService.class),
             mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
 
         controller.createFromGigster(booking(5L));
 
@@ -823,7 +823,7 @@ class JobControllerTest {
             mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
             providers, mock(ServicePackageRepository.class), gigsterServices(), settings, mock(GigCoinLedgerService.class),
             mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
         CreateServiceGigRequest r = new CreateServiceGigRequest();
         r.setProviderId(12L);
         r.setPackageIds(List.of(75L));
@@ -851,7 +851,7 @@ class JobControllerTest {
             mock(MerchantRepository.class), mock(MerchantProductRepository.class), mock(ServiceProviderRepository.class),
             mock(ServicePackageRepository.class), services, mock(SystemSettingsService.class),
             mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
         var r = booking(5L);
         r.setTiming(JobTiming.SCHEDULED);
         r.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().minusDays(1));
@@ -1047,7 +1047,7 @@ class JobControllerTest {
             cu, mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
             mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices(),
             mock(SystemSettingsService.class), ledger,
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class)).cancel(9L);
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class)).cancel(9L);
         return ledger;
     }
 
@@ -1209,7 +1209,7 @@ class JobControllerTest {
             currentUser, mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
             mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices(),
             settings, mock(GigCoinLedgerService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), new com.kanto_jobs.kanto_jobs.service.JobCompletionService(jobRepository, userRepository, mock(MerchantRepository.class), mock(ServiceProviderRepository.class), mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository.class), mock(com.kanto_jobs.kanto_jobs.service.MerchantOrderService.class)));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), new com.kanto_jobs.kanto_jobs.service.JobCompletionService(jobRepository, userRepository, mock(MerchantRepository.class), mock(ServiceProviderRepository.class), mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository.class), mock(com.kanto_jobs.kanto_jobs.service.MerchantOrderService.class)), mock(org.springframework.context.ApplicationEventPublisher.class));
     }
 
     private JobController controller(JobPostRepository jobRepository, ServiceProviderRepository serviceProviderRepository,
@@ -1234,7 +1234,7 @@ class JobControllerTest {
             mock(ServicePackageRepository.class),
             gigsterServices(),
             mock(SystemSettingsService.class),
-            mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), access, mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
+            mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), access, mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
     }
 
     private static GigsterServiceRepository gigsterServices() {

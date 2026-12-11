@@ -67,6 +67,7 @@ public class JobController {
     private final com.kanto_jobs.kanto_jobs.service.TricycleDispatchService dispatchService;
     private final com.kanto_jobs.kanto_jobs.service.TricycleAccessService accessService;
     private final com.kanto_jobs.kanto_jobs.service.JobCompletionService jobCompletionService;
+    private final org.springframework.context.ApplicationEventPublisher publisher;
 
     @GetMapping
     public Page<JobPostDTO> search(
@@ -177,6 +178,7 @@ public class JobController {
             .images(req.getImages()).isNegotiable(req.getIsNegotiable())
             .poster(u).status(JobStatus.OPEN).gigPostCost(0).isScreened(false).build();
         jobRepo.save(j);
+        publisher.publishEvent(new com.kanto_jobs.kanto_jobs.service.GigPostedEvent(j.getId()));
         return toDto(j);
     }
 

@@ -39,6 +39,7 @@ public class MerchantOrderService {
     private final ApplicationRepository applicationRepo;
     private final JobCompletionService jobCompletionService;
     private final NotificationService notifications;
+    private final org.springframework.context.ApplicationEventPublisher publisher;
 
     @Transactional
     public MerchantOrderDTO place(CreateMerchantOrderRequest req) {
@@ -192,6 +193,7 @@ public class MerchantOrderService {
             throw conflict("This order has expired");
         }
         JobPost gig = gigFactory.createAndDispatch(o);
+        publisher.publishEvent(new GigPostedEvent(gig.getId()));
         o.setGigId(gig.getId());
         o.setStatus(MerchantOrderStatus.FINDING_RIDER);
         o.setRiderDeadline(ManilaTime.now().plusHours(2));

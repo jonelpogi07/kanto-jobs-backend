@@ -37,7 +37,7 @@ class JobControllerTricycleTest {
         mock(ReportRepository.class), mock(ReviewRepository.class), currentUser,
         mock(ChatNotificationService.class), merchants, mock(MerchantProductRepository.class),
         mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices,
-        settings, ledger, dispatch, access, mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
+        settings, ledger, dispatch, access, mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
 
     private final User poster = User.builder().id(1L).firstName("P").build();
     private final User driverUser = User.builder().id(2L).firstName("D").build();

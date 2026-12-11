@@ -40,6 +40,7 @@ class MerchantOrderServiceTest {
     @Mock ApplicationRepository applicationRepo;
     @Mock JobCompletionService jobCompletionService;
     @Mock NotificationService notifications;
+    @Mock org.springframework.context.ApplicationEventPublisher publisher;
     @InjectMocks MerchantOrderService service;
 
     User owner = User.builder().id(5L).gigCoins(100).role(Role.USER).build();
