@@ -33,6 +33,7 @@ public class JobPostDTO {
     private GigSourceType sourceType;
     private GigVisibility visibility;
     private Long targetProviderId;
+    private Long targetGigsterId;
     private List<OrderItem> orderItems;
     private Double itemSubtotal;
     private Double serviceFee;

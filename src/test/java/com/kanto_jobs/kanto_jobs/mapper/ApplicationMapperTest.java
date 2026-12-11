@@ -40,4 +40,13 @@ class ApplicationMapperTest {
         assertEquals(4.25, dto.getApplicant().getRatingAverage());
         assertEquals(4, dto.getApplicant().getRatingCount());
     }
+
+    @Test
+    void mapsTargetGigsterIdOnJob() {
+        User poster = User.builder().id(21L).build();
+        JobPost job = JobPost.builder().id(9L).poster(poster).targetGigsterId(40L).build();
+        ApplicationDTO dto = ApplicationMapper.toDto(Application.builder().id(77L).job(job)
+            .applicant(User.builder().id(40L).build()).status(ApplicationStatus.INVITED).build());
+        assertEquals(40L, dto.getJob().getTargetGigsterId());
+    }
 }

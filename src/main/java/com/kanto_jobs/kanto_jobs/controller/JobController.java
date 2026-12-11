@@ -910,6 +910,7 @@ public class JobController {
             .sourceType(j.getSourceType() != null ? j.getSourceType() : GigSourceType.STANDARD)
             .visibility(j.getVisibility() != null ? j.getVisibility() : GigVisibility.PUBLIC)
             .targetProviderId(j.getTargetProviderId())
+            .targetGigsterId(j.getTargetGigsterId())
             .orderItems(j.getOrderItems() != null ? j.getOrderItems() : List.of())
             .itemSubtotal(j.getItemSubtotal() != null ? j.getItemSubtotal() : 0.0)
             .serviceFee(j.getServiceFee() != null ? j.getServiceFee() : 0.0)

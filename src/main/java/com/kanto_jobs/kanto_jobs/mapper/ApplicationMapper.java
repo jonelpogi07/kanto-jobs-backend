@@ -40,6 +40,7 @@ public final class ApplicationMapper {
             job.setSourceType(jp.getSourceType());
             job.setVisibility(jp.getVisibility());
             job.setTargetProviderId(jp.getTargetProviderId());
+            job.setTargetGigsterId(jp.getTargetGigsterId());
             job.setOrderItems(jp.getOrderItems());
             job.setItemSubtotal(jp.getItemSubtotal());
             job.setServiceFee(jp.getServiceFee());

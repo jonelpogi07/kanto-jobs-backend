@@ -731,6 +731,15 @@ class JobControllerTest {
         assertNotNull(controller.toDto(booking, poster).getLocation(), "poster");
     }
 
+    @Test
+    void jobDtoCarriesTargetGigsterId() {
+        JobController controller = controller(mock(JobPostRepository.class), mock(ServiceProviderRepository.class), mock(CurrentUser.class));
+        User poster = User.builder().id(21L).firstName("Jonel").lastName("Ramos").build();
+        JobPost booking = JobPost.builder().id(9L).title("Clown for a party").poster(poster)
+            .barangay("Anupul").city("Bamban").targetGigsterId(40L).status(JobStatus.OPEN).build();
+        assertEquals(40L, controller.toDto(booking, poster).getTargetGigsterId());
+    }
+
     private JobController rulesController(User poster, JobPostRepository jobs) {
         CurrentUser cu = mock(CurrentUser.class);
         when(cu.requireNonAdmin()).thenReturn(poster);
