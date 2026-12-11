@@ -38,6 +38,7 @@ class MerchantControllerTest {
     private final User owner = User.builder().id(5L).build();
 
     MerchantControllerTest() {
+        com.kanto_jobs.kanto_jobs.common.UploadUrl.configure("cloudinary://k:s@demo");
         when(currentUser.requireNonAdmin()).thenReturn(owner);
         when(repo.save(any())).thenAnswer(i -> i.getArgument(0));
     }
@@ -133,5 +134,24 @@ class MerchantControllerTest {
         ArgumentCaptor<Merchant> saved = ArgumentCaptor.forClass(Merchant.class);
         verify(repo).save(saved.capture());
         assertNull(saved.getValue().getGigPostCost());
+    }
+
+    @Test
+    void updateSavesGcashPayoutDetails() {
+        stored(owner, 15, 20);
+        UpdateMerchantRequest r = updateRequest(15, 20);
+        r.setGcashAccountName("Ana Store");
+        r.setGcashMobileNumber("09171234567");
+        r.setGcashQrUrl("https://res.cloudinary.com/demo/image/upload/qr.png");
+        var dto = controller.update(1L, r);
+        ArgumentCaptor<Merchant> saved = ArgumentCaptor.forClass(Merchant.class);
+        verify(repo).save(saved.capture());
+        assertEquals("Ana Store", saved.getValue().getGcashAccountName());
+        assertEquals("09171234567", saved.getValue().getGcashMobileNumber());
+        assertEquals(r.getGcashQrUrl(), saved.getValue().getGcashQrUrl());
+        assertEquals("Ana Store", dto.getGcashAccountName());
+        assertEquals("09171234567", dto.getGcashMobileNumber());
+        assertEquals(r.getGcashQrUrl(), dto.getGcashQrUrl());
+        assertEquals(10, dto.getCompletionFeePercent());
     }
 }

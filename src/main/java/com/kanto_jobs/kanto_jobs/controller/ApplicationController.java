@@ -29,6 +29,7 @@ public class ApplicationController {
     private final ApplicationAccessService accessService;
     private final ChatNotificationService chatNotificationService;
     private final GigsterServiceRepository gigsterServiceRepository;
+    private final com.kanto_jobs.kanto_jobs.service.MerchantOrderService merchantOrderService;
 
     @GetMapping("/mine")
     public Page<ApplicationDTO> mine(
@@ -236,6 +237,7 @@ public class ApplicationController {
         job.setStatus(JobStatus.IN_PROGRESS);
         job.setUpdatedAt(ManilaTime.now());
         jobRepo.save(job);
+        merchantOrderService.onRiderHired(job);
     }
 
     /** Reverts the gig budget to the pre-quotation amount when a quotation offer dies while the gig is still open. */
@@ -290,6 +292,7 @@ public class ApplicationController {
             job.setStatus(JobStatus.CANCELLED);
             job.setUpdatedAt(ManilaTime.now());
             jobRepo.save(job);
+            merchantOrderService.onRiderQuit(job);
             // Notify the client via a system message in the application's chat thread.
             chatNotificationService.postWithdrawalNotice(a.getId(), accessService.currentUser(), job.getTitle());
         }

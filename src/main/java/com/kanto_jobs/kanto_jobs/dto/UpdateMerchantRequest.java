@@ -19,6 +19,9 @@ public class UpdateMerchantRequest {
     @NotNull private Boolean isOpen;
     @NotNull @Min(1) @Max(1440) private Integer prepTimeMin;
     @NotNull @Min(1) @Max(1440) private Integer prepTimeMax;
+    @Size(max = 200) private String gcashAccountName;
+    @Size(max = 30) private String gcashMobileNumber;
+    private String gcashQrUrl;
     private Double lat;
     private Double lng;
 }

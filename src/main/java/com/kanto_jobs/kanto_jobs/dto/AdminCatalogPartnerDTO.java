@@ -24,6 +24,7 @@ public class AdminCatalogPartnerDTO {
     private LocalDateTime createdAt;
     private List<AdminCatalogItemDTO> catalogItems;
     private Integer completionGigCoinsDeduction;
+    private Integer completionFeePercent;
     private Integer gigCoinsBalance;
     private Integer gigPostCost;
     private Integer screeningUnlockCost;

@@ -26,6 +26,10 @@ public class MerchantDTO {
     private Integer prepTimeMin;
     private Integer prepTimeMax;
     private Integer gigPostCost;
+    private String gcashAccountName;
+    private String gcashMobileNumber;
+    private String gcashQrUrl;
+    private Integer completionFeePercent;
     private Double lat;
     private Double lng;
     private Integer screeningUnlockCost;

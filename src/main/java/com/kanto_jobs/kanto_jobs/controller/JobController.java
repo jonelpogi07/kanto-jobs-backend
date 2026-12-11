@@ -66,6 +66,7 @@ public class JobController {
     private final GigCoinLedgerService gigCoinLedgerService;
     private final com.kanto_jobs.kanto_jobs.service.TricycleDispatchService dispatchService;
     private final com.kanto_jobs.kanto_jobs.service.TricycleAccessService accessService;
+    private final com.kanto_jobs.kanto_jobs.service.JobCompletionService jobCompletionService;
 
     @GetMapping
     public Page<JobPostDTO> search(
@@ -179,86 +180,10 @@ public class JobController {
         return toDto(j);
     }
 
-    @Transactional
+    /** Retired: orders are paid and accepted first (MerchantOrderService). Gigs already created this way are unaffected. */
     @PostMapping("/from-merchant")
-    public JobPostDTO createFromMerchant(@Valid @RequestBody CreateMerchantGigRequest req) {
-        if (!systemSettingsService.isMerchantsEnabled()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Merchant gigs are currently disabled");
-        }
-        if (!systemSettingsService.isTricycleEnabled()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Tricycle delivery is currently disabled");
-        }
-        requireValidAmount(req.getAmount());
-        requireValidSchedule(req.getTiming(), req.getScheduledAt());
-        com.kanto_jobs.kanto_jobs.common.GeoUtil.requireValidPin(req.getDropoff().getLat(), req.getDropoff().getLng(), true);
-        Merchant merchant = merchantRepo.findWithProductsById(req.getMerchantId()).orElseThrow();
-        if (!Boolean.TRUE.equals(merchant.getIsVerified()) || !Boolean.TRUE.equals(merchant.getIsActive())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This merchant is not currently approved for orders");
-        }
-        if (!Boolean.TRUE.equals(merchant.getIsOpen())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This merchant is currently closed");
-        }
-        if (merchant.getLat() == null || merchant.getLng() == null) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This store hasn't set its location yet");
-        }
-        User authenticated = currentUser.requireNonAdmin();
-        User poster = userRepo.findById(authenticated.getId()).orElseThrow();
-        if (merchant.getOwner().getId().equals(poster.getId())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot order from your own store");
-        }
-        Map<Long, MerchantProduct> productsById = merchant.getProducts().stream()
-            .collect(Collectors.toMap(MerchantProduct::getId, product -> product));
-        Set<Long> selectedIds = new java.util.HashSet<>();
-        BigDecimal subtotal = BigDecimal.ZERO;
-        List<OrderItem> orderItems = new java.util.ArrayList<>();
-        for (CreateOrderItemRequest item : req.getItems()) {
-            if (!selectedIds.add(item.getProductId())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each product may only appear once");
-            }
-            MerchantProduct product = productsById.get(item.getProductId());
-            if (product == null || !Boolean.TRUE.equals(product.getInStock())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "A selected product is unavailable");
-            }
-            subtotal = subtotal.add(BigDecimal.valueOf(product.getPrice())
-                .multiply(BigDecimal.valueOf(item.getQuantity())));
-            orderItems.add(new OrderItem(product.getId(), product.getName(), item.getQuantity(),
-                product.getPrice(), item.getNotes()));
-        }
-        double itemSubtotal = subtotal.setScale(2, RoundingMode.HALF_UP).doubleValue();
-        double runnerFee = req.getAmount();
-        String title = truncateTitle("Order from " + merchant.getName());
-        JobPost job = JobPost.builder()
-            .title(title)
-            .description("Pick up and deliver the selected items from " + merchant.getName() + ".")
-            .category(JobCategory.ERRANDS_DELIVERY)
-            .compensationType(CompensationType.FIXED)
-            .amount(runnerFee)
-            .paymentMethods(req.getPaymentMethods())
-            .barangay(req.getBarangay().trim())
-            .city(req.getCity().trim())
-            .landmark(req.getLandmark())
-            .timing(req.getTiming())
-            .scheduledAt(req.getScheduledAt())
-            .estimatedDuration(req.getEstimatedDuration())
-            .isNegotiable(Boolean.TRUE.equals(req.getIsNegotiable()))
-            .poster(poster)
-            .status(JobStatus.OPEN)
-            .sourceType(GigSourceType.MERCHANT)
-            .visibility(GigVisibility.PUBLIC)
-            .targetProviderId(merchant.getId())
-            .gigPostCost(0)
-            .isScreened(false)
-            .orderItems(orderItems)
-            .itemSubtotal(itemSubtotal)
-            .serviceFee(runnerFee)
-            .tricycleMode(TricycleMode.PADELIVER)
-            .pickupLat(merchant.getLat()).pickupLng(merchant.getLng()).pickupLabel(merchant.getName())
-            .dropoffLat(req.getDropoff().getLat()).dropoffLng(req.getDropoff().getLng())
-            .dropoffLabel(req.getDropoff().getLabel())
-            .build();
-        dispatchService.start(job);
-        jobRepo.save(job);
-        return toDto(job);
+    public JobPostDTO createFromMerchant(@RequestBody CreateMerchantGigRequest req) {
+        throw new ResponseStatusException(HttpStatus.GONE, "Orders are placed through /merchant-orders now");
     }
 
     @Transactional
@@ -533,58 +458,23 @@ public class JobController {
         JobPost j = jobRepo.findByIdForUpdate(id).orElseThrow();
         User viewer = currentUser.requireNonAdmin();
         boolean authorized = j.getPoster().getId().equals(viewer.getId()) || viewer.getRole() == Role.ADMIN;
-        if (!authorized && j.getTargetProviderId() != null) {
+        // A merchant gig's targetProviderId is a merchant id: only service gigs match a service provider.
+        if (!authorized && j.getSourceType() == GigSourceType.SERVICE && j.getTargetProviderId() != null) {
             authorized = serviceProviderRepo.existsByIdAndOwnerId(j.getTargetProviderId(), viewer.getId());
         }
         if (!authorized && j.getTargetGigsterId() != null) {
             authorized = j.getTargetGigsterId().equals(viewer.getId());
         }
+        // The hired rider on an order gig completes it with the Delivered button.
+        if (!authorized && j.getMerchantOrderId() != null && j.getAcceptedApplicationId() != null) {
+            authorized = applicationRepo.findById(j.getAcceptedApplicationId())
+                .map(a -> a.getApplicant().getId().equals(viewer.getId())).orElse(false);
+        }
         if (!authorized) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the poster, assigned provider, or admin can complete this gig");
         }
-        // Idempotent guard: if already completed, return without reprocessing
-        if (j.getStatus() == JobStatus.COMPLETED) {
-            return toDto(j);
-        }
-        requireStatus(j, "Only a gig in progress can be completed", JobStatus.IN_PROGRESS);
-        j.setStatus(JobStatus.COMPLETED); j.setUpdatedAt(ManilaTime.now());
-        jobRepo.save(j);
-        
-        // Increment completedGigs for poster and the assigned gigster (idempotent)
-        incrementCompletedGigs(j);
-        
-        processCompletionDeduction(j);
+        jobCompletionService.complete(j);
         return toDto(j);
-    }
-
-    /**
-     * Idempotently increment completedGigs on the poster and the assigned gigster.
-     * Uses findByIdForUpdate to avoid concurrent update races.
-     */
-    @Transactional
-    private void incrementCompletedGigs(JobPost job) {
-        User poster = userRepo.findByIdForUpdate(job.getPoster().getId()).orElse(null);
-        if (poster != null && poster.getCompletedGigs() != null) {
-            poster.setCompletedGigs(poster.getCompletedGigs() + 1);
-            userRepo.save(poster);
-        }
-
-        // Increment for the assigned gigster
-        Long gigsterId = job.getTargetGigsterId();
-        if (gigsterId == null && job.getTargetProviderId() != null) {
-            // For service bookings, find the service provider owner
-            var providerOpt = serviceProviderRepo.findById(job.getTargetProviderId());
-            if (providerOpt.isPresent()) {
-                gigsterId = providerOpt.get().getOwner().getId();
-            }
-        }
-        if (gigsterId != null && !gigsterId.equals(job.getPoster().getId())) {
-            User gigster = userRepo.findByIdForUpdate(gigsterId).orElse(null);
-            if (gigster != null && gigster.getCompletedGigs() != null) {
-                gigster.setCompletedGigs(gigster.getCompletedGigs() + 1);
-                userRepo.save(gigster);
-            }
-        }
     }
 
     @Transactional
@@ -596,6 +486,10 @@ public class JobController {
         if (!j.getPoster().getId().equals(poster.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can cancel this gig");
+        }
+        if (j.getMerchantOrderId() != null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "Cancel this order from the order page");
         }
         requireStatus(j, "This gig can no longer be cancelled", JobStatus.OPEN, JobStatus.IN_PROGRESS);
 
@@ -912,73 +806,7 @@ public class JobController {
         }
     }
 
-    @Transactional
-    private void processCompletionDeduction(JobPost job) {
-        if (Boolean.TRUE.equals(job.getGigCoinCompletionProcessed())) return;
-
-        if (job.getSourceType() == GigSourceType.MERCHANT) {
-            Merchant merchant = job.getTargetProviderId() != null
-                ? merchantRepo.findByIdForUpdate(job.getTargetProviderId()).orElse(null)
-                : merchantRepo.findByOwnerId(job.getPoster().getId()).orElse(null);
-            if (merchant != null) {
-                int deduction = merchant.getCompletionGigCoinsDeduction() == null
-                    ? 0 : merchant.getCompletionGigCoinsDeduction();
-                if (deduction > 0) {
-                    User owner = userRepo.findByIdForUpdate(merchant.getOwner().getId()).orElse(null);
-                    if (owner != null) {
-                        try {
-                            gigCoinLedgerService.debitUser(owner, deduction,
-                                TransactionType.COMPLETION_DEDUCTION_MERCHANT,
-                                "Completion fee for gig #" + job.getId() + " (" + merchant.getName() + ")",
-                                job, "system");
-                        } catch (InsufficientGigCoinsException e) {
-                            int available = owner.getGigCoins() == null ? 0 : owner.getGigCoins();
-                            if (available > 0) {
-                                gigCoinLedgerService.debitUser(owner, available,
-                                    TransactionType.COMPLETION_DEDUCTION_MERCHANT,
-                                    "Completion fee (partial - insufficient balance) for gig #" + job.getId(),
-                                    job, "system");
-                            }
-                            log.warn("Owner {} of merchant {} had insufficient GigCoins ({}) for completion deduction of {} on gig {}",
-                                owner.getId(), merchant.getId(), available, deduction, job.getId());
-                        }
-                    }
-                }
-            }
-        } else if (job.getSourceType() == GigSourceType.SERVICE) {
-            ServiceProvider provider = job.getTargetProviderId() != null
-                ? serviceProviderRepo.findByIdForUpdate(job.getTargetProviderId()).orElse(null)
-                : null;
-            if (provider != null) {
-                int deduction = provider.getCompletionGigCoinsDeduction() == null
-                    ? 0 : provider.getCompletionGigCoinsDeduction();
-                if (deduction > 0) {
-                    User owner = userRepo.findByIdForUpdate(provider.getOwner().getId()).orElse(null);
-                    if (owner != null) {
-                        try {
-                            gigCoinLedgerService.debitUser(owner, deduction,
-                                TransactionType.COMPLETION_DEDUCTION_SERVICE,
-                                "Completion fee for gig #" + job.getId() + " (" + provider.getName() + ")",
-                                job, "system");
-                        } catch (InsufficientGigCoinsException e) {
-                            int available = owner.getGigCoins() == null ? 0 : owner.getGigCoins();
-                            if (available > 0) {
-                                gigCoinLedgerService.debitUser(owner, available,
-                                    TransactionType.COMPLETION_DEDUCTION_SERVICE,
-                                    "Completion fee (partial - insufficient balance) for gig #" + job.getId(),
-                                    job, "system");
-                            }
-                            log.warn("Owner {} of service provider {} had insufficient GigCoins ({}) for completion deduction of {} on gig {}",
-                                owner.getId(), provider.getId(), available, deduction, job.getId());
-                        }
-                    }
-                }
-            }
-        }
-
-        job.setGigCoinCompletionProcessed(true);
-        jobRepo.save(job);
-    }
+    
 
     private User lockPosterForGig(TransactionType type, String descriptionPrefix, int cost) {
         User authenticated = currentUser.requireNonAdmin();
@@ -1066,6 +894,9 @@ public class JobController {
             reportedByMe = reportRepo.existsByIdAndReporterId(j.getReportId(), viewer.getId());
         }
         
+        // shortcut: one merchant lookup per Padeliver gig DTO; cache or join if feeds get large.
+        Merchant prep = j.getTricycleMode() == TricycleMode.PADELIVER && j.getTargetProviderId() != null
+            ? merchantRepo.findById(j.getTargetProviderId()).orElse(null) : null;
         boolean seesPins = j.getTricycleMode() != null && canSeePins(j, viewer);
         boolean seesVenue = j.getLocationLat() != null && canSeeVenue(j, viewer);
         return JobPostDTO.builder().id(j.getId()).title(j.getTitle()).description(j.getDescription())
@@ -1093,6 +924,9 @@ public class JobController {
             .dispatchStage(j.getDispatchStage())
             .dispatchTodaName(j.getDispatchToda() != null ? j.getDispatchToda().getName() : null)
             .dispatchExpiresAt(j.getDispatchExpiresAt())
+            .merchantOrderId(j.getMerchantOrderId())
+            .merchantPrepTimeMin(prep != null ? prep.getPrepTimeMin() : null)
+            .merchantPrepTimeMax(prep != null ? prep.getPrepTimeMax() : null)
             .build();
     }
 

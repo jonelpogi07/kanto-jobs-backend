@@ -26,14 +26,17 @@ public class TricycleDispatchService {
     private final GigCoinLedgerService gigCoinLedgerService;
     /** Self proxy so sweep() reaches advance() through @Transactional (own tx + row lock per job). */
     private final TricycleDispatchService self;
+    private final MerchantOrderService merchantOrderService;
 
     public TricycleDispatchService(TodaRepository todaRepo, JobPostRepository jobRepo, SystemSettingsService settings,
-                                   GigCoinLedgerService gigCoinLedgerService, @Lazy TricycleDispatchService self) {
+                                   GigCoinLedgerService gigCoinLedgerService, @Lazy TricycleDispatchService self,
+                                   @Lazy MerchantOrderService merchantOrderService) {
         this.todaRepo = todaRepo;
         this.jobRepo = jobRepo;
         this.settings = settings;
         this.gigCoinLedgerService = gigCoinLedgerService;
         this.self = self;
+        this.merchantOrderService = merchantOrderService;
     }
 
     public List<Toda> candidates(double lat, double lng) {
@@ -42,6 +45,10 @@ public class TricycleDispatchService {
                 .filter(t -> dist(t, lat, lng) <= max)
                 .sorted(Comparator.comparingDouble(t -> dist(t, lat, lng)))
                 .toList();
+    }
+
+    public boolean hasCoverage(double lat, double lng) {
+        return !candidates(lat, lng).isEmpty();
     }
 
     private static double dist(Toda t, double lat, double lng) {
@@ -110,6 +117,7 @@ public class TricycleDispatchService {
             }
         }
         jobRepo.save(job);
+        if (job.getStatus() == JobStatus.CANCELLED) merchantOrderService.onDispatchExhausted(job);
     }
 
     private LocalDateTime newExpiry() {

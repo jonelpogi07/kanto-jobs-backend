@@ -73,7 +73,7 @@ class JobControllerTest {
             jobRepository, userRepository, applicationRepository, reportRepository, reviewRepository,
             currentUser, notifications, merchantRepository, merchantProductRepository,
             serviceProviderRepository, servicePackageRepository, gigsterServices(),
-            mock(SystemSettingsService.class), mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+            mock(SystemSettingsService.class), mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
         User gigster = User.builder().id(15L).firstName("Kai").lastName("Santos").build();
         JobPost job = JobPost.builder().id(8L).title("Garden cleanup").build();
         when(currentUser.requireNonAdmin()).thenReturn(gigster);
@@ -150,67 +150,6 @@ class JobControllerTest {
     }
 
     @Test
-    void merchantGigUsesCatalogPriceAndDeliveryFeeAndPostsForFree() {
-        JobPostRepository jobRepository = mock(JobPostRepository.class);
-        UserRepository userRepository = mock(UserRepository.class);
-        MerchantRepository merchantRepository = mock(MerchantRepository.class);
-        CurrentUser currentUser = mock(CurrentUser.class);
-        User poster = User.builder().id(31L).gigCoins(3).firstName("Kai").build();
-        when(currentUser.requireNonAdmin()).thenReturn(poster);
-        when(currentUser.getOrNull()).thenReturn(poster);
-        when(userRepository.findById(31L)).thenReturn(Optional.of(poster));
-        MerchantProduct product = MerchantProduct.builder()
-            .id(55L).name("Rice bowl").price(10.55).inStock(true).build();
-        Merchant merchant = Merchant.builder()
-            .id(7L).name("Kai's Kitchen").owner(User.builder().id(32L).build())
-            .lat(15.49).lng(120.59).categories(java.util.Set.of(MerchantCategory.FOOD)).isOpen(true).isVerified(true).isActive(true)
-            .products(java.util.List.of(product)).build();
-        when(merchantRepository.findWithProductsById(7L)).thenReturn(Optional.of(merchant));
-        when(jobRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        SystemSettingsService settings = mock(SystemSettingsService.class);
-        when(settings.isMerchantsEnabled()).thenReturn(true);
-        when(settings.isTricycleEnabled()).thenReturn(true);
-        GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
-        JobController controller = new JobController(
-            jobRepository, userRepository, mock(ApplicationRepository.class), mock(ReportRepository.class),
-            mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
-            merchantRepository, mock(MerchantProductRepository.class), mock(ServiceProviderRepository.class),
-            mock(ServicePackageRepository.class), gigsterServices(),
-            settings, ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
-        CreateOrderItemRequest selectedItem = new CreateOrderItemRequest();
-        selectedItem.setProductId(55L);
-        selectedItem.setQuantity(2);
-        CreateMerchantGigRequest request = new CreateMerchantGigRequest();
-        request.setMerchantId(7L);
-        request.setItems(java.util.List.of(selectedItem));
-        request.setAmount(42.50);
-        request.setPaymentMethods(java.util.List.of(PaymentMethod.CASH));
-        request.setBarangay("Bamban");
-        request.setCity("Tarlac");
-        request.setTiming(JobTiming.FLEXIBLE);
-        request.setIsNegotiable(true);
-        request.setDropoff(new com.kanto_jobs.kanto_jobs.dto.PinDTO(15.5, 120.6, "Home"));
-
-        controller.createFromMerchant(request);
-
-        org.mockito.ArgumentCaptor<JobPost> saved = org.mockito.ArgumentCaptor.forClass(JobPost.class);
-        verify(jobRepository).save(saved.capture());
-        JobPost job = saved.getValue();
-        assertEquals(GigSourceType.MERCHANT, job.getSourceType());
-        assertEquals(GigVisibility.PUBLIC, job.getVisibility());
-        assertEquals(21.10, job.getItemSubtotal());
-        assertEquals(42.50, job.getAmount());
-        assertEquals(42.50, job.getServiceFee());
-        assertEquals(true, job.getIsNegotiable());
-        assertEquals(0, job.getGigPostCost());
-        assertEquals(false, job.getIsScreened());
-        assertEquals(3, poster.getGigCoins());
-        assertEquals(2, job.getOrderItems().get(0).getQuantity());
-        assertEquals(10.55, job.getOrderItems().get(0).getUnitPrice());
-        verifyNoInteractions(ledger);
-    }
-
-    @Test
     void screeningUnlockChargesCustomMerchantCostOnceAndIsIdempotent() {
         JobPostRepository jobRepository = mock(JobPostRepository.class);
         UserRepository userRepository = mock(UserRepository.class);
@@ -243,7 +182,7 @@ class JobControllerTest {
             jobRepository, userRepository, applicationRepository, mock(ReportRepository.class),
             mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
             merchantRepository, mock(MerchantProductRepository.class), mock(ServiceProviderRepository.class),
-            mock(ServicePackageRepository.class), gigsterServices(), mock(SystemSettingsService.class), ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+            mock(ServicePackageRepository.class), gigsterServices(), mock(SystemSettingsService.class), ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
 
         var firstResponse = controller.screen(8L);
         var secondResponse = controller.screen(8L);
@@ -280,7 +219,7 @@ class JobControllerTest {
             mock(ReviewRepository.class), currentUser, mock(ChatNotificationService.class),
             mock(MerchantRepository.class), mock(MerchantProductRepository.class),
             mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices(),
-            mock(SystemSettingsService.class), ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+            mock(SystemSettingsService.class), ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
 
         ResponseStatusException error = assertThrows(ResponseStatusException.class, () -> controller.screen(8L));
 
@@ -323,7 +262,7 @@ class JobControllerTest {
             jobRepository, userRepository, applicationRepository, mock(ReportRepository.class),
             mock(ReviewRepository.class), currentUser, notifications, mock(MerchantRepository.class),
             mock(MerchantProductRepository.class), serviceProviderRepository, mock(ServicePackageRepository.class),
-            gigsterServices(), settings, ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+            gigsterServices(), settings, ledger, mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
         CreateServiceGigRequest request = new CreateServiceGigRequest();
         request.setProviderId(12L);
         request.setPackageIds(java.util.List.of(75L));
@@ -353,20 +292,6 @@ class JobControllerTest {
     }
 
     @Test
-    void ownerCannotOrderFromOwnStore() {
-        Merchant own = merchantWith(15.49, 120.59);
-        own.setOwner(User.builder().id(31L).build());
-        JobController controller = merchantController(own, true,
-            mock(JobPostRepository.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class));
-
-        ResponseStatusException error = assertThrows(ResponseStatusException.class,
-            () -> controller.createFromMerchant(merchantRequest()));
-
-        assertEquals(400, error.getStatusCode().value());
-        assertEquals("You cannot order from your own store", error.getReason());
-    }
-
-    @Test
     void inactivePackageReportedBeforeCoinCheck() {
         CurrentUser currentUser = mock(CurrentUser.class);
         UserRepository userRepository = mock(UserRepository.class);
@@ -390,7 +315,7 @@ class JobControllerTest {
             mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
             providers, mock(ServicePackageRepository.class), gigsterServices(), settings, ledger,
             mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
         CreateServiceGigRequest request = new CreateServiceGigRequest();
         request.setProviderId(12L);
         request.setPackageIds(java.util.List.of(75L));
@@ -419,7 +344,7 @@ class JobControllerTest {
             mock(ChatNotificationService.class), merchantRepository, mock(MerchantProductRepository.class),
             mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices(),
             settings, mock(GigCoinLedgerService.class), dispatch,
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
     }
 
     private static CreateMerchantGigRequest merchantRequest() {
@@ -444,36 +369,6 @@ class JobControllerTest {
             .isOpen(true).isVerified(true).isActive(true)
             .products(java.util.List.of(MerchantProduct.builder().id(55L).name("Rice").price(10.0).inStock(true).build()))
             .build();
-    }
-
-    @Test
-    void merchantOrderBecomesPadeliver() {
-        JobPostRepository jobRepository = mock(JobPostRepository.class);
-        var dispatch = mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class);
-        JobController controller = merchantController(merchantWith(15.49, 120.59), true, jobRepository, dispatch);
-
-        controller.createFromMerchant(merchantRequest());
-
-        org.mockito.ArgumentCaptor<JobPost> saved = org.mockito.ArgumentCaptor.forClass(JobPost.class);
-        verify(jobRepository).save(saved.capture());
-        JobPost job = saved.getValue();
-        assertEquals(com.kanto_jobs.kanto_jobs.domain.TricycleMode.PADELIVER, job.getTricycleMode());
-        assertEquals(15.49, job.getPickupLat());
-        assertEquals("Kai's Kitchen", job.getPickupLabel());
-        assertEquals(120.6, job.getDropoffLng());
-        verify(dispatch).start(job);
-    }
-
-    @Test
-    void merchantWithoutPinConflicts() {
-        JobController controller = merchantController(merchantWith(null, null), true,
-            mock(JobPostRepository.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class));
-
-        ResponseStatusException error = assertThrows(ResponseStatusException.class,
-            () -> controller.createFromMerchant(merchantRequest()));
-
-        assertEquals(409, error.getStatusCode().value());
-        assertEquals("This store hasn't set its location yet", error.getReason());
     }
 
     @Test
@@ -599,7 +494,7 @@ class JobControllerTest {
             currentUser, mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
             mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), services,
             mock(SystemSettingsService.class), mock(GigCoinLedgerService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
 
         ResponseStatusException error = assertThrows(ResponseStatusException.class,
             () -> controller.createFromGigster(booking(5L)));
@@ -762,7 +657,7 @@ class JobControllerTest {
             mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), services,
             mock(SystemSettingsService.class), mock(GigCoinLedgerService.class),
             mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
 
         controller.createFromGigster(booking(5L));
 
@@ -902,17 +797,6 @@ class JobControllerTest {
     private static final String PAST = "Cannot schedule a gig in the past.";
 
     @Test
-    void scheduledMerchantOrderInPastIsRefused() {
-        CreateMerchantGigRequest r = new CreateMerchantGigRequest();
-        r.setAmount(500.0);
-        r.setTiming(JobTiming.SCHEDULED);
-        r.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().minusDays(1));
-        r.setDropoff(new com.kanto_jobs.kanto_jobs.dto.PinDTO(15.49, 120.59, "Home"));
-        assertBadRequest(PAST,
-            () -> rulesController(User.builder().id(21L).build(), mock(JobPostRepository.class)).createFromMerchant(r));
-    }
-
-    @Test
     void scheduledServiceBookingInPastIsRefused() {
         User poster = User.builder().id(31L).gigCoins(5).build();
         ServicePackage pkg = ServicePackage.builder().id(75L).name("Deep cleaning").rate(450.0).isActive(true).build();
@@ -930,7 +814,7 @@ class JobControllerTest {
             mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
             providers, mock(ServicePackageRepository.class), gigsterServices(), settings, mock(GigCoinLedgerService.class),
             mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
         CreateServiceGigRequest r = new CreateServiceGigRequest();
         r.setProviderId(12L);
         r.setPackageIds(List.of(75L));
@@ -958,7 +842,7 @@ class JobControllerTest {
             mock(MerchantRepository.class), mock(MerchantProductRepository.class), mock(ServiceProviderRepository.class),
             mock(ServicePackageRepository.class), services, mock(SystemSettingsService.class),
             mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
         var r = booking(5L);
         r.setTiming(JobTiming.SCHEDULED);
         r.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().minusDays(1));
@@ -1039,14 +923,6 @@ class JobControllerTest {
         UpdateJobPostRequest r = editRequest();
         r.setAmount(5.0);
         assertBadRequest("The minimum gig rate is 20", () -> rulesController(poster, jobs).update(9L, r));
-    }
-
-    @Test
-    void merchantOrderFeeBelowMinimumIsRefused() {
-        CreateMerchantGigRequest r = new CreateMerchantGigRequest();
-        r.setAmount(0.01);
-        assertBadRequest("The minimum gig rate is 20",
-            () -> rulesController(User.builder().id(21L).build(), mock(JobPostRepository.class)).createFromMerchant(r));
     }
 
     private static UpdateJobPostRequest editRequest() {
@@ -1162,7 +1038,7 @@ class JobControllerTest {
             cu, mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
             mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices(),
             mock(SystemSettingsService.class), ledger,
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class)).cancel(9L);
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class)).cancel(9L);
         return ledger;
     }
 
@@ -1324,7 +1200,7 @@ class JobControllerTest {
             currentUser, mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(MerchantProductRepository.class),
             mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices(),
             settings, mock(GigCoinLedgerService.class),
-            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleAccessService.class), new com.kanto_jobs.kanto_jobs.service.JobCompletionService(jobRepository, userRepository, mock(MerchantRepository.class), mock(ServiceProviderRepository.class), mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository.class), mock(com.kanto_jobs.kanto_jobs.service.MerchantOrderService.class)));
     }
 
     private JobController controller(JobPostRepository jobRepository, ServiceProviderRepository serviceProviderRepository,
@@ -1349,7 +1225,7 @@ class JobControllerTest {
             mock(ServicePackageRepository.class),
             gigsterServices(),
             mock(SystemSettingsService.class),
-            mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), access);
+            mock(GigCoinLedgerService.class), mock(com.kanto_jobs.kanto_jobs.service.TricycleDispatchService.class), access, mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
     }
 
     private static GigsterServiceRepository gigsterServices() {
@@ -1357,5 +1233,54 @@ class JobControllerTest {
         when(repo.findByOwnerIdOrderBySortOrderAscIdAsc(any())).thenReturn(java.util.List.of());
         when(repo.findByOwnerIdInAndIsActiveTrueOrderBySortOrderAscIdAsc(any())).thenReturn(java.util.List.of());
         return repo;
+    }
+
+    @Test
+    void hiredRiderCanCompleteOrderGig() {
+        User poster = User.builder().id(21L).build();
+        User rider = User.builder().id(40L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.IN_PROGRESS);
+        job.setMerchantOrderId(50L);
+        job.setSourceType(GigSourceType.MERCHANT);
+        job.setTargetProviderId(7L);
+        job.setAcceptedApplicationId(77L);
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(job));
+        ApplicationRepository apps = mock(ApplicationRepository.class);
+        when(apps.findById(77L)).thenReturn(Optional.of(Application.builder().id(77L).applicant(rider).job(job).build()));
+        CurrentUser cu = mock(CurrentUser.class);
+        when(cu.requireNonAdmin()).thenReturn(rider);
+        when(cu.getOrNull()).thenReturn(rider);
+        UserRepository users = mock(UserRepository.class);
+        when(users.findByIdForUpdate(any())).thenReturn(Optional.empty());
+        controllerWith(jobs, apps, users, cu, mock(SystemSettingsService.class)).complete(9L);
+        assertEquals(JobStatus.COMPLETED, job.getStatus());
+    }
+
+    @Test
+    void serviceOwnerWithSameIdCannotCompleteMerchantGig() {
+        User poster = User.builder().id(21L).build();
+        User stranger = User.builder().id(40L).build();
+        JobPost job = gigWithStatus(poster, JobStatus.IN_PROGRESS);
+        job.setSourceType(GigSourceType.MERCHANT);
+        job.setTargetProviderId(7L);
+        JobPostRepository jobs = mock(JobPostRepository.class);
+        when(jobs.findByIdForUpdate(9L)).thenReturn(Optional.of(job));
+        ServiceProviderRepository providers = mock(ServiceProviderRepository.class);
+        when(providers.existsByIdAndOwnerId(7L, 40L)).thenReturn(true); // owns service provider #7
+        CurrentUser cu = mock(CurrentUser.class);
+        when(cu.requireNonAdmin()).thenReturn(stranger);
+        JobController c = controller(jobs, providers, cu);
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> c.complete(9L));
+        assertEquals(403, e.getStatusCode().value());
+        assertEquals(JobStatus.IN_PROGRESS, job.getStatus());
+    }
+
+    @Test
+    void legacyMerchantGigEndpointIsGone() {
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+            () -> rulesController(User.builder().id(21L).build(), mock(JobPostRepository.class))
+                .createFromMerchant(new CreateMerchantGigRequest()));
+        assertEquals(410, e.getStatusCode().value());
     }
 }

@@ -37,7 +37,7 @@ class JobControllerTricycleTest {
         mock(ReportRepository.class), mock(ReviewRepository.class), currentUser,
         mock(ChatNotificationService.class), merchants, mock(MerchantProductRepository.class),
         mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices,
-        settings, ledger, dispatch, access);
+        settings, ledger, dispatch, access, mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class));
 
     private final User poster = User.builder().id(1L).firstName("P").build();
     private final User driverUser = User.builder().id(2L).firstName("D").build();
@@ -233,5 +233,15 @@ class JobControllerTricycleTest {
         Method m = JobController.class.getDeclaredMethod("inferCategory", User.class);
         m.setAccessible(true);
         assertEquals(JobCategory.OTHER, m.invoke(controller, poster));
+    }
+
+    @Test
+    void posterCannotCancelOrderLinkedGigDirectly() {
+        JobPost job = tricycleJob(DispatchStage.SEQUENTIAL);
+        job.setMerchantOrderId(50L);
+        when(currentUser.requireNonAdmin()).thenReturn(poster);
+        when(jobs.findByIdForUpdate(5L)).thenReturn(Optional.of(job));
+        assertEquals(409, status(() -> controller.cancel(5L)));
+        assertEquals(JobStatus.OPEN, job.getStatus());
     }
 }

@@ -26,9 +26,10 @@ class ApplicationControllerTest {
         final ApplicationAccessService access = mock(ApplicationAccessService.class);
         final ChatNotificationService notifications = mock(ChatNotificationService.class);
         final GigsterServiceRepository gigsterServices = mock(GigsterServiceRepository.class);
+        final com.kanto_jobs.kanto_jobs.service.MerchantOrderService orderService = mock(com.kanto_jobs.kanto_jobs.service.MerchantOrderService.class);
         final ApplicationController controller = new ApplicationController(
             applications, jobs, mock(UserRepository.class), mock(ReportRepository.class),
-            mock(ReviewRepository.class), access, notifications, gigsterServices);
+            mock(ReviewRepository.class), access, notifications, gigsterServices, orderService);
         final JobPost job = JobPost.builder()
             .id(8L).title("Garden cleanup").poster(poster)
             .status(JobStatus.OPEN).isScreened(true).amount(1500.0).build();
@@ -235,5 +236,30 @@ class ApplicationControllerTest {
         assertEquals(JobStatus.OPEN, f.job.getStatus());
         assertNull(f.job.getAcceptedApplicationId());
         verify(f.notifications).postOfferNotice(f.application);
+    }
+
+    @Test
+    void hiringOnOrderGigNotifiesOrderService() {
+        Fixture f = negotiation(poster);
+        f.job.setMerchantOrderId(50L);
+        f.controller.counterOffer(45L, new OfferActionRequest(0, 1650.0, null));
+        f.as(gigster);
+        f.controller.acceptOffer(45L, new OfferActionRequest(1, null, null));
+        verify(f.orderService).onRiderHired(f.job);
+    }
+
+    @Test
+    void acceptedRiderCancelOnOrderGigCallsOnRiderQuit() {
+        Fixture f = new Fixture(ApplicationStatus.ACCEPTED);
+        f.job.setMerchantOrderId(50L);
+        f.job.setStatus(JobStatus.IN_PROGRESS);
+        f.job.setAcceptedApplicationId(45L);
+        when(f.access.getApplicationForApplicantForUpdate(45L)).thenReturn(f.application);
+        when(f.access.currentUser()).thenReturn(gigster);
+        when(f.jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(f.job));
+        f.controller.cancel(45L);
+        assertEquals(JobStatus.CANCELLED, f.job.getStatus());
+        assertEquals(45L, f.job.getAcceptedApplicationId());
+        verify(f.orderService).onRiderQuit(f.job);
     }
 }

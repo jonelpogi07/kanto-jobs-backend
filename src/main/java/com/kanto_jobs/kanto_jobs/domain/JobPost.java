@@ -62,6 +62,8 @@ public class JobPost {
     @Builder.Default
     private GigVisibility visibility = GigVisibility.PUBLIC;
     private Long targetProviderId;
+    @Column(name = "merchant_order_id")
+    private Long merchantOrderId;
     /** Set on a direct booking made from a gigster's service list. */
     private Long targetGigsterId;
     @ElementCollection

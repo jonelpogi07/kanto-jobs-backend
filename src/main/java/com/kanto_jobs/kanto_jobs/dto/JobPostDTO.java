@@ -49,4 +49,7 @@ public class JobPostDTO {
     private String dispatchTodaName;
     private LocalDateTime dispatchExpiresAt;
     private Double distanceKm;
+    private Long merchantOrderId;
+    private Integer merchantPrepTimeMin;
+    private Integer merchantPrepTimeMax;
 }

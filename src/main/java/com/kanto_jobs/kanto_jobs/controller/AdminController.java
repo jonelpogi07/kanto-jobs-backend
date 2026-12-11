@@ -110,7 +110,8 @@ public class AdminController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateCompletionDeductionRequest request) {
         Merchant merchant = merchantRepo.findById(id).orElseThrow();
-        merchant.setCompletionGigCoinsDeduction(request.getCompletionGigCoinsDeduction());
+        if (request.getCompletionGigCoinsDeduction() != null) merchant.setCompletionGigCoinsDeduction(request.getCompletionGigCoinsDeduction());
+        if (request.getCompletionFeePercent() != null) merchant.setCompletionFeePercent(request.getCompletionFeePercent());
         merchant.setUpdatedAt(ManilaTime.now());
         return toAdminMerchantDto(merchantRepo.save(merchant), false);
     }
@@ -398,6 +399,7 @@ public class AdminController {
             .createdAt(merchant.getCreatedAt())
             .catalogItems(items)
             .completionGigCoinsDeduction(merchant.getCompletionGigCoinsDeduction())
+            .completionFeePercent(merchant.getCompletionFeePercent())
             .gigCoinsBalance(owner.getGigCoins() != null ? owner.getGigCoins() : 0)
             .gigPostCost(merchant.getGigPostCost())
             .screeningUnlockCost(merchant.getScreeningUnlockCost())

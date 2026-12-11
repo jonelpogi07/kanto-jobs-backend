@@ -21,6 +21,7 @@ public interface ReportRepository extends JpaRepository<Report, Long>, JpaSpecif
     Optional<Report> findByIdForUpdate(@Param("reportId") Long reportId);
     List<Report> findByJobId(Long jobId);
     boolean existsByIdAndReporterId(Long reportId, Long reporterId);
+    boolean existsByJobIdAndStatus(Long jobId, ReportStatus status);
     @Query("SELECT r FROM Report r WHERE r.reporter.id = :userId OR r.targetUser.id = :userId")
     Page<Report> findPageForUser(@Param("userId") Long userId, Pageable pageable);
     List<Report> findByReporterIdOrTargetUserId(Long reporterId, Long targetUserId);

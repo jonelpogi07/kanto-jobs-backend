@@ -19,6 +19,9 @@ public class CreateMerchantRequest {
     private Boolean isOpen;
     @Min(1) @Max(1440) private Integer prepTimeMin;
     @Min(1) @Max(1440) private Integer prepTimeMax;
+    @Size(max = 200) private String gcashAccountName;
+    @Size(max = 30) private String gcashMobileNumber;
+    private String gcashQrUrl;
     private Double lat;
     private Double lng;
 }

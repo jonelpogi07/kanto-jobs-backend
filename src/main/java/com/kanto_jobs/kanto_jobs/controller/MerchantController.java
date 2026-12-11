@@ -88,6 +88,7 @@ public class MerchantController {
         requirePrepTimeOrder(request.getPrepTimeMin(), request.getPrepTimeMax());
         GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
         UploadUrl.requireUploadUrl(request.getBannerImage(), false);
+        UploadUrl.requireUploadUrl(request.getGcashQrUrl(), false);
         List<MerchantCategory> categories = request.getCategories();
         Merchant merchant = Merchant.builder()
                 .owner(owner)
@@ -102,6 +103,9 @@ public class MerchantController {
                 .prepTimeMax(request.getPrepTimeMax() != null ? request.getPrepTimeMax() : 20)
                 .lat(request.getLat())
                 .lng(request.getLng())
+                .gcashAccountName(blankToNull(request.getGcashAccountName()))
+                .gcashMobileNumber(blankToNull(request.getGcashMobileNumber()))
+                .gcashQrUrl(blankToNull(request.getGcashQrUrl()))
                 .build();
         merchantRepo.save(merchant);
         return MerchantMapper.toDto(merchant, true);
@@ -117,6 +121,7 @@ public class MerchantController {
             request.getPrepTimeMax() != null ? request.getPrepTimeMax() : merchant.getPrepTimeMax());
         GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
         UploadUrl.requireUploadUrl(request.getBannerImage(), false);
+        UploadUrl.requireUploadUrl(request.getGcashQrUrl(), false);
         if (request.getLat() != null) { // omitted pin keeps the existing one
             merchant.setLat(request.getLat());
             merchant.setLng(request.getLng());
@@ -129,6 +134,10 @@ public class MerchantController {
         merchant.setBarangay(request.getBarangay().trim());
         merchant.setCity(request.getCity().trim());
         merchant.setIsOpen(request.getIsOpen());
+        // An omitted GCash field keeps the stored value; a blank one clears it.
+        if (request.getGcashAccountName() != null) merchant.setGcashAccountName(blankToNull(request.getGcashAccountName()));
+        if (request.getGcashMobileNumber() != null) merchant.setGcashMobileNumber(blankToNull(request.getGcashMobileNumber()));
+        if (request.getGcashQrUrl() != null) merchant.setGcashQrUrl(blankToNull(request.getGcashQrUrl()));
         if (request.getPrepTimeMin() != null) merchant.setPrepTimeMin(request.getPrepTimeMin());
         if (request.getPrepTimeMax() != null) merchant.setPrepTimeMax(request.getPrepTimeMax());
         merchant.setUpdatedAt(ManilaTime.now());
@@ -220,6 +229,10 @@ public class MerchantController {
                 .inStock(request.getInStock() != null ? request.getInStock() : true)
                 .sortOrder(request.getSortOrder() != null ? request.getSortOrder() : 0)
                 .build();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private static String clean(String value) {
