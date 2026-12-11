@@ -173,7 +173,8 @@ public class ChatNotificationService {
         User gigster = application.getApplicant();
         JobPost job = application.getJob();
         String gigsterName = fullName(gigster);
-        String eventKey = "invitation-accepted:" + threadId;
+        // Keyed on what: an invitation accept and the later hire-offer accept are distinct events.
+        String eventKey = what + "-accepted:" + threadId;
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("eventKey", eventKey);
         data.put("applicationId", threadId);
@@ -182,7 +183,7 @@ public class ChatNotificationService {
         data.put("gigsterId", id(gigster));
         data.put("gigsterName", gigsterName);
         saveMarker(threadId, "Accepted", data);
-        notifications.notify(poster(job), gigster, NotificationType.OFFER, "Offer accepted",
+        notifications.notify(poster(job), gigster, NotificationType.OFFER, "offer".equals(what) ? "Offer accepted" : "Invitation accepted",
             gigsterName + " accepted your " + what + " for \"" + jobTitle(job) + "\".", "/messages/" + threadId, eventKey);
     }
 

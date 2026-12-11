@@ -66,7 +66,23 @@ class ChatNotificationServiceTest {
         verify(repository).save(saved.capture());
         assertEquals("Accepted", saved.getValue().getBody());
         verify(notifications, times(2)).notify(eq(poster), eq(gigster), eq(NotificationType.OFFER), anyString(),
-            eq("Kai Santos accepted your offer for \"Garden cleanup\"."), eq("/messages/45"), eq("invitation-accepted:45"));
+            eq("Kai Santos accepted your offer for \"Garden cleanup\"."), eq("/messages/45"), eq("offer-accepted:45"));
+    }
+
+    @Test
+    void invitationAcceptThenHireOfferAcceptAreDistinctEvents() {
+        Application application = Application.builder().id(45L).applicant(gigster).job(job).build();
+
+        service.postInvitationAcceptedNotice(application);
+        service.postOfferAcceptedNotice(application);
+
+        verify(notifications).notify(eq(poster), eq(gigster), eq(NotificationType.OFFER), eq("Invitation accepted"),
+            anyString(), eq("/messages/45"), eq("invitation-accepted:45"));
+        verify(notifications).notify(eq(poster), eq(gigster), eq(NotificationType.OFFER), eq("Offer accepted"),
+            anyString(), eq("/messages/45"), eq("offer-accepted:45"));
+        verify(repository).existsByThreadIdAndTypeAndDataContaining(45L, "marker", "\"eventKey\":\"invitation-accepted:45\"");
+        verify(repository).existsByThreadIdAndTypeAndDataContaining(45L, "marker", "\"eventKey\":\"offer-accepted:45\"");
+        verify(repository, times(2)).save(any());
     }
 
     @Test
