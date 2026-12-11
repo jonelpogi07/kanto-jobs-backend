@@ -21,8 +21,8 @@ public class GigCoinRefundService {
     private final UserRepository userRepo;
     private final JobPostRepository jobRepo;
     private final ApplicationRepository applicationRepo;
-    private final ChatMessageRepository chatMessageRepo;
     private final GigCoinLedgerService gigCoinLedgerService;
+    private final NotificationService notifications;
 
     @Scheduled(fixedRate = 3600000) // Run every hour
     @Transactional
@@ -67,8 +67,13 @@ public class GigCoinRefundService {
             User lockedReporter = userRepo.findByIdForUpdate(reporter.getId()).orElseThrow();
             gigCoinLedgerService.creditUser(lockedReporter, refundAmount, TransactionType.REPORT_REFUND,
                 "No-show report refund #" + report.getId(), report.getJob(), "system");
-            reporter = lockedReporter;
-            log.info("Refunded {} GigCoin(s) to user {} for report {}", refundAmount, reporter.getId(), report.getId());
+            log.info("Refunded {} GigCoin(s) to user {} for report {}", refundAmount, lockedReporter.getId(), report.getId());
+            JobPost job = report.getJob();
+            // Replaces the old 'system' row in the report thread, which chat now hides.
+            notifications.notify(lockedReporter, null, NotificationType.WALLET, "GigCoins refunded",
+                refundAmount + " GigCoin" + (refundAmount == 1 ? " was" : "s were") + " refunded to your wallet"
+                    + (job != null && job.getTitle() != null ? " for \"" + job.getTitle() + "\"" : "") + ".",
+                job != null ? "/jobs/" + job.getId() : null, "gigcoin-refund:" + report.getId());
         }
         
         report.setRefunded(true);
@@ -82,19 +87,6 @@ public class GigCoinRefundService {
             job.setGigCoinRefunded(true);
             job.setRefundedAt(ManilaTime.now());
             jobRepo.save(job);
-        }
-        
-        // Create system message in chat thread
-        if (report.getApplication() != null) {
-            Long threadId = -report.getId(); // Report thread uses negative ID
-            ChatMessage systemMsg = ChatMessage.builder()
-                .threadId(threadId)
-                .sender(null) // System message
-                .body("GigCoin refunded: " + refundAmount + " GigCoin" + (refundAmount == 1 ? "" : "s")
-                    + " has been refunded to " + reporter.getFirstName() + " " + reporter.getLastName())
-                .type("system")
-                .build();
-            chatMessageRepo.save(systemMsg);
         }
     }
 

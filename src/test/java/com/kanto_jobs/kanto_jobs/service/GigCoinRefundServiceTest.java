@@ -6,7 +6,6 @@ import com.kanto_jobs.kanto_jobs.domain.TransactionType;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.repository.AppealRepository;
 import com.kanto_jobs.kanto_jobs.repository.ApplicationRepository;
-import com.kanto_jobs.kanto_jobs.repository.ChatMessageRepository;
 import com.kanto_jobs.kanto_jobs.repository.JobPostRepository;
 import com.kanto_jobs.kanto_jobs.repository.ReportRepository;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
@@ -36,7 +35,7 @@ class GigCoinRefundServiceTest {
     @Mock UserRepository userRepo;
     @Mock JobPostRepository jobRepo;
     @Mock ApplicationRepository applicationRepo;
-    @Mock ChatMessageRepository chatMessageRepo;
+    @Mock NotificationService notifications;
     @Mock GigCoinLedgerService ledger;
     @InjectMocks GigCoinRefundService service;
 
@@ -65,5 +64,26 @@ class GigCoinRefundServiceTest {
         verify(ledger, org.mockito.Mockito.times(1)).creditUser(eq(reporter), eq(1),
             eq(TransactionType.REPORT_REFUND), anyString(), any(), anyString());
         assertTrue(report.getRefunded());
+        verify(notifications, org.mockito.Mockito.times(1)).notify(eq(reporter), org.mockito.ArgumentMatchers.isNull(),
+            eq(com.kanto_jobs.kanto_jobs.domain.NotificationType.WALLET), anyString(), anyString(),
+            org.mockito.ArgumentMatchers.isNull(), eq("gigcoin-refund:8"));
+    }
+
+    @Test
+    void refundNotifiesTheReporterWithTheGigLink() {
+        User reporter = User.builder().id(3L).gigCoins(0).build();
+        var job = com.kanto_jobs.kanto_jobs.domain.JobPost.builder().id(40L).title("Fix sink").build();
+        // An application means a report thread exists; the refund no longer writes a hidden system row there.
+        Report report = Report.builder().id(9L).reporter(reporter).job(job)
+            .application(com.kanto_jobs.kanto_jobs.domain.Application.builder().id(5L).build())
+            .refunded(false).status(ReportStatus.PENDING).build();
+        when(reportRepo.findByIdForUpdate(9L)).thenReturn(Optional.of(report));
+        when(userRepo.findByIdForUpdate(3L)).thenReturn(Optional.of(reporter));
+
+        service.refund(report);
+
+        verify(notifications).notify(eq(reporter), org.mockito.ArgumentMatchers.isNull(),
+            eq(com.kanto_jobs.kanto_jobs.domain.NotificationType.WALLET), eq("GigCoins refunded"),
+            eq("1 GigCoin was refunded to your wallet for \"Fix sink\"."), eq("/jobs/40"), eq("gigcoin-refund:9"));
     }
 }

@@ -9,6 +9,7 @@ import com.kanto_jobs.kanto_jobs.repository.PropertyRepository;
 import com.kanto_jobs.kanto_jobs.repository.RoomTypeRepository;
 import com.kanto_jobs.kanto_jobs.repository.StayBookingRepository;
 import com.kanto_jobs.kanto_jobs.service.AdminAuditService;
+import com.kanto_jobs.kanto_jobs.service.NotificationService;
 import com.kanto_jobs.kanto_jobs.service.StayLifecycleService;
 import jakarta.validation.constraints.Min;
 import org.junit.jupiter.api.Test;
@@ -32,8 +33,9 @@ class AdminPropertyControllerTest {
     private final StayBookingRepository stays = mock(StayBookingRepository.class);
     private final StayLifecycleService lifecycle = mock(StayLifecycleService.class);
     private final AdminAuditService audit = mock(AdminAuditService.class);
+    private final NotificationService notifications = mock(NotificationService.class);
     private final AdminPropertyController controller =
-            new AdminPropertyController(properties, rooms, stays, lifecycle, audit);
+            new AdminPropertyController(properties, rooms, stays, lifecycle, audit, notifications);
 
     private final User owner = User.builder().id(7L).firstName("Olive").lastName("Reyes").email("o@x.ph").build();
     private final User guest = User.builder().id(8L).firstName("Gina").build();
@@ -73,6 +75,15 @@ class AdminPropertyControllerTest {
         verify(lifecycle, never()).cancelFutureForProperty(any(), any());
         assertTrue(p.getIsVerified());
         assertTrue(p.getIsActive());
+        verify(notifications).notify(eq(owner), isNull(), eq(NotificationType.ACCOUNT), anyString(), anyString(),
+                eq("/property-dashboard"), eq("verified-property:3"));
+    }
+
+    @Test
+    void keepingAPropertyVerifiedDoesNotNotify() {
+        property(true, true);
+        controller.moderateProperty(3L, moderation(true, true));
+        verifyNoInteractions(notifications);
     }
 
     @Test

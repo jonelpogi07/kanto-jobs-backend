@@ -4,6 +4,7 @@ import com.kanto_jobs.kanto_jobs.common.UploadUrl;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.GigcoinTopupRequest;
+import com.kanto_jobs.kanto_jobs.domain.NotificationType;
 import com.kanto_jobs.kanto_jobs.domain.TopupStatus;
 import com.kanto_jobs.kanto_jobs.domain.TransactionType;
 import com.kanto_jobs.kanto_jobs.domain.User;
@@ -30,6 +31,7 @@ public class GigcoinTopupService {
     private final GigCoinLedgerService ledger;
     private final SystemSettingsService settingsService;
     private final com.kanto_jobs.kanto_jobs.common.CurrentUser currentUser;
+    private final NotificationService notifications;
     @Transactional
     public TopupRequestDTO create(CreateTopupRequest request) {
         User user = currentUser.requireNonAdmin();
@@ -103,6 +105,8 @@ public class GigcoinTopupService {
             TransactionType.GCASH_TOPUP,
             "GCash GigCoin top-up #" + topup.getId() + " (" + topup.getAmountPhp() + " PHP)",
             null, admin.getEmail());
+        notifications.notify(target, null, NotificationType.WALLET, "Top-up approved",
+            topup.getGigcoinsAmount() + " GigCoins were added to your wallet.", "/top-up", "topup-approved:" + topup.getId());
         return toDto(topupRepo.save(topup));
     }
 
@@ -121,6 +125,9 @@ public class GigcoinTopupService {
         topup.setAdminNote(note != null && !note.isBlank() ? note.trim() : null);
         topup.setReviewedAt(ManilaTime.now());
         topup.setReviewedByUserId(admin.getId());
+        notifications.notify(topup.getUser(), null, NotificationType.WALLET, "Top-up rejected",
+            "Your top-up request was rejected." + (topup.getAdminNote() != null ? " Note: " + topup.getAdminNote() : ""),
+            "/top-up", "topup-rejected:" + topup.getId());
         return toDto(topupRepo.save(topup));
     }
 
