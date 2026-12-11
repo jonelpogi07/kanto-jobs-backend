@@ -49,4 +49,14 @@ class ApplicationMapperTest {
             .applicant(User.builder().id(40L).build()).status(ApplicationStatus.INVITED).build());
         assertEquals(40L, dto.getJob().getTargetGigsterId());
     }
+
+    @Test
+    void mapsTricycleModeOnJob() {
+        User poster = User.builder().id(21L).build();
+        JobPost job = JobPost.builder().id(9L).poster(poster)
+            .tricycleMode(com.kanto_jobs.kanto_jobs.domain.TricycleMode.PASAKAY).build();
+        ApplicationDTO dto = ApplicationMapper.toDto(Application.builder().id(77L).job(job)
+            .applicant(User.builder().id(40L).build()).status(ApplicationStatus.PENDING).build());
+        assertEquals(com.kanto_jobs.kanto_jobs.domain.TricycleMode.PASAKAY, dto.getJob().getTricycleMode());
+    }
 }

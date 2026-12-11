@@ -41,6 +41,7 @@ public final class ApplicationMapper {
             job.setVisibility(jp.getVisibility());
             job.setTargetProviderId(jp.getTargetProviderId());
             job.setTargetGigsterId(jp.getTargetGigsterId());
+            job.setTricycleMode(jp.getTricycleMode());
             job.setOrderItems(jp.getOrderItems());
             job.setItemSubtotal(jp.getItemSubtotal());
             job.setServiceFee(jp.getServiceFee());
