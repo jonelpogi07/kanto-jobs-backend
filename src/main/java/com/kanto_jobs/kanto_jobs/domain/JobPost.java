@@ -100,6 +100,14 @@ public class JobPost {
     private Double dropoffLat;
     private Double dropoffLng;
     private String dropoffLabel;
+    @Column(length = 100)
+    private String pickupBarangay;
+    @Column(length = 100)
+    private String pickupCity;
+    @Column(length = 100)
+    private String dropoffBarangay;
+    @Column(length = 100)
+    private String dropoffCity;
     @Enumerated(EnumType.STRING)
     @Column(name = "dispatch_stage", length = 16)
     private DispatchStage dispatchStage;

@@ -46,8 +46,8 @@ class TricycleControllerTest {
         CreateTricycleGigRequest r = new CreateTricycleGigRequest();
         r.setMode(mode);
         r.setDescription("Ride to the market");
-        r.setPickup(new PinDTO(15.49, 120.59, "Plaza"));
-        r.setDropoff(new PinDTO(15.50, 120.60, "Market"));
+        r.setPickup(new PinDTO(15.49, 120.59, "Plaza", "San Nicolas", "Bamban"));
+        r.setDropoff(new PinDTO(15.50, 120.60, "Market", "Banaba", "Bamban"));
         r.setAmount(50.0);
         return r;
     }
@@ -68,7 +68,11 @@ class TricycleControllerTest {
         assertEquals(DispatchStage.SEQUENTIAL, job.getDispatchStage());
         assertEquals(JobCategory.ERRANDS_DELIVERY, job.getCategory());
         assertEquals(TricycleMode.PASAKAY, job.getTricycleMode());
-        assertEquals("Pasakay: Plaza → Market", job.getTitle());
+        assertEquals("Pasakay: Brgy. San Nicolas → Brgy. Banaba", job.getTitle());
+        assertEquals("San Nicolas", job.getPickupBarangay());
+        assertEquals("Banaba", job.getDropoffBarangay());
+        assertEquals("San Nicolas", job.getBarangay());
+        assertEquals("Bamban", job.getCity());
         assertEquals(0, job.getGigPostCost());
     }
 
@@ -92,16 +96,40 @@ class TricycleControllerTest {
     }
 
     @Test
-    void createPasakayWithoutLabelsUsesCoordinates() {
+    void createTitleIgnoresLabelsAndUsesBarangays() {
         CreateTricycleGigRequest r = request(TricycleMode.PASAKAY);
-        r.setPickup(new PinDTO(15.49, 120.59, null));
-        r.setDropoff(new PinDTO(15.50, 120.60, "  "));
+        r.setPickup(new PinDTO(15.49, 120.59, null, "San Nicolas", "Bamban"));
+        r.setDropoff(new PinDTO(15.50, 120.60, "  ", "Banaba", "Bamban"));
 
         controller.create(r);
 
         ArgumentCaptor<JobPost> saved = ArgumentCaptor.forClass(JobPost.class);
         verify(jobRepo).save(saved.capture());
-        assertEquals("Pasakay: 15.4900, 120.5900 → 15.5000, 120.6000", saved.getValue().getTitle());
+        assertEquals("Pasakay: Brgy. San Nicolas → Brgy. Banaba", saved.getValue().getTitle());
+    }
+
+    @Test
+    void createRejectsMissingPinBarangayOrCity() {
+        CreateTricycleGigRequest a = request(TricycleMode.PASAKAY);
+        a.getPickup().setBarangay(null);
+        assertStatus(400, () -> controller.create(a));
+        CreateTricycleGigRequest b = request(TricycleMode.PASAKAY);
+        b.getPickup().setBarangay("  ");
+        assertStatus(400, () -> controller.create(b));
+        CreateTricycleGigRequest c = request(TricycleMode.PASAKAY);
+        c.getDropoff().setCity(null);
+        assertStatus(400, () -> controller.create(c));
+        verify(jobRepo, never()).save(any());
+    }
+
+    @Test
+    void createTrimsPinBarangay() {
+        CreateTricycleGigRequest r = request(TricycleMode.PASAKAY);
+        r.getPickup().setBarangay("  San Nicolas ");
+        controller.create(r);
+        ArgumentCaptor<JobPost> saved = ArgumentCaptor.forClass(JobPost.class);
+        verify(jobRepo).save(saved.capture());
+        assertEquals("San Nicolas", saved.getValue().getPickupBarangay());
     }
 
     @Test
@@ -159,7 +187,7 @@ class TricycleControllerTest {
     @Test
     void createPasakayRejectsPinsUnder50m() {
         CreateTricycleGigRequest r = request(TricycleMode.PASAKAY);
-        r.setDropoff(new PinDTO(15.4902, 120.59, "Same")); // ~22 m
+        r.setDropoff(new PinDTO(15.4902, 120.59, "Same", "Banaba", "Bamban")); // ~22 m
         ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> controller.create(r));
         assertEquals(400, e.getStatusCode().value());
         assertEquals("Pickup and drop-off are less than 50 m apart — move the drop-off pin.", e.getReason());
@@ -169,7 +197,7 @@ class TricycleControllerTest {
     @Test
     void createPabiliAllowsSamePickupAndDropoff() {
         CreateTricycleGigRequest r = request(TricycleMode.PABILI);
-        r.setPickup(new PinDTO(15.50, 120.60, null));
+        r.setPickup(new PinDTO(15.50, 120.60, null, "Banaba", "Bamban"));
         controller.create(r);
         verify(jobRepo).save(any());
     }

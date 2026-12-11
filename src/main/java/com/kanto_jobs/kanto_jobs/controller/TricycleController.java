@@ -59,11 +59,13 @@ public class TricycleController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "Pickup and drop-off are less than 50 m apart — move the drop-off pin.");
         }
+        requirePlace(req.getPickup(), "pickup");
+        requirePlace(req.getDropoff(), "drop-off");
         jobController.validateImages(req.getImages());
 
         String title = req.getTitle() != null && !req.getTitle().isBlank() ? req.getTitle().trim()
             : req.getMode() == TricycleMode.PASAKAY
-                ? "Pasakay: " + pinText(req.getPickup()) + " → " + pinText(req.getDropoff())
+                ? "Pasakay: Brgy. " + req.getPickup().getBarangay() + " → Brgy. " + req.getDropoff().getBarangay()
                 : "Pabili: " + req.getDescription().substring(0, Math.min(40, req.getDescription().length()));
         JobPost job = JobPost.builder()
             .title(title.length() <= 120 ? title : title.substring(0, 120))
@@ -73,8 +75,8 @@ public class TricycleController {
             .amount(req.getAmount())
             .paymentMethods(req.getPaymentMethods() != null && !req.getPaymentMethods().isEmpty()
                 ? req.getPaymentMethods() : List.of(PaymentMethod.CASH))
-            .barangay(req.getBarangay() != null ? req.getBarangay() : user.getBarangay())
-            .city(req.getCity() != null ? req.getCity() : user.getCity())
+            .barangay(req.getPickup().getBarangay())
+            .city(req.getPickup().getCity())
             .landmark(req.getLandmark())
             .timing(req.getTiming() != null ? req.getTiming() : JobTiming.FLEXIBLE)
             .scheduledAt(req.getScheduledAt())
@@ -89,8 +91,10 @@ public class TricycleController {
             .tricycleMode(req.getMode())
             .pickupLat(req.getPickup().getLat()).pickupLng(req.getPickup().getLng())
             .pickupLabel(req.getPickup().getLabel())
+            .pickupBarangay(req.getPickup().getBarangay()).pickupCity(req.getPickup().getCity())
             .dropoffLat(req.getDropoff().getLat()).dropoffLng(req.getDropoff().getLng())
             .dropoffLabel(req.getDropoff().getLabel())
+            .dropoffBarangay(req.getDropoff().getBarangay()).dropoffCity(req.getDropoff().getCity())
             .build();
         dispatchService.start(job);
         jobRepo.save(job);
@@ -103,10 +107,15 @@ public class TricycleController {
         return jobController.toDto(job, user);
     }
 
-    /** A pin's label, or its coordinates when the client left the label blank. */
-    private static String pinText(com.kanto_jobs.kanto_jobs.dto.PinDTO pin) {
-        if (pin.getLabel() != null && !pin.getLabel().isBlank()) return pin.getLabel().trim();
-        return String.format(java.util.Locale.US, "%.4f, %.4f", pin.getLat(), pin.getLng());
+    /** Every pin needs a barangay and city; drivers read places, not coordinates. Trims them in place. */
+    private static void requirePlace(com.kanto_jobs.kanto_jobs.dto.PinDTO pin, String side) {
+        String barangay = pin.getBarangay() == null ? "" : pin.getBarangay().trim();
+        String city = pin.getCity() == null ? "" : pin.getCity().trim();
+        if (barangay.isEmpty() || city.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose the barangay and city for the " + side + ".");
+        }
+        pin.setBarangay(barangay);
+        pin.setCity(city);
     }
 
     @Transactional(readOnly = true)
