@@ -32,7 +32,8 @@ class ChatControllerInboxTest {
     private final CurrentUser currentUser = mock(CurrentUser.class);
     private final StayBookingRepository stayRepo = mock(StayBookingRepository.class);
     private final ChatController controller = new ChatController(msgRepo, appRepo, jobRepo, reportRepo, appealRepo,
-            currentUser, mock(ReportService.class), new ObjectMapper(), stayRepo, mock(ApplicationAccessService.class));
+            currentUser, mock(ReportService.class), new ObjectMapper(), stayRepo, mock(ApplicationAccessService.class),
+            mock(org.springframework.context.ApplicationEventPublisher.class));
 
     private final User poster = User.builder().id(7L).firstName("Pia").build();
     private final User applicant = User.builder().id(8L).firstName("Ali").build();

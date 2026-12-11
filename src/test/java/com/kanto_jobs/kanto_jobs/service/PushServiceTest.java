@@ -55,6 +55,21 @@ class PushServiceTest {
     }
 
     @Test
+    void chatPushSharesTheSendPathWithChatPayload() throws Exception {
+        PushService s = spy(new PushService(repo, mapper, "pub", "priv", "mailto:a@b.c"));
+        User u = new User();
+        u.setId(7L);
+        when(repo.findByUserId(7L)).thenReturn(List.of(sub()));
+        doReturn(201).when(s).send(any(), any());
+        s.sendChat(u, "Ali", "hi", "/messages/40", "chat-40");
+        org.mockito.ArgumentCaptor<String> payload = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(s, times(1)).send(any(), payload.capture());
+        assertEquals(java.util.Map.of("title", "Ali", "body", "hi", "link", "/messages/40",
+                "tag", "chat-40", "kind", "chat"), mapper.readValue(payload.getValue(), java.util.Map.class));
+        verify(repo, never()).deleteByEndpoint(any());
+    }
+
+    @Test
     void sendFailureIsSwallowed() throws Exception {
         PushService s = spy(new PushService(repo, mapper, "pub", "priv", "mailto:a@b.c"));
         when(repo.findByUserId(7L)).thenReturn(List.of(sub()));

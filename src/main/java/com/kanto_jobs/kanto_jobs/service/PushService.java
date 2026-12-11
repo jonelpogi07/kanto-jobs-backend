@@ -3,6 +3,7 @@ package com.kanto_jobs.kanto_jobs.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kanto_jobs.kanto_jobs.domain.Notification;
 import com.kanto_jobs.kanto_jobs.domain.PushSubscription;
+import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.repository.PushSubscriptionRepository;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
@@ -62,13 +63,27 @@ public class PushService {
 
     /** Pushes to every subscription of the notification's user; never throws. */
     public void sendTo(Notification n) {
+        push(n.getUser(), Map.of(
+                "title", nz(n.getTitle()),
+                "body", nz(n.getBody()),
+                "link", nz(n.getLink())), "notification " + n.getId());
+    }
+
+    /** Pushes a chat message to every subscription of the recipient; no notifications row. Never throws. */
+    public void sendChat(User recipient, String title, String body, String link, String tag) {
+        push(recipient, Map.of(
+                "title", nz(title),
+                "body", nz(body),
+                "link", nz(link),
+                "tag", nz(tag),
+                "kind", "chat"), "chat " + tag);
+    }
+
+    private void push(User user, Map<String, String> fields, String what) {
         if (!hasKeys()) return; // callers gate on isEnabled(); send() itself no-ops without a client
         try {
-            String payload = mapper.writeValueAsString(Map.of(
-                    "title", nz(n.getTitle()),
-                    "body", nz(n.getBody()),
-                    "link", nz(n.getLink())));
-            for (PushSubscription s : repository.findByUserId(n.getUser().getId())) {
+            String payload = mapper.writeValueAsString(fields);
+            for (PushSubscription s : repository.findByUserId(user.getId())) {
                 if (!PushEndpointValidator.isValid(s.getEndpoint())) {
                     log.warn("Skipping push to subscription {}: endpoint not allowed", s.getId());
                     continue;
@@ -82,7 +97,7 @@ public class PushService {
                 }
             }
         } catch (Exception e) {
-            log.warn("Push for notification {} failed: {}", n.getId(), e.toString());
+            log.warn("Push for {} failed: {}", what, e.toString());
         }
     }
 

@@ -31,6 +31,7 @@ public class ChatController {
     private final ObjectMapper objectMapper;
     private final StayBookingRepository stayRepo;
     private final com.kanto_jobs.kanto_jobs.service.ApplicationAccessService accessService;
+    private final org.springframework.context.ApplicationEventPublisher publisher;
 
     @GetMapping("/threads")
     public List<ChatThreadDTO> threads() {
@@ -241,7 +242,9 @@ public class ChatController {
     private static final com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>> MAP_TYPE =
         new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {};
 
+    // Transactional so the push event is delivered after commit (and dropped on rollback).
     @PostMapping("/threads/{threadId}/messages")
+    @org.springframework.transaction.annotation.Transactional
     public ChatMessageDTO send(@PathVariable Long threadId,
                                @jakarta.validation.Valid @RequestBody com.kanto_jobs.kanto_jobs.dto.SendMessageRequest body) {
         User u = currentUser.requireNonAdmin();
@@ -258,6 +261,13 @@ public class ChatController {
         
         ChatMessage m = ChatMessage.builder().threadId(threadId).sender(u).body(body.getBody().trim()).build();
         msgRepo.save(m);
+        User recipient = otherParticipant(threadId, u, application);
+        if (recipient != null) {
+            String name = ((u.getFirstName() != null ? u.getFirstName() : "") + " "
+                + (u.getLastName() != null ? u.getLastName() : "")).trim();
+            publisher.publishEvent(new com.kanto_jobs.kanto_jobs.service.ChatMessageSentEvent(
+                threadId, m.getId(), u.getId(), name, recipient.getId(), m.getBody(), m.getType()));
+        }
         ChatMessageDTO d = new ChatMessageDTO();
         d.setId(m.getId()); 
         d.setThreadId(m.getThreadId()); 
@@ -337,6 +347,27 @@ public class ChatController {
                 org.springframework.http.HttpStatus.FORBIDDEN, "Not a participant in this thread");
         }
         return null;
+    }
+
+    /** The other person in a thread the sender already passed requireParticipant for; null when nobody should be pushed. */
+    private User otherParticipant(Long threadId, User sender, Application application) {
+        User other;
+        if (application != null) {
+            User poster = application.getJob().getPoster();
+            other = application.getApplicant().getId().equals(sender.getId()) ? poster : application.getApplicant();
+            // A poster who has not unlocked screening can't open the chat, so don't point them at it.
+            if (other == poster && isScreeningLockedForPoster(application.getJob(), poster)) return null;
+        } else if (com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isStayThread(threadId)) {
+            StayBooking b = stayRepo.findById(
+                -threadId - com.kanto_jobs.kanto_jobs.service.ChatNotificationService.STAY_THREAD_BASE).orElse(null);
+            if (b == null) return null;
+            other = b.getGuest().getId().equals(sender.getId()) ? b.getProperty().getOwner() : b.getGuest();
+        } else {
+            Report r = reportRepo.findById(-threadId).orElse(null);
+            if (r == null) return null;
+            other = r.getReporter().getId().equals(sender.getId()) ? r.getTargetUser() : r.getReporter();
+        }
+        return other == null || other.getId().equals(sender.getId()) ? null : other;
     }
 
     private boolean isScreeningLockedForPoster(JobPost job, User user) {

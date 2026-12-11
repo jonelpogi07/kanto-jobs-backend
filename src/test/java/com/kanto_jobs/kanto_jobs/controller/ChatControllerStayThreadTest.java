@@ -29,7 +29,8 @@ class ChatControllerStayThreadTest {
     private final ReportService reportService = mock(ReportService.class);
     private final StayBookingRepository stayRepo = mock(StayBookingRepository.class);
     private final ChatController controller = new ChatController(msgRepo, appRepo, jobRepo, reportRepo, appealRepo,
-            currentUser, reportService, new ObjectMapper(), stayRepo, mock(ApplicationAccessService.class));
+            currentUser, reportService, new ObjectMapper(), stayRepo, mock(ApplicationAccessService.class),
+            mock(org.springframework.context.ApplicationEventPublisher.class));
 
     private final User owner = User.builder().id(7L).build();
     private final User guest = User.builder().id(8L).build();
