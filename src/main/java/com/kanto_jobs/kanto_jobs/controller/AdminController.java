@@ -730,6 +730,7 @@ public class AdminController {
     @GetMapping("/reports")
     @PreAuthorize("hasRole('ADMIN')")
     public Page<AdminReportDTO> reports(@RequestParam(required = false) ReportStatus status,
+                                        @RequestParam(required = false) String scope,
                                         @RequestParam(required = false) String startDate,
                                         @RequestParam(required = false) String endDate,
                                         @RequestParam(required = false) String q,
@@ -748,6 +749,15 @@ public class AdminController {
             List<Predicate> predicates = new ArrayList<>();
             if (status != null) {
                 predicates.add(cb.equal(root.get("status"), status));
+            }
+            // scope=TARGET is the Reports tab: user and listing reports only. Every other caller (the Disputes
+            // tab and its exports) gets gig and chat reports only, since those have refund actions.
+            if ("TARGET".equalsIgnoreCase(scope)) {
+                predicates.add(root.get("type").in(ReportType.USER_REPORT, ReportType.LISTING_REPORT));
+            } else {
+                // Old rows can have a null type (read as GIG_REPORT), and NOT IN alone would drop them.
+                predicates.add(cb.or(cb.isNull(root.get("type")),
+                    cb.not(root.get("type").in(ReportType.USER_REPORT, ReportType.LISTING_REPORT))));
             }
             if (start != null) {
                 predicates.add(cb.greaterThanOrEqualTo(root.get("reportedAt"), start));
@@ -924,8 +934,24 @@ public class AdminController {
             || current == ReportStatus.RESOLVED
             || current == ReportStatus.REJECTED;
 
+        boolean targetReport = r.getType() == ReportType.USER_REPORT || r.getType() == ReportType.LISTING_REPORT;
         if (!alreadyFinal) {
-            if (r.getType() == ReportType.CHAT_REPORT && "RESOLVE".equals(action)) {
+            if (targetReport && ("RESOLVE".equals(action) || "DISMISS".equals(action) || "REJECT".equals(action))) {
+                // No refund and no appeal for these reports: the admin only closes them.
+                r.setStatus("REJECT".equals(action) || "DISMISS".equals(action)
+                    ? ReportStatus.REJECTED : ReportStatus.RESOLVED);
+                if (Boolean.TRUE.equals(req.getDisableTarget()) && r.getTargetUser() != null) {
+                    User target = r.getTargetUser();
+                    target.setEnabled(false);
+                    target.setTokenVersion((target.getTokenVersion() == null ? 0 : target.getTokenVersion()) + 1);
+                    target.setUpdatedAt(ManilaTime.now());
+                    userRepo.save(target);
+                    adminAuditService.record("SUSPEND_USER_FROM_REPORT", "USER", target.getId(),
+                        "report #" + reportId);
+                }
+            } else if (targetReport) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "action must be RESOLVE or DISMISS");
+            } else if (r.getType() == ReportType.CHAT_REPORT && "RESOLVE".equals(action)) {
                 r.setStatus(ReportStatus.RESOLVED);
             } else if (r.getType() == ReportType.CHAT_REPORT && "REJECT".equals(action)) {
                 r.setStatus(ReportStatus.REJECTED);
@@ -957,7 +983,9 @@ public class AdminController {
             });
 
             reportRepo.save(r);
-            chatNotificationService.postReportOutcome(r);
+            if (!targetReport) {
+                chatNotificationService.postReportOutcome(r);
+            }
             adminAuditService.record("RESOLVE_REPORT", "REPORT", reportId, action);
         }
 
@@ -1086,6 +1114,8 @@ public class AdminController {
             .jobTitle(r.getJob() != null ? r.getJob().getTitle() : null)
             .applicationId(r.getApplication() != null ? r.getApplication().getId() : null)
             .type(r.getType() != null ? r.getType() : ReportType.GIG_REPORT)
+            .targetKind(r.getTargetKind())
+            .targetId(r.getTargetId())
             .chatThreadId(r.getChatThreadId())
             .chatSnapshot(r.getChatSnapshot())
             .reason(r.getReason())

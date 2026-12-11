@@ -31,6 +31,12 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, Lo
             + "com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.EXPIRED)")
     long sumOpenFees(@Param("merchantId") Long merchantId);
 
+    /** Orders still in flight for this client or for this merchant owner. Blocks account deletion. */
+    @Query("SELECT COUNT(o) > 0 FROM MerchantOrder o WHERE (o.client.id = :userId OR o.merchant.owner.id = :userId) "
+            + "AND o.status IN :statuses")
+    boolean existsActiveForUser(@Param("userId") Long userId,
+                                @Param("statuses") Collection<MerchantOrderStatus> statuses);
+
     Page<MerchantOrder> findByClientIdOrderByCreatedAtDesc(Long clientId, Pageable p);
 
     Page<MerchantOrder> findByMerchantIdAndStatusNotOrderByCreatedAtDesc(Long merchantId, MerchantOrderStatus excluded, Pageable p);

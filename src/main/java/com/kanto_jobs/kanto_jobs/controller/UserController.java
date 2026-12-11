@@ -2,6 +2,10 @@ package com.kanto_jobs.kanto_jobs.controller;
 
 import com.kanto_jobs.kanto_jobs.common.UploadUrl;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
+import com.kanto_jobs.kanto_jobs.common.LegalConstants;
+import com.kanto_jobs.kanto_jobs.service.AccountDeletionService;
+import com.kanto_jobs.kanto_jobs.service.AccountExportService;
+import org.springframework.http.ResponseEntity;
 import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.GigsterService;
@@ -32,6 +36,9 @@ public class UserController {
     private final UserRepository userRepository;
     private final ReviewRepository reviewRepository;
     private final GigsterServiceRepository gigsterServiceRepository;
+    private final AccountExportService accountExportService;
+    private final AccountDeletionService accountDeletionService;
+    private final com.kanto_jobs.kanto_jobs.service.BlockService blockService;
 
     @GetMapping("/me")
     public UserDTO me() { return toMeDto(currentUser.get()); }
@@ -76,6 +83,36 @@ public class UserController {
         userRepository.save(u);
         return toMeDto(u);
     }
+    /** Records the user's acceptance of the current Terms and Privacy version. */
+    @PostMapping("/me/accept-terms")
+    public UserDTO acceptTerms(@RequestBody AcceptTermsRequest req) {
+        if (req == null || !LegalConstants.CURRENT_LEGAL_VERSION.equals(req.getVersion())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "You must accept the current Terms and Privacy Policy");
+        }
+        User u = currentUser.get();
+        u.setAcceptedTermsVersion(LegalConstants.CURRENT_LEGAL_VERSION);
+        u.setAcceptedTermsAt(ManilaTime.now());
+        userRepository.save(u);
+        return toMeDto(u);
+    }
+
+    /** Download of everything the account holds, as a JSON attachment. */
+    @GetMapping("/me/export")
+    public ResponseEntity<java.util.Map<String, Object>> exportMyData() {
+        return ResponseEntity.ok()
+            .header("Content-Disposition", "attachment; filename=\"my-data.json\"")
+            .body(accountExportService.export(currentUser.get()));
+    }
+
+    /** Irreversible: anonymizes the account and signs out every device. */
+    @DeleteMapping("/me")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteMyAccount(@RequestBody DeleteAccountRequest req) {
+        accountDeletionService.delete(currentUser.get(), req != null ? req.getPassword() : null,
+            req != null && req.isForfeitGigCoins());
+    }
+
     @GetMapping("/me/gigster-services")
     public List<GigsterServiceDTO> myGigsterServices() {
         return gigsterServiceRepository.findByOwnerIdOrderBySortOrderAscIdAsc(currentUser.requireNonAdmin().getId())
@@ -155,6 +192,7 @@ public class UserController {
     public Object byId(@PathVariable Long id) {
         User user = userRepository.findById(id).orElseThrow();
         User viewer = currentUser.getOrNull();
+        blockService.hideIfBlocked(viewer, user.getId());
         boolean viewerIsAdmin = viewer != null && viewer.getRole() == com.kanto_jobs.kanto_jobs.domain.Role.ADMIN;
         // Admin accounts have no public marketplace profile.
         if (user.getRole() == com.kanto_jobs.kanto_jobs.domain.Role.ADMIN && !viewerIsAdmin) {
@@ -169,6 +207,7 @@ public class UserController {
     public Page<ReviewDTO> reviewsByUser(@PathVariable Long id,
                                           @RequestParam(defaultValue = "0") int page,
                                           @RequestParam(defaultValue = "20") int size) {
+        blockService.hideIfBlocked(currentUser.getOrNull(), id);
         PageRequest pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50));
         return reviewRepository.findByRevieweeId(id, pageable).map(this::toReviewDto);
     }

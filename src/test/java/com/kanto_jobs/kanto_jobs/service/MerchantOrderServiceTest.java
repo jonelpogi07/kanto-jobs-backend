@@ -41,6 +41,7 @@ class MerchantOrderServiceTest {
     @Mock JobCompletionService jobCompletionService;
     @Mock NotificationService notifications;
     @Mock org.springframework.context.ApplicationEventPublisher publisher;
+    @Mock BlockService blockService;
     @InjectMocks MerchantOrderService service;
 
     User owner = User.builder().id(5L).gigCoins(100).role(Role.USER).build();
@@ -111,6 +112,13 @@ class MerchantOrderServiceTest {
     void placeRejectsWhenFeesExceedBalance() {
         when(orderRepo.sumOpenFees(1L)).thenReturn(60L);
         assertStatus(409, "This store can't take orders right now", () -> service.place(req()));
+        verify(orderRepo, never()).save(any());
+    }
+
+    @Test
+    void placeRejectsWhenClientAndOwnerBlocked() {
+        when(blockService.isBlocked(9L, 5L)).thenReturn(true);
+        assertStatus(403, "You cannot do this with a user you blocked, or who blocked you", () -> service.place(req()));
         verify(orderRepo, never()).save(any());
     }
 

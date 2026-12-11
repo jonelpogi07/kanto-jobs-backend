@@ -3,6 +3,7 @@ package com.kanto_jobs.kanto_jobs.service;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.CreateChatReportRequest;
+import com.kanto_jobs.kanto_jobs.dto.CreateTargetReportRequest;
 import com.kanto_jobs.kanto_jobs.dto.CreateReportRequest;
 import com.kanto_jobs.kanto_jobs.dto.ReportDTO;
 import com.kanto_jobs.kanto_jobs.repository.*;
@@ -23,6 +24,11 @@ import static org.springframework.http.HttpStatus.FORBIDDEN;
 @Service
 @RequiredArgsConstructor
 public class ReportService {
+    /** Allowed reasons for user and listing reports (shown in the app's report sheet). */
+    public static final List<String> TARGET_REPORT_REASONS = List.of(
+        "SPAM", "SCAM", "HARASSMENT", "INAPPROPRIATE", "FAKE_LISTING", "OTHER");
+    private static final Set<String> TARGET_LISTING_KINDS = Set.of("GIG", "MERCHANT", "SERVICE", "PROPERTY");
+
     private static final Set<String> CHAT_REPORT_REASONS = Set.of(
         "Data farming / Asking for personal info",
         "Off-platform contact or payment request",
@@ -32,10 +38,14 @@ public class ReportService {
     );
 
     private final ReportRepository reportRepo;
+    private final UserRepository userRepo;
     private final JobPostRepository jobRepo;
     private final ApplicationRepository applicationRepo;
     private final ChatMessageRepository chatMessageRepo;
     private final ChatNotificationService chatNotificationService;
+    private final MerchantRepository merchantRepo;
+    private final ServiceProviderRepository serviceProviderRepo;
+    private final PropertyRepository propertyRepo;
 
     @Transactional
     public ReportDTO createReport(User reporter, CreateReportRequest req) {
@@ -88,13 +98,90 @@ public class ReportService {
         return toDto(r);
     }
 
+    /**
+     * User or listing report. These never affect gigs, GigCoins or the appeal window:
+     * admins dismiss or resolve them, and may suspend the reported user.
+     */
+    @Transactional
+    public ReportDTO createTargetReport(User reporter, CreateTargetReportRequest req) {
+        if (req.getReason() == null || !TARGET_REPORT_REASONS.contains(req.getReason().trim())) {
+            throw new ResponseStatusException(BAD_REQUEST, "Choose a valid report reason");
+        }
+        ReportType type;
+        if (req.getType() == null || req.getType().isBlank()) {
+            type = req.getTargetUserId() != null ? ReportType.USER_REPORT : ReportType.LISTING_REPORT;
+        } else if ("USER_REPORT".equalsIgnoreCase(req.getType())) {
+            type = ReportType.USER_REPORT;
+        } else if ("LISTING_REPORT".equalsIgnoreCase(req.getType())) {
+            type = ReportType.LISTING_REPORT;
+        } else {
+            throw new ResponseStatusException(BAD_REQUEST, "Choose a valid report type");
+        }
+
+        String note = req.getNote() == null || req.getNote().isBlank()
+            ? null
+            : ChatSnapshotBuilder.cleanText(req.getNote().trim());
+        List<ReportStatus> active = List.of(ReportStatus.PENDING, ReportStatus.APPEALED);
+
+        User target = null;
+        String kind = null;
+        Long targetId = null;
+        if (type == ReportType.USER_REPORT) {
+            if (req.getTargetUserId() == null) {
+                throw new ResponseStatusException(BAD_REQUEST, "Choose a user to report");
+            }
+            if (req.getTargetUserId().equals(reporter.getId())) {
+                throw new ResponseStatusException(BAD_REQUEST, "You cannot report yourself");
+            }
+            target = userRepo.findById(req.getTargetUserId()).orElseThrow();
+            if (reportRepo.existsByTypeAndReporterIdAndTargetUserIdAndStatusIn(
+                    ReportType.USER_REPORT, reporter.getId(), target.getId(), active)) {
+                throw new ResponseStatusException(CONFLICT, "You already have an active report for this user");
+            }
+        } else {
+            if (req.getTargetKind() == null || !TARGET_LISTING_KINDS.contains(req.getTargetKind().trim().toUpperCase())) {
+                throw new ResponseStatusException(BAD_REQUEST, "Choose a valid listing type");
+            }
+            if (req.getTargetId() == null) {
+                throw new ResponseStatusException(BAD_REQUEST, "Choose a listing to report");
+            }
+            kind = req.getTargetKind().trim().toUpperCase();
+            targetId = req.getTargetId();
+            // The owner is the reported party: admins can suspend them, and an open report holds their account deletion.
+            target = listingOwner(kind, targetId);
+            if (target != null && target.getId().equals(reporter.getId())) {
+                throw new ResponseStatusException(BAD_REQUEST, "You cannot report your own listing");
+            }
+            if (reportRepo.existsByTypeAndReporterIdAndTargetKindAndTargetIdAndStatusIn(
+                    ReportType.LISTING_REPORT, reporter.getId(), kind, targetId, active)) {
+                throw new ResponseStatusException(CONFLICT, "You already have an active report for this listing");
+            }
+        }
+
+        Report report = Report.builder()
+            .reporter(reporter)
+            .targetUser(target)
+            .type(type)
+            .targetKind(kind)
+            .targetId(targetId)
+            .reason(req.getReason().trim())
+            .note(note)
+            .status(ReportStatus.PENDING)
+            .reportedAt(ManilaTime.now())
+            .build();
+        return toDto(reportRepo.save(report));
+    }
+
     public ReportDTO toDto(Report r) {
         ReportDTO d = new ReportDTO();
         d.setId(r.getId());
-        d.setReporterId(r.getReporter().getId());
-        d.setTargetUserId(r.getTargetUser().getId());
-        d.setJobId(r.getJob().getId());
+        d.setReporterId(r.getReporter() != null ? r.getReporter().getId() : null);
+        d.setTargetUserId(r.getTargetUser() != null ? r.getTargetUser().getId() : null);
+        d.setJobId(r.getJob() != null ? r.getJob().getId() : null);
         d.setApplicationId(r.getApplication() != null ? r.getApplication().getId() : null);
+        d.setType(r.getType());
+        d.setTargetKind(r.getTargetKind());
+        d.setTargetId(r.getTargetId());
         d.setReason(r.getReason());
         d.setNote(r.getNote());
         d.setStatus(r.getStatus());
@@ -159,5 +246,16 @@ public class ReportService {
             .reportedAt(ManilaTime.now())
             .build();
         return toDto(reportRepo.save(report));
+    }
+
+    /** Owner of a reported listing. Throws 404 (NoSuchElementException) when the listing does not exist. */
+    private User listingOwner(String kind, Long id) {
+        return switch (kind) {
+            case "GIG" -> jobRepo.findById(id).orElseThrow().getPoster();
+            case "MERCHANT" -> merchantRepo.findById(id).orElseThrow().getOwner();
+            case "SERVICE" -> serviceProviderRepo.findById(id).orElseThrow().getOwner();
+            case "PROPERTY" -> propertyRepo.findById(id).orElseThrow().getOwner();
+            default -> throw new ResponseStatusException(BAD_REQUEST, "Choose a valid listing type");
+        };
     }
 }

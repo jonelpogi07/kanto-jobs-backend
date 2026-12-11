@@ -13,6 +13,12 @@ public interface StayBookingRepository extends JpaRepository<StayBooking, Long> 
     @Query("SELECT b FROM StayBooking b WHERE b.id = :id")
     java.util.Optional<StayBooking> findByIdForUpdate(@Param("id") Long id);
 
+    /** Stays still holding rooms for this guest or this property owner. Blocks account deletion. */
+    @Query("SELECT COUNT(b) > 0 FROM StayBooking b WHERE (b.guest.id = :userId OR b.property.owner.id = :userId) " +
+            "AND b.status IN :statuses")
+    boolean existsActiveForUser(@Param("userId") Long userId,
+                                @Param("statuses") java.util.Collection<com.kanto_jobs.kanto_jobs.domain.StayStatus> statuses);
+
     @Query("SELECT b.id FROM StayBooking b WHERE b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +
             "AND b.checkOut <= :cutoff")
     List<Long> findDueForAutoCompleteIds(@Param("cutoff") LocalDate cutoff);

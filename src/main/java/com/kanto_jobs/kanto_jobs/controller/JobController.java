@@ -68,6 +68,7 @@ public class JobController {
     private final com.kanto_jobs.kanto_jobs.service.TricycleAccessService accessService;
     private final com.kanto_jobs.kanto_jobs.service.JobCompletionService jobCompletionService;
     private final org.springframework.context.ApplicationEventPublisher publisher;
+    private final com.kanto_jobs.kanto_jobs.service.BlockService blockService;
 
     @GetMapping
     public Page<JobPostDTO> search(
@@ -91,7 +92,7 @@ public class JobController {
         boolean isAdmin = viewer != null && viewer.getRole() == Role.ADMIN;
         Long providerId = viewer == null ? null : serviceProviderRepo.findByOwnerId(viewer.getId())
             .map(ServiceProvider::getId).orElse(null);
-        return jobRepo.searchOpenJobs(
+        Page<JobPostDTO> jobPage = jobRepo.searchOpenJobs(
                 q != null && !q.isBlank() ? q : "",
                 category,
                 barangay != null && !barangay.isBlank() ? barangay : "",
@@ -106,6 +107,14 @@ public class JobController {
                 isAdmin,
                 pageable)
             .map(j -> toDto(j, viewer));
+        if (viewer == null) return jobPage;
+        java.util.Set<Long> blocked = blockService.blockedEitherWay(viewer.getId());
+        if (blocked.isEmpty()) return jobPage;
+        // shortcut: the block is applied after the page is read, so a filtered page can come back short.
+        java.util.List<JobPostDTO> visible = jobPage.getContent().stream()
+            .filter(dto -> dto.getPoster() == null || !blocked.contains(dto.getPoster().getId()))
+            .toList();
+        return new org.springframework.data.domain.PageImpl<>(visible, pageable, jobPage.getTotalElements());
     }
 
     @GetMapping("/{id}")
@@ -113,6 +122,12 @@ public class JobController {
         JobPost job = jobRepo.findById(id).orElseThrow();
         if (!canView(job)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        // A blocked poster's gig reads as missing, except to someone already on it, so ongoing work stays reachable.
+        User viewer = currentUser.getOrNull();
+        if (viewer != null && job.getPoster() != null && !job.getPoster().getId().equals(viewer.getId())
+                && !applicationRepo.existsByJobIdAndApplicantId(job.getId(), viewer.getId())) {
+            blockService.hideIfBlocked(viewer, job.getPoster().getId());
         }
         return toDto(job);
     }
@@ -205,6 +220,7 @@ public class JobController {
         if (provider.getOwner().getId().equals(currentUser.requireNonAdmin().getId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot book your own service profile");
         }
+        requireNotBlocked(currentUser.requireNonAdmin().getId(), provider.getOwner().getId());
         Map<Long, ServicePackage> packagesById = provider.getPackages().stream()
             .collect(Collectors.toMap(ServicePackage::getId, item -> item));
         Set<Long> selectedIds = new java.util.HashSet<>();
@@ -283,6 +299,7 @@ public class JobController {
         }
         // Lock the gigster row so two fast taps cannot both pass the duplicate check below.
         User gigster = userRepo.findByIdForUpdate(req.getGigsterId()).orElseThrow();
+        requireNotBlocked(poster.getId(), gigster.getId());
         Map<Long, GigsterService> servicesById = gigsterServiceRepo
             .findByOwnerIdOrderBySortOrderAscIdAsc(gigster.getId()).stream()
             .collect(Collectors.toMap(GigsterService::getId, item -> item));
@@ -538,6 +555,7 @@ public class JobController {
     } else if (!canView(j)) {
         throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
+    if (j.getPoster() != null) requireNotBlocked(u.getId(), j.getPoster().getId());
     if (j.getTricycleMode() == null) {
         requireStatus(j, "This gig is no longer open", JobStatus.OPEN);
         requireNotPastDue(j);
@@ -573,6 +591,14 @@ public class JobController {
     }
 
     /** A gig whose scheduled time has passed is hidden from the feed, so it also stops taking pitches and invites. */
+    /** A block in either direction stops bookings, invites and applications between the two users. */
+    private void requireNotBlocked(Long a, Long b) {
+        if (blockService.isBlocked(a, b)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                "You cannot do this with a user you blocked, or who blocked you");
+        }
+    }
+
     private static void requireNotPastDue(JobPost j) {
         if (j.getScheduledAt() != null && j.getScheduledAt().isBefore(ManilaTime.now())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This gig's scheduled time has already passed");
@@ -696,6 +722,7 @@ public class JobController {
                 org.springframework.http.HttpStatus.BAD_REQUEST, "You cannot invite yourself to your own gig");
         }
         User gigster = userRepo.findById(gigsterId).orElseThrow();
+        requireNotBlocked(poster.getId(), gigster.getId());
         boolean alreadyInvited = applicationRepo.findByJobId(jobId).stream()
             .filter(a -> a.getApplicant() != null && gigsterId.equals(a.getApplicant().getId()))
             .anyMatch(a -> a.getStatus() == ApplicationStatus.INVITED
@@ -737,6 +764,11 @@ public class JobController {
                 return new SearchNearbyGigstersResponse(List.of(), 0);
             }
             users = userRepo.findNearbyByBarangayAndCity(barangay, city, currentUserId, false);
+        }
+        if (current != null) {
+            // The list is not paginated, so dropping blocked users here leaves every result count correct.
+            java.util.Set<Long> blocked = blockService.blockedEitherWay(current.getId());
+            if (!blocked.isEmpty()) users = users.stream().filter(u -> !blocked.contains(u.getId())).toList();
         }
 
         Map<Long, List<GigsterService>> servicesByOwner = users.isEmpty() ? Map.of()

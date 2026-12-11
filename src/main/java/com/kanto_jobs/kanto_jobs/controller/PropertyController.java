@@ -42,6 +42,7 @@ public class PropertyController {
     private final StayAvailabilityService availability;
     private final CurrentUser currentUser;
     private final SystemSettingsService systemSettingsService;
+    private final com.kanto_jobs.kanto_jobs.service.BlockService blockService;
 
     @GetMapping
     @Transactional(readOnly = true)
@@ -57,14 +58,15 @@ public class PropertyController {
             @RequestParam(defaultValue = "20") int size) {
         requireEnabled();
         boolean dated = hasStayDates(checkIn, checkOut);
+        java.util.Collection<Long> hidden = blockService.hiddenOwnerIds(currentUser.getOrNull());
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 50), Sort.by(Sort.Order.asc("name")));
         if (!dated && guests == null) {
-            return propertyRepo.search(clean(q), type, clean(city), clean(barangay), pageable)
+            return propertyRepo.search(clean(q), type, clean(city), clean(barangay), hidden, pageable)
                     .map(p -> publicDto(p, null, null));
         }
         // shortcut: availability is filtered in memory over at most 200 candidates (name, id order), so later matches
         // can be missed; move it into SQL if listings reach the hundreds.
-        List<PropertyDTO> hits = propertyRepo.search(clean(q), type, clean(city), clean(barangay),
+        List<PropertyDTO> hits = propertyRepo.search(clean(q), type, clean(city), clean(barangay), hidden,
                         PageRequest.of(0, 200, Sort.by(Sort.Order.asc("name"), Sort.Order.asc("id"))))
                 .stream()
                 .map(p -> publicDto(p, dated ? checkIn : null, dated ? checkOut : null))
@@ -89,6 +91,7 @@ public class PropertyController {
                 && !canManage) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+        blockService.hideIfBlocked(viewer, property.getOwner().getId());
         boolean dated = hasStayDates(checkIn, checkOut);
         return publicDto(property, dated ? checkIn : null, dated ? checkOut : null);
     }

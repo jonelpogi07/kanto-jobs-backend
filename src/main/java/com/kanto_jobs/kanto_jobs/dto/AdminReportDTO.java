@@ -19,6 +19,9 @@ public class AdminReportDTO {
     private String jobTitle;
     private Long applicationId;
     private ReportType type;
+    /** USER_REPORT / LISTING_REPORT target, shown in the Reports tab. */
+    private String targetKind;
+    private Long targetId;
     private Long chatThreadId;
     private String chatSnapshot;
     private String reason;

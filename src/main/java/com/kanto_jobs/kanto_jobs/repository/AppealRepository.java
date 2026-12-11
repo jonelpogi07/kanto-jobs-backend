@@ -9,4 +9,6 @@ public interface AppealRepository extends JpaRepository<Appeal, Long> {
     Optional<Appeal> findByReportId(Long reportId);
 
     long countByStatus(AppealStatus status);
+
+    boolean existsByAppellantIdAndStatus(Long appellantId, AppealStatus status);
 }

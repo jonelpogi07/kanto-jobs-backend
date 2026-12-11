@@ -55,9 +55,10 @@ public class AppealController {
         }
         Report r = reportRepo.findById(reportId).orElseThrow();
         User u = currentUser.requireNonAdmin();
-        if (r.getType() == ReportType.CHAT_REPORT) {
+        if (r.getType() != ReportType.GIG_REPORT) {
+            // Chat, user and listing reports are decided by admins and have no appeal window.
             throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.BAD_REQUEST, "Chat reports are reviewed by admins and cannot be appealed");
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Only gig reports can be appealed");
         }
         if (r.getTargetUser() == null || !r.getTargetUser().getId().equals(u.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(

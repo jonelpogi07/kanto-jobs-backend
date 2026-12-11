@@ -1,6 +1,7 @@
 package com.kanto_jobs.kanto_jobs.dto;
 
 import com.kanto_jobs.kanto_jobs.domain.ReportStatus;
+import com.kanto_jobs.kanto_jobs.domain.ReportType;
 import lombok.*;
 
 import java.time.LocalDateTime;
@@ -12,6 +13,9 @@ public class ReportDTO {
     private Long targetUserId;
     private Long jobId;
     private Long applicationId;
+    private ReportType type;
+    private String targetKind;
+    private Long targetId;
     private String reason;
     private String note;
     private ReportStatus status;

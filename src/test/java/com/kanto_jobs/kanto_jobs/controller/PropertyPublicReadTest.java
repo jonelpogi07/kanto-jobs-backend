@@ -29,8 +29,9 @@ class PropertyPublicReadTest {
     private final StayAvailabilityService availability = mock(StayAvailabilityService.class);
     private final CurrentUser currentUser = mock(CurrentUser.class);
     private final SystemSettingsService settings = mock(SystemSettingsService.class);
+    private final com.kanto_jobs.kanto_jobs.service.BlockService blocks = mock(com.kanto_jobs.kanto_jobs.service.BlockService.class);
     private final PropertyController controller = new PropertyController(propertyRepo, roomRepo,
-            mock(RoomBlockRepository.class), mock(StayBookingRepository.class), availability, currentUser, settings);
+            mock(RoomBlockRepository.class), mock(StayBookingRepository.class), availability, currentUser, settings, blocks);
 
     private final User owner = User.builder().id(7L).role(Role.USER).build();
     private final User stranger = User.builder().id(8L).role(Role.USER).build();
@@ -54,8 +55,8 @@ class PropertyPublicReadTest {
         when(roomRepo.findByPropertyIdOrderByIdAsc(2L)).thenReturn(List.of(openRoom));
         when(availability.freeUnits(fullRoom, in, out)).thenReturn(0);
         when(availability.freeUnits(openRoom, in, out)).thenReturn(2);
-        when(propertyRepo.search(any(), any(), any(), any(), any()))
-                .thenAnswer(i -> new PageImpl<>(List.of(full, open), i.getArgument(4), 2));
+        when(propertyRepo.search(any(), any(), any(), any(), any(), any()))
+                .thenAnswer(i -> new PageImpl<>(List.of(full, open), i.getArgument(5), 2));
     }
 
     private static void assertStatus(HttpStatus expected, Runnable call) {
@@ -134,7 +135,15 @@ class PropertyPublicReadTest {
     void searchWithoutDatesListsAllMatches() {
         Page<PropertyDTO> page = controller.search("  ", null, null, null, null, null, null, 0, 20);
         assertEquals(2, page.getContent().size());
-        verify(propertyRepo).search(eq(""), any(), eq(""), eq(""), any());
+        verify(propertyRepo).search(eq(""), any(), eq(""), eq(""), any(), any());
         verify(availability, never()).freeUnits(any(), any(), any());
+    }
+
+    @Test
+    void searchHidesBlockedOwners() {
+        when(currentUser.getOrNull()).thenReturn(stranger);
+        when(blocks.hiddenOwnerIds(stranger)).thenReturn(java.util.Set.of(7L));
+        controller.search(null, null, null, null, null, null, null, 0, 20);
+        verify(propertyRepo).search(any(), any(), any(), any(), eq(java.util.Set.of(7L)), any());
     }
 }

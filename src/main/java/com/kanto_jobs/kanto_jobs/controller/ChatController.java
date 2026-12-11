@@ -32,6 +32,7 @@ public class ChatController {
     private final StayBookingRepository stayRepo;
     private final com.kanto_jobs.kanto_jobs.service.ApplicationAccessService accessService;
     private final org.springframework.context.ApplicationEventPublisher publisher;
+    private final com.kanto_jobs.kanto_jobs.service.BlockService blockService;
 
     @GetMapping("/threads")
     public List<ChatThreadDTO> threads() {
@@ -258,10 +259,16 @@ public class ChatController {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Chat opens once the client screens your application");
         }
-        
+        // The thread stays readable, but a block stops new messages in both directions.
+        User recipient = otherParticipant(threadId, u, application);
+        if (recipient != null && blockService.isBlocked(u.getId(), recipient.getId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN,
+                "You cannot send messages to this user. Unblock them first.");
+        }
+
         ChatMessage m = ChatMessage.builder().threadId(threadId).sender(u).body(body.getBody().trim()).build();
         msgRepo.save(m);
-        User recipient = otherParticipant(threadId, u, application);
         if (recipient != null) {
             String name = ((u.getFirstName() != null ? u.getFirstName() : "") + " "
                 + (u.getLastName() != null ? u.getLastName() : "")).trim();

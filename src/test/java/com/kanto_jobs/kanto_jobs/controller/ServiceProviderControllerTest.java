@@ -28,7 +28,7 @@ class ServiceProviderControllerTest {
     private final ServiceProviderRepository repo = mock(ServiceProviderRepository.class);
     private final CurrentUser currentUser = mock(CurrentUser.class);
     private final ServiceProviderController controller = new ServiceProviderController(
-            repo, mock(ServicePackageRepository.class), currentUser, mock(SystemSettingsService.class));
+            repo, mock(ServicePackageRepository.class), currentUser, mock(SystemSettingsService.class), mock(com.kanto_jobs.kanto_jobs.service.BlockService.class));
 
     @Test
     void ownerCannotSetGigPostCostOnCreate() throws Exception {

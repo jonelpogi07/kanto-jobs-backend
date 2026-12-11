@@ -13,6 +13,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -107,6 +108,76 @@ class AuthControllerTest {
         req.setLastName("User");
         req.setBarangay("Anupul");
         req.setCity("Bamban");
+        req.setAcceptedTermsVersion(com.kanto_jobs.kanto_jobs.common.LegalConstants.CURRENT_LEGAL_VERSION);
         return req;
+    }
+
+    @Test
+    void registerMissingTermsVersionReturns400() {
+        UserRepository users = mock(UserRepository.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        AuthController controller = controller(users, encoder, mock(SystemSettingsService.class),
+            mock(GigCoinLedgerService.class));
+        when(users.existsByEmail(anyString())).thenReturn(false);
+        RegisterRequest req = registerRequest();
+        req.setAcceptedTermsVersion(null);
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> controller.register(req));
+
+        assertEquals(400, e.getStatusCode().value());
+        verify(users, never()).save(any());
+    }
+
+    @Test
+    void registerStaleTermsVersionReturns400() {
+        UserRepository users = mock(UserRepository.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        AuthController controller = controller(users, encoder, mock(SystemSettingsService.class),
+            mock(GigCoinLedgerService.class));
+        when(users.existsByEmail(anyString())).thenReturn(false);
+        RegisterRequest req = registerRequest();
+        req.setAcceptedTermsVersion("2020-01-01");
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> controller.register(req));
+
+        assertEquals(400, e.getStatusCode().value());
+        verify(users, never()).save(any());
+    }
+
+    @Test
+    void registerCurrentVersionStoresVersionAndTimestamp() {
+        UserRepository users = mock(UserRepository.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        AuthController controller = controller(users, encoder, mock(SystemSettingsService.class),
+            mock(GigCoinLedgerService.class));
+        when(users.existsByEmail(anyString())).thenReturn(false);
+        when(encoder.encode(anyString())).thenReturn("hash");
+
+        controller.register(registerRequest());
+
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(users).save(saved.capture());
+        assertEquals(com.kanto_jobs.kanto_jobs.common.LegalConstants.CURRENT_LEGAL_VERSION,
+            saved.getValue().getAcceptedTermsVersion());
+        assertNotNull(saved.getValue().getAcceptedTermsAt());
+    }
+
+    @Test
+    void loginDeletedUserRejected() {
+        UserRepository users = mock(UserRepository.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        AuthController controller = controller(users, encoder, mock(SystemSettingsService.class),
+            mock(GigCoinLedgerService.class));
+        User deleted = User.builder().id(1L).email("deleted-1@deleted.invalid").password("hash")
+            .enabled(false).build();
+        when(users.findByEmail("deleted-1@deleted.invalid")).thenReturn(java.util.Optional.of(deleted));
+        when(encoder.matches(anyString(), eq("hash"))).thenReturn(true);
+        com.kanto_jobs.kanto_jobs.dto.LoginRequest req = new com.kanto_jobs.kanto_jobs.dto.LoginRequest();
+        req.setEmail("deleted-1@deleted.invalid");
+        req.setPassword("pw-123456");
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> controller.login(req));
+
+        assertEquals(401, e.getStatusCode().value());
     }
 }

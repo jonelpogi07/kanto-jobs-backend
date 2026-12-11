@@ -40,6 +40,7 @@ public class MerchantOrderService {
     private final JobCompletionService jobCompletionService;
     private final NotificationService notifications;
     private final org.springframework.context.ApplicationEventPublisher publisher;
+    private final BlockService blockService;
 
     @Transactional
     public MerchantOrderDTO place(CreateMerchantOrderRequest req) {
@@ -57,6 +58,9 @@ public class MerchantOrderService {
         User client = currentUser.requireNonAdmin();
         if (merchant.getOwner().getId().equals(client.getId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot order from your own store");
+        }
+        if (blockService.isBlocked(client.getId(), merchant.getOwner().getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot do this with a user you blocked, or who blocked you");
         }
         Map<Long, MerchantProduct> productsById = merchant.getProducts().stream()
                 .collect(Collectors.toMap(MerchantProduct::getId, p -> p));

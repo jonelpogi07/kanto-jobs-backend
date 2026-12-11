@@ -22,7 +22,7 @@ class UserControllerTest {
     private final UserRepository users = mock(UserRepository.class);
     private final GigsterServiceRepository services = mock(GigsterServiceRepository.class);
     private final UserController controller =
-        new UserController(currentUser, users, mock(ReviewRepository.class), services);
+        new UserController(currentUser, users, mock(ReviewRepository.class), services, org.mockito.Mockito.mock(com.kanto_jobs.kanto_jobs.service.AccountExportService.class), org.mockito.Mockito.mock(com.kanto_jobs.kanto_jobs.service.AccountDeletionService.class), org.mockito.Mockito.mock(com.kanto_jobs.kanto_jobs.service.BlockService.class));
 
     private UpdateLocationRequest pin(Double lat, Double lng) {
         UpdateLocationRequest r = new UpdateLocationRequest();
@@ -70,7 +70,7 @@ class UserControllerTest {
         when(cu.requireNonAdmin()).thenReturn(owner);
         when(repo.findByOwnerId(2L)).thenReturn(Optional.empty());
         MerchantController mc = new MerchantController(repo, mock(MerchantProductRepository.class), cu,
-            mock(SystemSettingsService.class));
+            mock(SystemSettingsService.class), mock(com.kanto_jobs.kanto_jobs.service.BlockService.class));
         CreateMerchantRequest req = new CreateMerchantRequest();
         req.setName("Shop");
         req.setCategories(List.of(MerchantCategory.FOOD));
@@ -98,7 +98,7 @@ class UserControllerTest {
         when(repo.findById(9L)).thenReturn(Optional.of(m));
         when(repo.save(m)).thenReturn(m);
         MerchantController mc = new MerchantController(repo, mock(MerchantProductRepository.class), cu,
-            mock(SystemSettingsService.class));
+            mock(SystemSettingsService.class), mock(com.kanto_jobs.kanto_jobs.service.BlockService.class));
         UpdateMerchantRequest req = new UpdateMerchantRequest();
         req.setName("S");
         req.setCategories(List.of(MerchantCategory.FOOD));

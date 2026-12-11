@@ -37,7 +37,8 @@ class JobControllerTricycleTest {
         mock(ReportRepository.class), mock(ReviewRepository.class), currentUser,
         mock(ChatNotificationService.class), merchants, mock(MerchantProductRepository.class),
         mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), gigsterServices,
-        settings, ledger, dispatch, access, mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class));
+        settings, ledger, dispatch, access, mock(com.kanto_jobs.kanto_jobs.service.JobCompletionService.class), mock(org.springframework.context.ApplicationEventPublisher.class),
+        mock(com.kanto_jobs.kanto_jobs.service.BlockService.class));
 
     private final User poster = User.builder().id(1L).firstName("P").build();
     private final User driverUser = User.builder().id(2L).firstName("D").build();
@@ -217,7 +218,9 @@ class JobControllerTricycleTest {
 
     @Test
     void gigsterServiceWithErrandsSkillRejected() {
-        UserController uc = new UserController(currentUser, users, mock(ReviewRepository.class), gigsterServices);
+        UserController uc = new UserController(currentUser, users, mock(ReviewRepository.class), gigsterServices,
+            mock(com.kanto_jobs.kanto_jobs.service.AccountExportService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.AccountDeletionService.class), org.mockito.Mockito.mock(com.kanto_jobs.kanto_jobs.service.BlockService.class));
         when(currentUser.requireNonAdmin()).thenReturn(poster);
         GigsterServiceRequest req = new GigsterServiceRequest();
         req.setName("Runner"); req.setSkill(JobCategory.ERRANDS_DELIVERY); req.setRate(10.0);

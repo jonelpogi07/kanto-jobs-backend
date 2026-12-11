@@ -29,6 +29,10 @@ public class Report {
     @Enumerated(EnumType.STRING)
     @Builder.Default
     private ReportType type = ReportType.GIG_REPORT;
+    /** Target listing kind for LISTING_REPORT: GIG, MERCHANT, SERVICE or PROPERTY. Null otherwise. */
+    private String targetKind;
+    /** Id of the reported listing. Null for user, gig and chat reports. */
+    private Long targetId;
     private Long chatThreadId;
     @Column(columnDefinition = "text")
     private String chatSnapshot;

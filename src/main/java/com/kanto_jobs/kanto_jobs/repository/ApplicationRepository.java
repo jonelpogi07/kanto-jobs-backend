@@ -2,6 +2,7 @@ package com.kanto_jobs.kanto_jobs.repository;
 
 import com.kanto_jobs.kanto_jobs.domain.Application;
 import com.kanto_jobs.kanto_jobs.domain.ApplicationStatus;
+import com.kanto_jobs.kanto_jobs.domain.JobStatus;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -45,6 +46,13 @@ public interface ApplicationRepository extends JpaRepository<Application, Long>,
     Page<Application> findAll(Specification<Application> spec, Pageable pageable);
 
     long countByStatus(ApplicationStatus status);
+
+    /** Hired gigs this user still has to do. Blocks account deletion. */
+    @Query("SELECT COUNT(a) > 0 FROM Application a WHERE a.applicant.id = :userId " +
+           "AND a.status = com.kanto_jobs.kanto_jobs.domain.ApplicationStatus.ACCEPTED " +
+           "AND a.job.status IN :statuses")
+    boolean existsAcceptedForUserInJobStatuses(@Param("userId") Long userId,
+                                               @Param("statuses") Collection<JobStatus> statuses);
 
     @Query("SELECT a.status, COUNT(a) FROM Application a GROUP BY a.status")
     List<Object[]> countGroupedByStatus();

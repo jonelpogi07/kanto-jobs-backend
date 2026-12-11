@@ -31,6 +31,7 @@ public class ServiceProviderController {
     private final ServicePackageRepository packageRepo;
     private final CurrentUser currentUser;
     private final SystemSettingsService systemSettingsService;
+    private final com.kanto_jobs.kanto_jobs.service.BlockService blockService;
 
     @GetMapping
     public Page<ServiceProviderDTO> search(
@@ -46,7 +47,7 @@ public class ServiceProviderController {
         }
         User viewer = currentUser.getOrNull();
         return providerRepo.search(
-                clean(q), category, clean(barangay), clean(city), isAvailable,
+                clean(q), category, clean(barangay), clean(city), isAvailable, blockService.hiddenOwnerIds(viewer),
                 PageRequest.of(page, Math.min(size, 50), Sort.by(Sort.Order.asc("name"))))
             .map(provider -> ServiceProviderMapper.toDto(provider, false, viewer));
     }
@@ -68,6 +69,7 @@ public class ServiceProviderController {
                 && !canManageHiddenProfile(provider.getOwner().getId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+        blockService.hideIfBlocked(currentUser.getOrNull(), provider.getOwner().getId());
         return ServiceProviderMapper.toDto(provider, true, currentUser.getOrNull());
     }
 

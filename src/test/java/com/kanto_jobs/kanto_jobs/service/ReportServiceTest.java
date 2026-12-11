@@ -99,7 +99,12 @@ class ReportServiceTest {
             application = Application.builder().id(45L).job(job).applicant(applicant).build();
             when(applicationRepository.findByIdForUpdate(45L)).thenReturn(java.util.Optional.of(application));
             service = new ReportService(
-                reportRepository, jobRepository, applicationRepository, chatMessageRepository, chatNotificationService);
+                reportRepository,
+                org.mockito.Mockito.mock(com.kanto_jobs.kanto_jobs.repository.UserRepository.class),
+                jobRepository, applicationRepository, chatMessageRepository, chatNotificationService,
+                org.mockito.Mockito.mock(com.kanto_jobs.kanto_jobs.repository.MerchantRepository.class),
+                org.mockito.Mockito.mock(com.kanto_jobs.kanto_jobs.repository.ServiceProviderRepository.class),
+                org.mockito.Mockito.mock(com.kanto_jobs.kanto_jobs.repository.PropertyRepository.class));
         }
     }
 }

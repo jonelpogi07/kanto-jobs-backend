@@ -31,6 +31,7 @@ public final class UserMapper {
         d.setRatingCount(u.getRatingCount() != null ? u.getRatingCount() : 0);
         d.setIsNegotiable(u.getIsNegotiable());
         d.setPhoneVerified(u.getPhoneVerified());
+        d.setAcceptedTermsVersion(u.getAcceptedTermsVersion());
         return d;
     }
 

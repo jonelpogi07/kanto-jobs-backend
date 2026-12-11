@@ -13,6 +13,7 @@ import java.util.Optional;
 
 public interface ReviewRepository extends JpaRepository<Review, Long> {
     List<Review> findByRevieweeId(Long revieweeId);
+    List<Review> findByReviewerId(Long reviewerId);
     Page<Review> findByRevieweeId(Long revieweeId, Pageable pageable);
     List<Review> findByWorkTypeAndWorkId(Review.WorkType workType, Long workId);
     Optional<Review> findByReviewerIdAndWorkTypeAndWorkId(Long reviewerId, Review.WorkType workType, Long workId);

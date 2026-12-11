@@ -7,6 +7,7 @@ import java.util.List;
 
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> {
     List<ChatMessage> findByThreadIdOrderByCreatedAtAscIdAsc(Long threadId);
+    List<ChatMessage> findBySenderIdOrderByCreatedAtAsc(Long senderId);
     List<ChatMessage> findByThreadIdOrderByCreatedAtDescIdDesc(Long threadId, Pageable pageable);
     List<ChatMessage> findTop10ByThreadIdOrderByCreatedAtDescIdDesc(Long threadId);
     ChatMessage findTop1ByThreadIdOrderByCreatedAtDescIdDesc(Long threadId);

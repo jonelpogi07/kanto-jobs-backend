@@ -67,4 +67,8 @@ public class User {
     @Builder.Default
     private Integer tokenVersion = 0;
     private LocalDateTime passwordChangedAt;
+
+    /** Terms/Privacy version the user accepted; null for accounts created before consent tracking. */
+    private String acceptedTermsVersion;
+    private LocalDateTime acceptedTermsAt;
 }

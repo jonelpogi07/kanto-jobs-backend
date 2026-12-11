@@ -29,7 +29,7 @@ class ChatControllerSendPushTest {
     private final ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
     private final ChatController controller = new ChatController(mock(ChatMessageRepository.class), appRepo,
             mock(JobPostRepository.class), reportRepo, mock(AppealRepository.class), currentUser,
-            mock(ReportService.class), new ObjectMapper(), stayRepo, access, publisher);
+            mock(ReportService.class), new ObjectMapper(), stayRepo, access, publisher, org.mockito.Mockito.mock(com.kanto_jobs.kanto_jobs.service.BlockService.class));
 
     private final User poster = User.builder().id(7L).firstName("Pia").lastName("Cruz").build();
     private final User applicant = User.builder().id(8L).firstName("Ali").build();

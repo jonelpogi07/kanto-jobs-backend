@@ -32,7 +32,7 @@ class PropertyControllerTest {
     private final CurrentUser currentUser = mock(CurrentUser.class);
     private final PropertyController controller = new PropertyController(
             propertyRepo, roomRepo, blockRepo, bookingRepo, availability, currentUser,
-            mock(com.kanto_jobs.kanto_jobs.service.SystemSettingsService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.SystemSettingsService.class), mock(com.kanto_jobs.kanto_jobs.service.BlockService.class));
 
     private final User owner = User.builder().id(7L).build();
     private final Property property = Property.builder().id(3L).owner(owner).build();

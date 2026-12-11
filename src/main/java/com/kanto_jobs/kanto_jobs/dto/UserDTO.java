@@ -32,6 +32,8 @@ public class UserDTO {
     private Integer ratingCount;
     private Boolean isNegotiable;
     private Boolean phoneVerified;
+    /** Legal version the user accepted; the client compares it with LEGAL_VERSION. */
+    private String acceptedTermsVersion;
     // Only populated on /users/me responses; never on public profiles.
     private Double homeLat;
     private Double homeLng;

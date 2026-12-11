@@ -34,7 +34,7 @@ class MerchantControllerTest {
     private final MerchantRepository repo = mock(MerchantRepository.class);
     private final CurrentUser currentUser = mock(CurrentUser.class);
     private final MerchantController controller = new MerchantController(
-        repo, mock(MerchantProductRepository.class), currentUser, mock(SystemSettingsService.class));
+        repo, mock(MerchantProductRepository.class), currentUser, mock(SystemSettingsService.class), mock(com.kanto_jobs.kanto_jobs.service.BlockService.class));
     private final User owner = User.builder().id(5L).build();
 
     MerchantControllerTest() {

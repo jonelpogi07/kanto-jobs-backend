@@ -30,6 +30,10 @@ public class AuthController {
     public AuthResponse login(@Valid @RequestBody LoginRequest req) {
         loginThrottle.checkAllowed(req.getEmail());
         User u = userRepository.findByEmail(req.getEmail()).orElse(null);
+        // A deleted or suspended account keeps its row but must never get a new token.
+        if (u != null && Boolean.FALSE.equals(u.getEnabled())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "This account is not active");
+        }
         if (u == null || !passwordEncoder.matches(req.getPassword(), u.getPassword())) {
             loginThrottle.recordFailure(req.getEmail());
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
@@ -42,10 +46,16 @@ public class AuthController {
     public AuthResponse register(@Valid @RequestBody RegisterRequest req) {
         if (userRepository.existsByEmail(req.getEmail())) throw new ResponseStatusException(HttpStatus.CONFLICT, "email exists");
         if (req.getPhone() != null && !req.getPhone().isBlank() && userRepository.existsByPhone(req.getPhone().trim())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Phone number is already registered");
+        if (!com.kanto_jobs.kanto_jobs.common.LegalConstants.CURRENT_LEGAL_VERSION.equals(req.getAcceptedTermsVersion())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "You must accept the current Terms and Privacy Policy");
+        }
         int freeCoins = systemSettingsService.getNewAccountFreeGigCoins();
         User u = User.builder().email(req.getEmail()).password(passwordEncoder.encode(req.getPassword()))
             .firstName(req.getFirstName()).lastName(req.getLastName()).phone(req.getPhone())
             .barangay(req.getBarangay()).city(req.getCity())
+            .acceptedTermsVersion(com.kanto_jobs.kanto_jobs.common.LegalConstants.CURRENT_LEGAL_VERSION)
+            .acceptedTermsAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now())
             .gigCoins(freeCoins).build();
         userRepository.save(u);
         gigCoinLedgerService.creditUser(u, freeCoins, TransactionType.SIGNUP_BONUS,

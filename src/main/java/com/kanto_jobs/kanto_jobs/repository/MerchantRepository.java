@@ -56,12 +56,14 @@ public interface MerchantRepository extends JpaRepository<Merchant, Long> {
             "EXISTS (SELECT mc FROM Merchant m2 JOIN m2.categories mc WHERE m2 = m AND mc IN :categories)) " +
             "AND (:barangay = '' OR LOWER(TRIM(m.barangay)) = LOWER(TRIM(:barangay))) " +
             "AND (:city = '' OR LOWER(TRIM(m.city)) = LOWER(TRIM(:city))) " +
-            "AND (:isOpen IS NULL OR m.isOpen = :isOpen)")
+            "AND (:isOpen IS NULL OR m.isOpen = :isOpen) " +
+            "AND m.owner.id NOT IN :hiddenOwnerIds")
     Page<Merchant> search(@Param("q") String q,
                           @Param("categories") List<MerchantCategory> categories,
                           @Param("filterByCategory") boolean filterByCategory,
                           @Param("barangay") String barangay,
                           @Param("city") String city,
                           @Param("isOpen") Boolean isOpen,
+                          @Param("hiddenOwnerIds") java.util.Collection<Long> hiddenOwnerIds,
                           Pageable pageable);
 }

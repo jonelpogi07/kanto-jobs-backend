@@ -35,6 +35,7 @@ public class MerchantController {
     private final MerchantProductRepository productRepo;
     private final CurrentUser currentUser;
     private final SystemSettingsService systemSettingsService;
+    private final com.kanto_jobs.kanto_jobs.service.BlockService blockService;
 
     @GetMapping
     public Page<MerchantDTO> search(
@@ -54,6 +55,7 @@ public class MerchantController {
                 : List.of(MerchantCategory.values());
         return merchantRepo.search(
                 clean(q), selectedCategories, filterByCategory, clean(barangay), clean(city), isOpen,
+                blockService.hiddenOwnerIds(currentUser.getOrNull()),
                 PageRequest.of(page, Math.min(size, 50), Sort.by(Sort.Order.asc("name"))))
             .map(merchant -> MerchantMapper.toDto(merchant, false));
     }
@@ -75,6 +77,7 @@ public class MerchantController {
                 && !canManageHiddenProfile(merchant.getOwner().getId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+        blockService.hideIfBlocked(currentUser.getOrNull(), merchant.getOwner().getId());
         return MerchantMapper.toDto(merchant, true);
     }
 

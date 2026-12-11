@@ -33,6 +33,8 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
     List<JobPost> findByPosterIdAndTargetGigsterIdAndStatusIn(Long posterId, Long targetGigsterId, java.util.Collection<com.kanto_jobs.kanto_jobs.domain.JobStatus> statuses);
 
     long countByStatus(JobStatus status);
+
+    boolean existsByPosterIdAndStatusIn(Long posterId, java.util.Collection<JobStatus> statuses);
     long countBySourceType(GigSourceType sourceType);
 
     @Query("SELECT COUNT(j) FROM JobPost j WHERE j.status = com.kanto_jobs.kanto_jobs.domain.JobStatus.OPEN " +

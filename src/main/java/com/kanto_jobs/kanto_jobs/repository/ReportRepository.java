@@ -30,6 +30,17 @@ public interface ReportRepository extends JpaRepository<Report, Long>, JpaSpecif
 
     long countByStatus(ReportStatus status);
 
+    boolean existsByTypeAndReporterIdAndTargetUserIdAndStatusIn(
+            ReportType type, Long reporterId, Long targetUserId, Collection<ReportStatus> statuses);
+
+    boolean existsByTypeAndReporterIdAndTargetKindAndTargetIdAndStatusIn(
+            ReportType type, Long reporterId, String targetKind, Long targetId, Collection<ReportStatus> statuses);
+
+    /** Open reports and appeals that involve the user on either side. Blocks account deletion. */
+    @Query("SELECT COUNT(r) > 0 FROM Report r WHERE (r.reporter.id = :userId OR r.targetUser.id = :userId) " +
+            "AND r.status IN :statuses")
+    boolean existsOpenForUser(@Param("userId") Long userId, @Param("statuses") Collection<ReportStatus> statuses);
+
     @Query("SELECT r FROM Report r WHERE r.status = :status AND r.appealDeadline IS NOT NULL AND r.appealDeadline < :now")
     List<Report> findDueForRefund(@Param("status") ReportStatus status, @Param("now") java.time.LocalDateTime now);
 

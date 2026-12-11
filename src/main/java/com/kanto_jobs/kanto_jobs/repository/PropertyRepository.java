@@ -33,10 +33,12 @@ public interface PropertyRepository extends JpaRepository<Property, Long> {
             "OR LOWER(COALESCE(p.description, '')) LIKE LOWER(CONCAT('%', :q, '%'))) " +
             "AND (:type IS NULL OR p.type = :type) " +
             "AND (:city = '' OR LOWER(TRIM(p.city)) = LOWER(TRIM(:city))) " +
-            "AND (:barangay = '' OR LOWER(TRIM(p.barangay)) = LOWER(TRIM(:barangay)))")
+            "AND (:barangay = '' OR LOWER(TRIM(p.barangay)) = LOWER(TRIM(:barangay))) " +
+            "AND p.owner.id NOT IN :hiddenOwnerIds")
     Page<Property> search(@Param("q") String q,
                           @Param("type") PropertyType type,
                           @Param("city") String city,
                           @Param("barangay") String barangay,
+                          @Param("hiddenOwnerIds") java.util.Collection<Long> hiddenOwnerIds,
                           Pageable pageable);
 }
