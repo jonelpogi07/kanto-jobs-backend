@@ -96,6 +96,18 @@ public class ChatNotificationService {
         JobPost job = report.getJob();
         String status = report.getStatus() != null ? report.getStatus().name() : "RESOLVED";
         String jobTitle = job != null ? job.getTitle() : "the gig";
+        String eventKey = "report-outcome:" + report.getId() + ":" + status;
+
+        if (report.getType() == ReportType.CHAT_REPORT) {
+            // Only the reporter hears back: the reported user was never told and must not learn who reported them.
+            Long thread = report.getChatThreadId() != null ? report.getChatThreadId() : report.getApplication().getId();
+            String chatBody = "REJECTED".equals(status)
+                ? "We reviewed your chat report about '" + jobTitle + "' and found no violation."
+                : "We reviewed your chat report about '" + jobTitle + "' and took action. Thanks for letting us know.";
+            notifications.notify(report.getReporter(), null, NotificationType.REPORT, "Chat report reviewed", chatBody,
+                "/messages/" + thread, eventKey);
+            return;
+        }
 
         String body;
         if ("REJECTED".equals(status)) {
@@ -106,16 +118,15 @@ public class ChatNotificationService {
                 + "': Dispute resolved. GigCoin escrow/refund adjustments have been finalized.";
         }
         // Idempotent: notify dedupes on the eventKey per user, so repeated clicks never double-notify.
-        String eventKey = "report-outcome:" + report.getId() + ":" + status;
         notifications.notify(report.getReporter(), null, NotificationType.REPORT, "Report decision", body, reportLink(report), eventKey);
         notifications.notify(report.getTargetUser(), null, NotificationType.REPORT, "Report decision", body, reportLink(report), eventKey);
     }
 
     @Transactional
-    public void postInvitationNotice(Long threadId, User poster, User gigster, String jobTitle) {
+    public void postInvitationNotice(Long threadId, Long jobId, User poster, User gigster, String jobTitle) {
         String body = fullName(poster) + " invited you to apply for \"" + jobTitle + "\". Open the gig to accept or decline.";
         notifications.notify(gigster, poster, NotificationType.APPLICATION, "Gig invitation", body,
-            "/messages/" + threadId, "invitation:" + threadId);
+            "/jobs/" + jobId, "invitation:" + threadId);
     }
 
     @Transactional
@@ -144,8 +155,10 @@ public class ChatNotificationService {
         User client = poster(application.getJob());
         String body = fullName(client) + " requested your service for \"" + jobTitle(application.getJob())
             + "\". Open My Gigs to accept or decline.";
+        // Gigster bookings land under Gigsters → Requests; service bookings under Services → Requests.
+        boolean gigsterBooking = application.getJob() != null && application.getJob().getTargetGigsterId() != null;
         notifications.notify(application.getApplicant(), client, NotificationType.SERVICE, "Service request", body,
-            "/messages/" + threadId, "direct-service-request:" + threadId);
+            gigsterBooking ? "/explore?tab=gigsters&pill=incoming" : "/my-gigs?tab=direct", "direct-service-request:" + threadId);
     }
 
     @Transactional
@@ -153,8 +166,9 @@ public class ChatNotificationService {
         Long threadId = application.getId();
         User gigster = application.getApplicant();
         String body = fullName(gigster) + " applied to \"" + jobTitle(application.getJob()) + "\".";
+        // Not /messages: the poster can't open the chat until screening is unlocked.
         notifications.notify(poster(application.getJob()), gigster, NotificationType.APPLICATION, "New application", body,
-            "/messages/" + threadId, "application:" + threadId);
+            "/my-gigs?gig=" + jobId(application.getJob()), "application:" + threadId);
     }
 
     /** The gigster confirmed the poster's hire offer. */

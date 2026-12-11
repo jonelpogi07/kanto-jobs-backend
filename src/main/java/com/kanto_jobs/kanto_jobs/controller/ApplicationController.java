@@ -311,7 +311,7 @@ public class ApplicationController {
         a.setStatus(ApplicationStatus.INVITED);
         appRepo.save(a);
         chatNotificationService.postInvitationNotice(
-            a.getId(), accessService.currentUser(), a.getApplicant(), a.getJob().getTitle());
+            a.getId(), a.getJob().getId(), accessService.currentUser(), a.getApplicant(), a.getJob().getTitle());
         return toDto(a);
     }
 

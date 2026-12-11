@@ -3,6 +3,7 @@ package com.kanto_jobs.kanto_jobs.service;
 import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.domain.GigVisibility;
 import com.kanto_jobs.kanto_jobs.domain.JobPost;
+import com.kanto_jobs.kanto_jobs.domain.JobStatus;
 import com.kanto_jobs.kanto_jobs.domain.NotificationType;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.repository.JobPostRepository;
@@ -39,7 +40,9 @@ public class NearbyGigNotifier {
     public void onGigPosted(GigPostedEvent e) {
         JobPost job = jobs.findById(e.jobId()).orElse(null);
         // DIRECT gigs target one person; tricycle gigs have their own driver dispatch.
-        if (job == null || job.getVisibility() != GigVisibility.PUBLIC || job.getTricycleMode() != null) return;
+        // Re-checked here: the gig may have been closed or filled before this async listener ran.
+        if (job == null || job.getStatus() != JobStatus.OPEN) return;
+        if (job.getVisibility() != GigVisibility.PUBLIC || job.getTricycleMode() != null) return;
         boolean delivery = job.getPickupLat() != null;
         Double lat = delivery ? job.getPickupLat() : job.getLocationLat();
         Double lng = delivery ? job.getPickupLng() : job.getLocationLng();

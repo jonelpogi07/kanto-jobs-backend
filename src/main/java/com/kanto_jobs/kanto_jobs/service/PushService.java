@@ -36,7 +36,7 @@ public class PushService {
 
     @PostConstruct
     void init() {
-        if (!isEnabled()) return;
+        if (!hasKeys()) return;
         try {
             if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
                 Security.addProvider(new BouncyCastleProvider());
@@ -49,6 +49,10 @@ public class PushService {
     }
 
     public boolean isEnabled() {
+        return hasKeys() && client != null;
+    }
+
+    private boolean hasKeys() {
         return publicKey != null && !publicKey.isBlank() && privateKey != null && !privateKey.isBlank();
     }
 
@@ -58,7 +62,7 @@ public class PushService {
 
     /** Pushes to every subscription of the notification's user; never throws. */
     public void sendTo(Notification n) {
-        if (!isEnabled()) return;
+        if (!hasKeys()) return; // callers gate on isEnabled(); send() itself no-ops without a client
         try {
             String payload = mapper.writeValueAsString(Map.of(
                     "title", nz(n.getTitle()),

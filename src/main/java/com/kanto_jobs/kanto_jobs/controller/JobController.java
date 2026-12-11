@@ -715,7 +715,7 @@ public class JobController {
         applicationRepo.save(a);
         j.setApplicantCount((j.getApplicantCount() == null ? 0 : j.getApplicantCount()) + 1);
         jobRepo.save(j);
-        chatNotificationService.postInvitationNotice(a.getId(), poster, gigster, j.getTitle());
+        chatNotificationService.postInvitationNotice(a.getId(), j.getId(), poster, gigster, j.getTitle());
         return toApplicationDto(a);
     }
 

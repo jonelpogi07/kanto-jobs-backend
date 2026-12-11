@@ -8,6 +8,8 @@ import com.kanto_jobs.kanto_jobs.domain.NotificationType;
 import com.kanto_jobs.kanto_jobs.domain.OfferEntry;
 import com.kanto_jobs.kanto_jobs.domain.Property;
 import com.kanto_jobs.kanto_jobs.domain.Report;
+import com.kanto_jobs.kanto_jobs.domain.ReportStatus;
+import com.kanto_jobs.kanto_jobs.domain.ReportType;
 import com.kanto_jobs.kanto_jobs.domain.StayBooking;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.repository.ChatMessageRepository;
@@ -33,8 +35,56 @@ class ChatNotificationServiceTest {
         service.postApplicationNotice(Application.builder().id(45L).applicant(gigster).job(job).build());
 
         verify(notifications).notify(eq(poster), eq(gigster), eq(NotificationType.APPLICATION), anyString(),
-            eq("Kai Santos applied to \"Garden cleanup\"."), eq("/messages/45"), eq("application:45"));
+            eq("Kai Santos applied to \"Garden cleanup\"."), eq("/my-gigs?gig=8"), eq("application:45"));
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    void invitationLinksToTheGig() {
+        service.postInvitationNotice(45L, 8L, poster, gigster, "Garden cleanup");
+
+        verify(notifications).notify(eq(gigster), eq(poster), eq(NotificationType.APPLICATION), anyString(),
+            anyString(), eq("/jobs/8"), eq("invitation:45"));
+    }
+
+    @Test
+    void directServiceRequestLinksToRequests() {
+        service.postDirectServiceRequestNotice(Application.builder().id(45L).applicant(gigster).job(job).build());
+        verify(notifications).notify(eq(gigster), eq(poster), eq(NotificationType.SERVICE), anyString(),
+            anyString(), eq("/my-gigs?tab=direct"), eq("direct-service-request:45"));
+
+        JobPost booking = JobPost.builder().id(9L).title("Haircut").poster(poster).targetGigsterId(15L).build();
+        service.postDirectServiceRequestNotice(Application.builder().id(46L).applicant(gigster).job(booking).build());
+        verify(notifications).notify(eq(gigster), eq(poster), eq(NotificationType.SERVICE), anyString(),
+            anyString(), eq("/explore?tab=gigsters&pill=incoming"), eq("direct-service-request:46"));
+    }
+
+    @Test
+    void chatReportOutcomeNotifiesOnlyTheReporter() {
+        Report report = Report.builder().id(9L).job(job).reporter(poster).targetUser(gigster)
+            .application(Application.builder().id(45L).build()).type(ReportType.CHAT_REPORT).chatThreadId(45L)
+            .status(ReportStatus.RESOLVED).build();
+
+        service.postReportOutcome(report);
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(notifications).notify(eq(poster), isNull(), eq(NotificationType.REPORT), anyString(),
+            body.capture(), eq("/messages/45"), eq("report-outcome:9:RESOLVED"));
+        assertFalse(body.getValue().contains("GigCoin"));
+        verify(notifications, never()).notify(eq(gigster), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void gigReportOutcomeStillNotifiesBothSides() {
+        Report report = Report.builder().id(9L).job(job).reporter(poster).targetUser(gigster)
+            .application(Application.builder().id(45L).build()).status(ReportStatus.REJECTED).build();
+
+        service.postReportOutcome(report);
+
+        verify(notifications).notify(eq(poster), isNull(), eq(NotificationType.REPORT), anyString(),
+            anyString(), eq("/messages/-9"), eq("report-outcome:9:REJECTED"));
+        verify(notifications).notify(eq(gigster), isNull(), eq(NotificationType.REPORT), anyString(),
+            anyString(), eq("/messages/-9"), eq("report-outcome:9:REJECTED"));
     }
 
     @Test

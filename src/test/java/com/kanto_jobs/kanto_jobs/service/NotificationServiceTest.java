@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,6 +41,19 @@ class NotificationServiceTest {
         assertEquals("application:45", n.getEventKey());
         assertNotNull(n.getCreatedAt());
         verify(publisher).publishEvent(new NotificationCreatedEvent(99L));
+    }
+
+    @Test
+    void longFieldsAreTruncatedToColumnSizes() {
+        when(repo.save(any(Notification.class))).thenAnswer(i -> i.getArgument(0));
+        assertDoesNotThrow(() -> service.notify(to, null, NotificationType.WALLET,
+            "t".repeat(300), "b".repeat(1500), "/".repeat(600), "k"));
+
+        ArgumentCaptor<Notification> saved = ArgumentCaptor.forClass(Notification.class);
+        verify(repo).save(saved.capture());
+        assertEquals(200, saved.getValue().getTitle().length());
+        assertEquals(1000, saved.getValue().getBody().length());
+        assertEquals(500, saved.getValue().getLink().length());
     }
 
     @Test

@@ -72,6 +72,14 @@ class NearbyGigNotifierTest {
     }
 
     @Test
+    void gigNoLongerOpenNotifiesNobody() {
+        JobPost job = gig(13L);
+        job.setStatus(JobStatus.CANCELLED);
+        post(job);
+        verifyNoInteractions(users, notifications);
+    }
+
+    @Test
     void tricycleGigNotifiesNobody() {
         JobPost job = gig(12L);
         job.setTricycleMode(TricycleMode.PADELIVER);

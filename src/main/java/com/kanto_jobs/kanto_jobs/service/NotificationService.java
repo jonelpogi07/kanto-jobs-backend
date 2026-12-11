@@ -22,8 +22,14 @@ public class NotificationService {
         if (to == null || (actor != null && to.getId() != null && to.getId().equals(actor.getId()))) return;
         if (eventKey != null && repository.existsByUserIdAndEventKey(to.getId(), eventKey)) return;
         Notification saved = repository.save(Notification.builder()
-                .user(to).type(type.name()).title(title).body(body).link(link)
+                .user(to).type(type.name()).title(cap(title, 200)).body(cap(body, 1000)).link(cap(link, 500))
                 .eventKey(eventKey).createdAt(ManilaTime.now()).build());
         publisher.publishEvent(new NotificationCreatedEvent(saved.getId()));
+    }
+
+    /** Fits V29's column sizes, so a long admin note can't overflow the insert and roll back the caller. */
+    private static String cap(String s, int max) {
+        if (s == null || s.length() <= max) return s;
+        return s.substring(0, Character.isHighSurrogate(s.charAt(max - 1)) ? max - 1 : max); // don't split an emoji
     }
 }

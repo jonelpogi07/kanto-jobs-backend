@@ -38,7 +38,15 @@ class PushServiceTest {
     }
 
     @Test
-    void goneSubscriptionIsDeleted() throws Exception {
+    void malformedKeysAreNotAdvertised() {
+        PushService s = new PushService(repo, mapper, "pub", "priv", "mailto:a@b.c");
+        s.init();
+        assertFalse(s.isEnabled());
+        assertEquals("", s.getPublicKey());
+    }
+
+    @Test
+    void goneSubscriptionIsDeleted()throws Exception {
         PushService s = spy(new PushService(repo, mapper, "pub", "priv", "mailto:a@b.c"));
         when(repo.findByUserId(7L)).thenReturn(List.of(sub()));
         doReturn(410).when(s).send(any(), any());
