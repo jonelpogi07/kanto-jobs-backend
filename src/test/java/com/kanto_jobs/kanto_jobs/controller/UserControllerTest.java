@@ -115,4 +115,16 @@ class UserControllerTest {
         assertEquals(15.5, m.getLat());
         assertEquals(120.6, m.getLng());
     }
+
+    @Test
+    void gigsterServiceWithErrandsSkillRejected() {
+        when(currentUser.requireNonAdmin()).thenReturn(User.builder().id(1L).build());
+        GigsterServiceRequest req = new GigsterServiceRequest();
+        req.setName("Runner"); req.setSkill(com.kanto_jobs.kanto_jobs.domain.JobCategory.ERRANDS_DELIVERY); req.setRate(10.0);
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> controller.addGigsterService(req));
+        assertEquals(400, e.getStatusCode().value());
+        assertEquals(JobController.ERRANDS_MSG, e.getReason());
+        assertEquals(400, assertThrows(ResponseStatusException.class,
+            () -> controller.updateGigsterService(1L, req)).getStatusCode().value());
+    }
 }

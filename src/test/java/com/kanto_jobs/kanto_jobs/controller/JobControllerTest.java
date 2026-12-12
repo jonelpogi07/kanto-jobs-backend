@@ -1271,4 +1271,24 @@ class JobControllerTest {
         assertEquals(9L, blockedController(jobs, mock(UserRepository.class), apps, User.builder().id(40L).build())
             .get(9L).getId());
     }
+
+    @Test
+    void standardGigWithErrandsCategoryRejected() {
+        CurrentUser cu = mock(CurrentUser.class);
+        when(cu.requireNonAdmin()).thenReturn(User.builder().id(1L).build());
+        JobController c = controller(mock(JobPostRepository.class), mock(ServiceProviderRepository.class), cu);
+        CreateJobPostRequest req = new CreateJobPostRequest();
+        req.setCategory(JobCategory.ERRANDS_DELIVERY);
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> c.create(req));
+        assertEquals(400, e.getStatusCode().value());
+        assertEquals(JobController.ERRANDS_MSG, e.getReason());
+    }
+
+    @Test
+    void inferCategoryFallsBackToOther() throws Exception {
+        JobController c = controller(mock(JobPostRepository.class), mock(ServiceProviderRepository.class), mock(CurrentUser.class));
+        java.lang.reflect.Method m = JobController.class.getDeclaredMethod("inferCategory", User.class);
+        m.setAccessible(true);
+        assertEquals(JobCategory.OTHER, m.invoke(c, User.builder().id(1L).build()));
+    }
 }
