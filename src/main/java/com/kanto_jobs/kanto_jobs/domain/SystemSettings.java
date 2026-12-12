@@ -51,6 +51,52 @@ public class SystemSettings {
     @Builder.Default
     private Double tricycleMaxRadiusKm = 10.0;
 
+    @Column(nullable = false, columnDefinition = "integer default 39")
+    @Builder.Default
+    private Integer riderBaseFee = 39;
+    @Column(nullable = false, columnDefinition = "double precision default 2.0")
+    @Builder.Default
+    private Double riderBaseKm = 2.0;
+    @Column(nullable = false, columnDefinition = "integer default 1")
+    @Builder.Default
+    private Integer riderFeePerTenthKm = 1;
+    @Column(nullable = false, columnDefinition = "double precision default 15.0")
+    @Builder.Default
+    private Double riderMaxKm = 15.0;
+    @Column(nullable = false, columnDefinition = "integer default 3")
+    @Builder.Default
+    private Integer codUnlockOrders = 3;
+    @Column(nullable = false, columnDefinition = "integer default 1000")
+    @Builder.Default
+    private Integer codMaxOrderTotal = 1000;
+    @Column(nullable = false, columnDefinition = "integer default 10")
+    @Builder.Default
+    private Integer merchantResponseMinutes = 10;
+    @Column(nullable = false, columnDefinition = "integer default 10")
+    @Builder.Default
+    private Integer paymentWindowMinutes = 10;
+    @Column(nullable = false, columnDefinition = "integer default 20")
+    @Builder.Default
+    private Integer riderSearchMinutes = 20;
+    @Column(nullable = false, columnDefinition = "double precision default 5.0")
+    @Builder.Default
+    private Double riderDispatchRadiusKm = 5.0;
+    @Column(nullable = false, columnDefinition = "integer default 2")
+    @Builder.Default
+    private Integer riderDispatchExclusiveMinutes = 2;
+    @Column(nullable = false, columnDefinition = "integer default 1")
+    @Builder.Default
+    private Integer riderMaxActiveOrders = 1;
+    @Column(nullable = false, columnDefinition = "integer default 15")
+    @Builder.Default
+    private Integer riderConfirmMinutes = 15;
+    @Column(nullable = false, columnDefinition = "integer default 3")
+    @Builder.Default
+    private Integer riderStaleHours = 3;
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    @Builder.Default
+    private Boolean ridersEnabled = true;
+
     @Column(length = 1000)
     private String gcashQrUrl;
     @Column(length = 1000)

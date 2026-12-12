@@ -94,6 +94,21 @@ public class AdminController {
             if (request.getTricycleScreeningUnlockCost() != null) settings.setTricycleScreeningUnlockCost(request.getTricycleScreeningUnlockCost());
             if (request.getTricycleDispatchMinutes() != null) settings.setTricycleDispatchMinutes(request.getTricycleDispatchMinutes());
             if (request.getTricycleMaxRadiusKm() != null) settings.setTricycleMaxRadiusKm(request.getTricycleMaxRadiusKm());
+            if (request.getRiderBaseFee() != null) settings.setRiderBaseFee(request.getRiderBaseFee());
+            if (request.getRiderBaseKm() != null) settings.setRiderBaseKm(request.getRiderBaseKm());
+            if (request.getRiderFeePerTenthKm() != null) settings.setRiderFeePerTenthKm(request.getRiderFeePerTenthKm());
+            if (request.getRiderMaxKm() != null) settings.setRiderMaxKm(request.getRiderMaxKm());
+            if (request.getCodUnlockOrders() != null) settings.setCodUnlockOrders(request.getCodUnlockOrders());
+            if (request.getCodMaxOrderTotal() != null) settings.setCodMaxOrderTotal(request.getCodMaxOrderTotal());
+            if (request.getMerchantResponseMinutes() != null) settings.setMerchantResponseMinutes(request.getMerchantResponseMinutes());
+            if (request.getPaymentWindowMinutes() != null) settings.setPaymentWindowMinutes(request.getPaymentWindowMinutes());
+            if (request.getRiderSearchMinutes() != null) settings.setRiderSearchMinutes(request.getRiderSearchMinutes());
+            if (request.getRiderDispatchRadiusKm() != null) settings.setRiderDispatchRadiusKm(request.getRiderDispatchRadiusKm());
+            if (request.getRiderDispatchExclusiveMinutes() != null) settings.setRiderDispatchExclusiveMinutes(request.getRiderDispatchExclusiveMinutes());
+            if (request.getRiderMaxActiveOrders() != null) settings.setRiderMaxActiveOrders(request.getRiderMaxActiveOrders());
+            if (request.getRiderConfirmMinutes() != null) settings.setRiderConfirmMinutes(request.getRiderConfirmMinutes());
+            if (request.getRiderStaleHours() != null) settings.setRiderStaleHours(request.getRiderStaleHours());
+            if (request.getRidersEnabled() != null) settings.setRidersEnabled(request.getRidersEnabled());
             if (request.getGcashQrUrl() != null) settings.setGcashQrUrl(request.getGcashQrUrl());
             if (request.getDisplayQrUrl() != null) settings.setDisplayQrUrl(request.getDisplayQrUrl());
             if (request.getGcashAccountName() != null) settings.setGcashAccountName(request.getGcashAccountName());
@@ -371,6 +386,21 @@ public class AdminController {
             .tricycleScreeningUnlockCost(settings.getTricycleScreeningUnlockCost())
             .tricycleDispatchMinutes(settings.getTricycleDispatchMinutes())
             .tricycleMaxRadiusKm(settings.getTricycleMaxRadiusKm())
+            .riderBaseFee(settings.getRiderBaseFee())
+            .riderBaseKm(settings.getRiderBaseKm())
+            .riderFeePerTenthKm(settings.getRiderFeePerTenthKm())
+            .riderMaxKm(settings.getRiderMaxKm())
+            .codUnlockOrders(settings.getCodUnlockOrders())
+            .codMaxOrderTotal(settings.getCodMaxOrderTotal())
+            .merchantResponseMinutes(settings.getMerchantResponseMinutes())
+            .paymentWindowMinutes(settings.getPaymentWindowMinutes())
+            .riderSearchMinutes(settings.getRiderSearchMinutes())
+            .riderDispatchRadiusKm(settings.getRiderDispatchRadiusKm())
+            .riderDispatchExclusiveMinutes(settings.getRiderDispatchExclusiveMinutes())
+            .riderMaxActiveOrders(settings.getRiderMaxActiveOrders())
+            .riderConfirmMinutes(settings.getRiderConfirmMinutes())
+            .riderStaleHours(settings.getRiderStaleHours())
+            .ridersEnabled(Boolean.TRUE.equals(settings.getRidersEnabled()))
             .gcashQrUrl(settings.getGcashQrUrl())
             .displayQrUrl(settings.getDisplayQrUrl())
             .gcashAccountName(settings.getGcashAccountName())

@@ -27,6 +27,35 @@ public class UpdateSystemSettingsRequest {
     private Integer tricycleDispatchMinutes;
     @jakarta.validation.constraints.DecimalMin("1") @jakarta.validation.constraints.DecimalMax("50")
     private Double tricycleMaxRadiusKm;
+    @Min(1) @Max(10000)
+    private Integer riderBaseFee;
+    @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("50")
+    private Double riderBaseKm;
+    @Min(0) @Max(1000)
+    private Integer riderFeePerTenthKm;
+    @jakarta.validation.constraints.DecimalMin("1") @jakarta.validation.constraints.DecimalMax("100")
+    private Double riderMaxKm;
+    @Min(0) @Max(100)
+    private Integer codUnlockOrders;
+    @Min(0) @Max(1000000)
+    private Integer codMaxOrderTotal;
+    @Min(1) @Max(1440)
+    private Integer merchantResponseMinutes;
+    @Min(1) @Max(1440)
+    private Integer paymentWindowMinutes;
+    @Min(1) @Max(1440)
+    private Integer riderSearchMinutes;
+    @jakarta.validation.constraints.DecimalMin("1") @jakarta.validation.constraints.DecimalMax("50")
+    private Double riderDispatchRadiusKm;
+    @Min(0) @Max(60)
+    private Integer riderDispatchExclusiveMinutes;
+    @Min(1) @Max(20)
+    private Integer riderMaxActiveOrders;
+    @Min(1) @Max(1440)
+    private Integer riderConfirmMinutes;
+    @Min(1) @Max(168)
+    private Integer riderStaleHours;
+    private Boolean ridersEnabled;
     @jakarta.validation.constraints.Size(max = 1000)
     private String gcashQrUrl;
     @jakarta.validation.constraints.Size(max = 1000)
