@@ -52,6 +52,8 @@ public class PabiliOrderDTO {
     private Integer notReceivedCount;
     /** The client has paid (or it is COD), so they can report a rider who goes quiet. */
     private Boolean canReportRider;
+    /** Chat thread between the client and the rider; null until a rider is attached. */
+    private Long chatThreadId;
     /** Only for the order's client and the merchant owner while a rider is attached and the order is active. */
     private RiderLocationDTO riderLocation;
     private LocalDateTime createdAt;

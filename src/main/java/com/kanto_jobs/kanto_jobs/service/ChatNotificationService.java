@@ -32,7 +32,23 @@ public class ChatNotificationService {
 
     public static long stayThreadId(Long bookingId) { return -(STAY_THREAD_BASE + bookingId); }
 
-    public static boolean isStayThread(Long threadId) { return threadId != null && threadId <= -STAY_THREAD_BASE; }
+    /** Merchant-delivery and Pabili order threads (client + rider) sit below the stay range. */
+    public static final long DELIVERY_THREAD_BASE = 3_000_000_000L;
+    public static final long PABILI_THREAD_BASE = 4_000_000_000L;
+
+    public static long deliveryThreadId(Long orderId) { return -(DELIVERY_THREAD_BASE + orderId); }
+
+    public static long pabiliThreadId(Long orderId) { return -(PABILI_THREAD_BASE + orderId); }
+
+    public static boolean isStayThread(Long threadId) {
+        return threadId != null && threadId <= -STAY_THREAD_BASE && threadId > -DELIVERY_THREAD_BASE;
+    }
+
+    public static boolean isDeliveryThread(Long threadId) {
+        return threadId != null && threadId <= -DELIVERY_THREAD_BASE && threadId > -PABILI_THREAD_BASE;
+    }
+
+    public static boolean isPabiliThread(Long threadId) { return threadId != null && threadId <= -PABILI_THREAD_BASE; }
 
     public static boolean isGigThread(Long threadId) {
         return threadId != null && threadId <= -GIG_THREAD_BASE && threadId > -STAY_THREAD_BASE;

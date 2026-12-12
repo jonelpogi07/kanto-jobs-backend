@@ -27,6 +27,8 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, Lo
                                 @Param("statuses") Collection<MerchantOrderStatus> statuses);
 
     Page<MerchantOrder> findByClientIdOrderByCreatedAtDesc(Long clientId, Pageable p);
+    Page<MerchantOrder> findByClientIdAndRiderIsNotNullOrderByCreatedAtDesc(Long clientId, Pageable p);
+    Page<MerchantOrder> findByRiderUserIdOrderByCreatedAtDesc(Long riderUserId, Pageable p);
 
     Page<MerchantOrder> findByMerchantIdOrderByCreatedAtDesc(Long merchantId, Pageable p);
 

@@ -364,6 +364,7 @@ public class MerchantOrderService {
                 .flaggedAt(o.getFlaggedAt()).flagReason(o.getFlagReason()).notReceivedCount(o.getNotReceivedCount())
                 .canReportRider(o.getPaymentSubmittedAt() != null || o.getPaymentMethod() == RiderPaymentMethod.COD)
                 .riderLocation(riderLocation(o, viewer))
+                .chatThreadId(o.getRider() == null ? null : ChatNotificationService.deliveryThreadId(o.getId()))
                 .createdAt(o.getCreatedAt()).updatedAt(o.getUpdatedAt())
                 .build();
     }

@@ -30,7 +30,8 @@ class ChatControllerStayThreadTest {
     private final StayBookingRepository stayRepo = mock(StayBookingRepository.class);
     private final ChatController controller = new ChatController(msgRepo, appRepo, jobRepo, reportRepo, appealRepo,
             currentUser, reportService, new ObjectMapper(), stayRepo, mock(ApplicationAccessService.class),
-            mock(org.springframework.context.ApplicationEventPublisher.class), org.mockito.Mockito.mock(com.kanto_jobs.kanto_jobs.service.BlockService.class));
+            mock(org.springframework.context.ApplicationEventPublisher.class), org.mockito.Mockito.mock(com.kanto_jobs.kanto_jobs.service.BlockService.class),
+            mock(com.kanto_jobs.kanto_jobs.service.OrderChatService.class));
 
     private final User owner = User.builder().id(7L).build();
     private final User guest = User.builder().id(8L).build();

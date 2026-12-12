@@ -22,6 +22,8 @@ public interface PabiliOrderRepository extends JpaRepository<PabiliOrder, Long> 
     Optional<PabiliOrder> findByIdForUpdate(@Param("id") Long id);
 
     Page<PabiliOrder> findByClientIdOrderByCreatedAtDesc(Long clientId, Pageable p);
+    Page<PabiliOrder> findByClientIdAndRiderIsNotNullOrderByCreatedAtDesc(Long clientId, Pageable p);
+    Page<PabiliOrder> findByRiderUserIdOrderByCreatedAtDesc(Long riderUserId, Pageable p);
 
     long countByClientIdAndStatus(Long clientId, PabiliOrderStatus status);
 

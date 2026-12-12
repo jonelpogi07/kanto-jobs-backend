@@ -33,6 +33,7 @@ public class ChatController {
     private final com.kanto_jobs.kanto_jobs.service.ApplicationAccessService accessService;
     private final org.springframework.context.ApplicationEventPublisher publisher;
     private final com.kanto_jobs.kanto_jobs.service.BlockService blockService;
+    private final com.kanto_jobs.kanto_jobs.service.OrderChatService orderChat;
 
     @GetMapping("/threads")
     public List<ChatThreadDTO> threads() {
@@ -176,6 +177,36 @@ public class ChatController {
             threads.add(t);
         }
 
+        // Delivery / Pabili order threads: the client and their rider
+        for (com.kanto_jobs.kanto_jobs.service.OrderChatService.OrderThread ot : orderChat.forUser(u.getId())) {
+            User other = ot.other(u.getId());
+            if (other == null) continue;
+            ChatMessage last = latestVisible(ot.threadId());
+            ChatThreadDTO t = new ChatThreadDTO();
+            t.setId(ot.threadId());
+            t.setJobTitle(ot.title());
+            t.setPosterId(ot.client().getId());
+            UserSummaryDTO ou = new UserSummaryDTO();
+            ou.setId(other.getId());
+            ou.setFullName(((other.getFirstName() != null ? other.getFirstName() : "") + " "
+                + (other.getLastName() != null ? other.getLastName() : "")).trim());
+            ou.setAvatarUrl(other.getProfileImage());
+            ou.setBarangay(other.getBarangay());
+            ou.setCity(other.getCity());
+            ou.setPhoneVerified(false);
+            ou.setRatingAverage(other.getRatingAverage() != null ? other.getRatingAverage() : 0.0);
+            ou.setRatingCount(other.getRatingCount() != null ? other.getRatingCount() : 0);
+            ou.setCompletedGigs(0);
+            t.setOtherUser(ou);
+            t.setLastMessage(last != null ? last.getBody() : null);
+            t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
+            t.setUnreadCount((int) msgRepo.countUnreadForUser(ot.threadId(), u.getId()));
+            t.setUpdatedAt(last != null ? last.getCreatedAt() : ot.createdAt());
+            t.setHasReportNotice(false);
+            t.setHasConversation(msgRepo.hasConversation(ot.threadId()));
+            threads.add(t);
+        }
+
         return threads;
     }
 
@@ -259,6 +290,11 @@ public class ChatController {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Chat opens once the client screens your application");
         }
+        if (isOrderThread(threadId) && !orderChat.find(threadId).map(
+                com.kanto_jobs.kanto_jobs.service.OrderChatService.OrderThread::open).orElse(false)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "This order chat is closed");
+        }
         // The thread stays readable, but a block stops new messages in both directions.
         User recipient = otherParticipant(threadId, u, application);
         if (recipient != null && blockService.isBlocked(u.getId(), recipient.getId())) {
@@ -327,6 +363,14 @@ public class ChatController {
             }
             return application;
         }
+        if (isOrderThread(threadId)) {
+            var ot = orderChat.find(threadId).orElseThrow();
+            if (!ot.isParticipant(user.getId())) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Not a participant in this thread");
+            }
+            return null;
+        }
         if (com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isStayThread(threadId)) {
             long bookingId = -threadId - com.kanto_jobs.kanto_jobs.service.ChatNotificationService.STAY_THREAD_BASE;
             StayBooking booking = stayRepo.findById(bookingId).orElseThrow();
@@ -364,6 +408,8 @@ public class ChatController {
             other = application.getApplicant().getId().equals(sender.getId()) ? poster : application.getApplicant();
             // A poster who has not unlocked screening can't open the chat, so don't point them at it.
             if (other == poster && isScreeningLockedForPoster(application.getJob(), poster)) return null;
+        } else if (isOrderThread(threadId)) {
+            other = orderChat.find(threadId).map(t -> t.other(sender.getId())).orElse(null);
         } else if (com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isStayThread(threadId)) {
             StayBooking b = stayRepo.findById(
                 -threadId - com.kanto_jobs.kanto_jobs.service.ChatNotificationService.STAY_THREAD_BASE).orElse(null);
@@ -375,6 +421,11 @@ public class ChatController {
             other = r.getReporter().getId().equals(sender.getId()) ? r.getTargetUser() : r.getReporter();
         }
         return other == null || other.getId().equals(sender.getId()) ? null : other;
+    }
+
+    private static boolean isOrderThread(Long threadId) {
+        return com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isDeliveryThread(threadId)
+            || com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isPabiliThread(threadId);
     }
 
     private boolean isScreeningLockedForPoster(JobPost job, User user) {

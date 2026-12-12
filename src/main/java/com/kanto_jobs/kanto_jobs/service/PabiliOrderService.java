@@ -265,6 +265,7 @@ public class PabiliOrderService {
                 .statusChangedAt(o.getStatusChangedAt()).deliveredAt(o.getDeliveredAt())
                 .flaggedAt(o.getFlaggedAt()).flagReason(o.getFlagReason()).notReceivedCount(o.getNotReceivedCount())
                 .canReportRider(o.getPaymentSubmittedAt() != null || o.getPaymentMethod() == RiderPaymentMethod.COD)
+                .chatThreadId(o.getRider() == null ? null : ChatNotificationService.pabiliThreadId(o.getId()))
                 .riderLocation(riderLocation(o, viewer))
                 .createdAt(o.getCreatedAt()).updatedAt(o.getUpdatedAt())
                 .build();
