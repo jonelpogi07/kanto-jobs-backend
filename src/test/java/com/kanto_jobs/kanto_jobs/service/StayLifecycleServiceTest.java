@@ -322,6 +322,128 @@ class StayLifecycleServiceTest {
     }
 
     @Test
+    void ownerConfirmsPending() {
+        booking.setStatus(StayStatus.PENDING);
+
+        service.confirm(owner, 12L);
+
+        assertEquals(StayStatus.CONFIRMED, booking.getStatus());
+        verify(chat).postStayNotice(eq(booking), contains("confirmed"), eq(guest));
+    }
+
+    @Test
+    void confirmRejectsNonOwnerWith403() {
+        booking.setStatus(StayStatus.PENDING);
+        assertStatus(HttpStatus.FORBIDDEN, () -> service.confirm(guest, 12L));
+        assertStatus(HttpStatus.FORBIDDEN, () -> service.confirm(stranger, 12L));
+        assertStatus(HttpStatus.FORBIDDEN, () -> service.decline(guest, 12L, "x"));
+        assertStatus(HttpStatus.FORBIDDEN, () -> service.decline(stranger, 12L, "x"));
+        assertEquals(StayStatus.PENDING, booking.getStatus());
+    }
+
+    @Test
+    void confirmRejectsNonPendingWith409() {
+        booking.setStatus(StayStatus.CANCELLED);
+        assertStatus(HttpStatus.CONFLICT, () -> service.confirm(owner, 12L));
+        assertEquals(StayStatus.CANCELLED, booking.getStatus());
+    }
+
+    @Test
+    void ownerDeclinesPendingWithReasonAndNoPenalty() {
+        booking.setStatus(StayStatus.PENDING);
+
+        service.decline(owner, 12L, "Fully booked");
+
+        assertEquals(StayStatus.CANCELLED, booking.getStatus());
+        assertEquals("Fully booked", booking.getCancelReason());
+        assertSame(owner, booking.getCancelledBy());
+        assertNotNull(booking.getCancelledAt());
+        assertEquals(0, property.getOwnerCancellationCount());
+        verify(chat).postStayNotice(eq(booking), contains("declined"), eq(guest));
+    }
+
+    @Test
+    void declineRequiresReasonWith400() {
+        booking.setStatus(StayStatus.PENDING);
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.decline(owner, 12L, null));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.decline(owner, 12L, "  "));
+        assertEquals(StayStatus.PENDING, booking.getStatus());
+        verify(bookingRepo, never()).save(any());
+    }
+
+    @Test
+    void declineRejectsNonPendingWith409() {
+        assertStatus(HttpStatus.CONFLICT, () -> service.decline(owner, 12L, "No"));
+        assertEquals(StayStatus.CONFIRMED, booking.getStatus());
+        assertEquals(0, property.getOwnerCancellationCount());
+    }
+
+    @Test
+    void guestWithdrawsPendingRequest() {
+        booking.setStatus(StayStatus.PENDING);
+
+        service.cancel(guest, 12L, null);
+
+        assertEquals(StayStatus.CANCELLED, booking.getStatus());
+        assertSame(guest, booking.getCancelledBy());
+        verify(chat).postStayNotice(eq(booking), contains("cancelled"), eq(owner));
+    }
+
+    @Test
+    void guestWithdrawsPendingOnTheDayBeforeCheckIn() {
+        booking.setStatus(StayStatus.PENDING);
+        booking.setCheckIn(TODAY.plusDays(1));
+        service.cancel(guest, 12L, null);
+        assertEquals(StayStatus.CANCELLED, booking.getStatus());
+    }
+
+    @Test
+    void ownerCancelOfPendingViaCancelIsRejected() {
+        booking.setStatus(StayStatus.PENDING);
+        assertStatus(HttpStatus.CONFLICT, () -> service.cancel(owner, 12L, "x"));
+        assertEquals(StayStatus.PENDING, booking.getStatus());
+        assertEquals(0, property.getOwnerCancellationCount());
+    }
+
+    @Test
+    void expiresStalePendingAndNotifiesGuest() {
+        booking.setStatus(StayStatus.PENDING);
+        when(bookingRepo.findExpiredPendingIds(any(), any())).thenReturn(List.of(12L));
+
+        assertEquals(1, service.expirePendingDue());
+
+        assertEquals(StayStatus.CANCELLED, booking.getStatus());
+        assertNull(booking.getCancelledBy());
+        assertEquals("Host did not respond in time", booking.getCancelReason());
+        assertNotNull(booking.getCancelledAt());
+        verify(chat).postStayNotice(eq(booking), contains("expired"), eq(guest));
+    }
+
+    @Test
+    void expirySkipsBookingNoLongerPending() {
+        booking.setStatus(StayStatus.CONFIRMED);
+
+        assertFalse(step.expirePending(12L));
+
+        assertEquals(StayStatus.CONFIRMED, booking.getStatus());
+        verifyNoInteractions(chat);
+        verify(bookingRepo, never()).save(any());
+    }
+
+    @Test
+    void oneFailingExpiryDoesNotStopTheBatch() {
+        StayAutoCompleteStep mockStep = mock(StayAutoCompleteStep.class);
+        StayLifecycleService scheduler = new StayLifecycleService(bookingRepo, chat, mockStep);
+        when(bookingRepo.findExpiredPendingIds(any(), any())).thenReturn(List.of(12L, 13L));
+        when(mockStep.expirePending(12L)).thenThrow(new IllegalStateException("chat down"));
+        when(mockStep.expirePending(13L)).thenReturn(true);
+
+        assertEquals(1, scheduler.expirePendingDue());
+
+        verify(mockStep).expirePending(13L);
+    }
+
+    @Test
     void cancelledByIsDerivedFromTheStoredCanceller() {
         User guest = booking.getGuest();
         assertNull(com.kanto_jobs.kanto_jobs.mapper.StayMapper.cancelledBy(booking));

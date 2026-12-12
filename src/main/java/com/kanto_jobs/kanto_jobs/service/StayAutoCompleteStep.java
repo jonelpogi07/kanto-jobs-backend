@@ -42,6 +42,23 @@ public class StayAutoCompleteStep {
         return true;
     }
 
+    /** Cancels a pending request nobody answered yet. Returns false if it is no longer pending. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean expirePending(Long bookingId) {
+        StayBooking booking = bookingRepo.findByIdForUpdate(bookingId).orElse(null);
+        if (booking == null || booking.getStatus() != StayStatus.PENDING) return false;
+        booking.setStatus(StayStatus.CANCELLED);
+        booking.setCancelledBy(null);
+        booking.setCancelReason("Host did not respond in time");
+        booking.setCancelledAt(ManilaTime.now());
+        booking.setUpdatedAt(ManilaTime.now());
+        bookingRepo.save(booking);
+        chatNotifications.postStayNotice(booking,
+                "Your stay request expired because the host did not respond in time. The rooms are free again.",
+                booking.getGuest());
+        return true;
+    }
+
     /** Moves a locked stay to COMPLETED and charges the owner once, inside the caller's transaction. */
     void finish(StayBooking booking) {
         if (booking.getStatus() == StayStatus.COMPLETED) return; // idempotent: never charge twice

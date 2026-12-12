@@ -29,7 +29,8 @@ public class AccountDeletionService {
         MerchantOrderStatus.PENDING_MERCHANT, MerchantOrderStatus.SEARCHING_RIDER,
         MerchantOrderStatus.PENDING_PAYMENT, MerchantOrderStatus.PREPARING,
         MerchantOrderStatus.READY_FOR_PICKUP, MerchantOrderStatus.PICKED_UP);
-    private static final List<StayStatus> ACTIVE_STAY_STATUSES = List.of(StayStatus.CONFIRMED, StayStatus.CHECKED_IN);
+    private static final List<StayStatus> ACTIVE_STAY_STATUSES = List.of(
+        StayStatus.PENDING, StayStatus.CONFIRMED, StayStatus.CHECKED_IN);
     private static final List<ReportStatus> OPEN_REPORT_STATUSES = List.of(ReportStatus.PENDING, ReportStatus.APPEALED);
 
     private final UserRepository userRepo;

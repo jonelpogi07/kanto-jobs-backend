@@ -69,6 +69,15 @@ class StayAvailabilityServiceTest {
     }
 
     @Test
+    void pendingRequestHoldsRooms() {
+        StayBooking pending = booking(2, 10, 12);
+        pending.setStatus(com.kanto_jobs.kanto_jobs.domain.StayStatus.PENDING);
+        given(List.of(pending), List.of());
+        assertEquals(1, svc.freeUnits(room(), d(10), d(12)));
+        assertEquals(1, svc.freeUnits(room(), d(10), d(11)));
+    }
+
+    @Test
     void maxHeldIsPeakNight() {
         given(List.of(booking(2, 10, 12)), List.of());
         assertEquals(2, svc.maxHeld(room(), d(10), d(14)));

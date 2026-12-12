@@ -67,11 +67,11 @@ public class StayBookingService {
                 .checkIn(req.getCheckIn()).checkOut(req.getCheckOut())
                 .paymentMethod(req.getPaymentMethod())
                 .totalPrice(room.getPricePerNight() * nights * req.getQuantity())
-                .status(StayStatus.CONFIRMED)
+                .status(StayStatus.PENDING)
                 .build());
-        chatNotifications.postStayNotice(booking, fullName(guest) + " booked " + room.getName() + " \u00D7"
+        chatNotifications.postStayNotice(booking, fullName(guest) + " requested " + room.getName() + " \u00D7"
                 + req.getQuantity() + ", " + req.getCheckIn() + "\u2013" + req.getCheckOut()
-                + ". Pay at the property.", property.getOwner());
+                + ". Confirm or decline the request.", property.getOwner());
         return StayMapper.toDto(booking);
     }
 

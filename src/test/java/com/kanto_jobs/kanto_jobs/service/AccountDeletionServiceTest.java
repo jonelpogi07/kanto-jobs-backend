@@ -67,6 +67,16 @@ class AccountDeletionServiceTest {
     }
 
     @Test
+    void deleteWithPendingStayBlocked() {
+        when(encoder.matches("pw", "hash")).thenReturn(true);
+        when(stays.existsActiveForUser(eq(1L), anyCollection())).thenReturn(true);
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+            () -> service.delete(user(1L), "pw", false));
+        assertEquals(HttpStatus.CONFLICT, e.getStatusCode());
+        verify(stays).existsActiveForUser(eq(1L), argThat(list -> list.contains(StayStatus.PENDING)));
+    }
+
+    @Test
     void deleteWithOpenReportBlocked() {
         when(encoder.matches("pw", "hash")).thenReturn(true);
         when(reports.existsOpenForUser(eq(1L), anyCollection())).thenReturn(true);

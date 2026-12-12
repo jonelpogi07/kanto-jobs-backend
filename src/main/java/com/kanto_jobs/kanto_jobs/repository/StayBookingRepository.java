@@ -25,12 +25,20 @@ public interface StayBookingRepository extends JpaRepository<StayBooking, Long> 
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT b FROM StayBooking b WHERE b.property.id = :propertyId " +
-            "AND b.status = com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED AND b.checkIn >= :today")
+            "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.PENDING, com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED) " +
+            "AND b.checkIn >= :today")
     List<StayBooking> findFutureConfirmedByPropertyId(@Param("propertyId") Long propertyId, @Param("today") LocalDate today);
 
+    /** PENDING requests older than {@code createdBefore}, or whose check-in is today or earlier. */
+    @Query("SELECT b.id FROM StayBooking b WHERE b.status = com.kanto_jobs.kanto_jobs.domain.StayStatus.PENDING " +
+            "AND (b.createdAt < :createdBefore OR b.checkIn <= :today)")
+    List<Long> findExpiredPendingIds(@Param("createdBefore") java.time.LocalDateTime createdBefore,
+                                     @Param("today") LocalDate today);
+
     // Nights are [checkIn, checkOut): checkOut is exclusive, so back-to-back stays do not overlap.
+    // PENDING holds rooms too, so a second guest cannot request the last unit.
     @Query("SELECT b FROM StayBooking b WHERE b.roomType.id = :roomTypeId " +
-            "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +
+            "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.PENDING, com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +
             "AND b.checkIn < :checkOut AND b.checkOut > :checkIn")
     List<StayBooking> findHolding(@Param("roomTypeId") Long roomTypeId,
                                   @Param("checkIn") LocalDate checkIn,
@@ -73,14 +81,14 @@ public interface StayBookingRepository extends JpaRepository<StayBooking, Long> 
             @Param("q") String q,
             org.springframework.data.domain.Pageable pageable);
 
-    // "Future" = still holding rooms (CONFIRMED/CHECKED_IN) and not yet checked out.
+    // "Future" = still holding rooms (PENDING/CONFIRMED/CHECKED_IN) and not yet checked out.
     @Query("SELECT COUNT(b) > 0 FROM StayBooking b WHERE b.property.id = :propertyId " +
-            "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +
+            "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.PENDING, com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +
             "AND b.checkOut > :today")
     boolean existsFutureByPropertyId(@Param("propertyId") Long propertyId, @Param("today") LocalDate today);
 
     @Query("SELECT COUNT(b) > 0 FROM StayBooking b WHERE b.roomType.id = :roomTypeId " +
-            "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +
+            "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.PENDING, com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN) " +
             "AND b.checkOut > :today")
     boolean existsFutureByRoomTypeId(@Param("roomTypeId") Long roomTypeId, @Param("today") LocalDate today);
 }

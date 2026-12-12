@@ -15,7 +15,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.util.List;
 
-/** Status changes for a stay. Only CONFIRMED and CHECKED_IN hold rooms. */
+/** Status changes for a stay. CONFIRMED, CHECKED_IN and PENDING hold rooms. */
 @Service
 @RequiredArgsConstructor
 public class StayLifecycleService {
@@ -41,8 +41,8 @@ public class StayLifecycleService {
     }
 
     private void cancelAsGuest(StayBooking booking, User guest) {
-        if (booking.getStatus() != StayStatus.CONFIRMED) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only a confirmed stay can be cancelled");
+        if (booking.getStatus() != StayStatus.PENDING && booking.getStatus() != StayStatus.CONFIRMED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only a pending or confirmed stay can be cancelled");
         }
         if (!ManilaTime.today().isBefore(booking.getCheckIn())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A stay can only be cancelled before its check-in date");
@@ -63,6 +63,32 @@ public class StayLifecycleService {
         Property property = booking.getProperty();
         property.setOwnerCancellationCount((property.getOwnerCancellationCount() == null ? 0 : property.getOwnerCancellationCount()) + 1);
         chatNotifications.postStayNotice(booking, "The property cancelled your stay: " + reason.trim(), booking.getGuest());
+    }
+
+    /** The owner accepts a pending request: it becomes a confirmed booking. */
+    @Transactional
+    public void confirm(User owner, Long bookingId) {
+        StayBooking booking = locked(bookingId);
+        requireOwner(booking, owner);
+        requirePending(booking, "Only a pending request can be confirmed");
+        booking.setStatus(StayStatus.CONFIRMED);
+        booking.setUpdatedAt(ManilaTime.now());
+        bookingRepo.save(booking);
+        chatNotifications.postStayNotice(booking, "The property confirmed your stay.", booking.getGuest());
+    }
+
+    /** The owner turns down a pending request. A reason is required and the property is not penalised. */
+    @Transactional
+    public void decline(User owner, Long bookingId, String reason) {
+        StayBooking booking = locked(bookingId);
+        requireOwner(booking, owner);
+        requirePending(booking, "Only a pending request can be declined");
+        if (reason == null || reason.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A reason is required");
+        }
+        cancelBooking(booking, owner, reason.trim());
+        chatNotifications.postStayNotice(booking, "The property declined your request: " + reason.trim(),
+                booking.getGuest());
     }
 
     @Transactional
@@ -126,6 +152,20 @@ public class StayLifecycleService {
         return completed;
     }
 
+    /** Cancels pending requests nobody answered within 24 hours or before check-in. Returns how many it expired. */
+    @Scheduled(fixedDelay = 3_600_000)
+    public int expirePendingDue() {
+        int expired = 0;
+        for (Long id : bookingRepo.findExpiredPendingIds(ManilaTime.now().minusHours(24), ManilaTime.today())) {
+            try {
+                if (completionStep.expirePending(id)) expired++;
+            } catch (RuntimeException e) {
+                log.error("Expiry of stay request #{} failed; continuing with the rest", id, e);
+            }
+        }
+        return expired;
+    }
+
     /** Admin moderation: cancels the still-upcoming confirmed stays of a property. Checked-in stays stay as they are. */
     @Transactional
     public int cancelFutureForProperty(Property property, String reason) {
@@ -149,6 +189,12 @@ public class StayLifecycleService {
     private StayBooking locked(Long bookingId) {
         return bookingRepo.findByIdForUpdate(bookingId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    private static void requirePending(StayBooking booking, String message) {
+        if (booking.getStatus() != StayStatus.PENDING) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, message);
+        }
     }
 
     private static void requireOwner(StayBooking booking, User user) {

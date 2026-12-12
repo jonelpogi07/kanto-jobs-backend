@@ -321,6 +321,7 @@ public class ChatNotificationService {
     public void postStayNotice(StayBooking booking, String body, User recipient) {
         StayStatus status = booking.getStatus();
         String title = status == null ? "Stay update" : switch (status) {
+            case PENDING -> "New booking request";
             case CONFIRMED -> "New booking";
             case CANCELLED -> "Stay cancelled";
             case CHECKED_IN -> "Checked in";

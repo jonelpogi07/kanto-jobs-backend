@@ -69,6 +69,20 @@ public class StayController {
                 request == null ? null : request.getReason()));
     }
 
+    /** The owner accepts a pending request. */
+    @PostMapping("/{id}/confirm")
+    public StayBookingDTO confirm(@PathVariable Long id) {
+        lifecycleService.confirm(currentUser.requireNonAdmin(), id);
+        return StayMapper.toDto(bookingRepo.findById(id).orElseThrow());
+    }
+
+    /** The owner turns down a pending request; a reason is required. */
+    @PostMapping("/{id}/decline")
+    public StayBookingDTO decline(@PathVariable Long id, @RequestBody CancelStayRequest request) {
+        lifecycleService.decline(currentUser.requireNonAdmin(), id, request.getReason());
+        return StayMapper.toDto(bookingRepo.findById(id).orElseThrow());
+    }
+
     @PostMapping("/{id}/check-in")
     public StayBookingDTO checkIn(@PathVariable Long id) {
         lifecycleService.checkIn(currentUser.requireNonAdmin(), id);

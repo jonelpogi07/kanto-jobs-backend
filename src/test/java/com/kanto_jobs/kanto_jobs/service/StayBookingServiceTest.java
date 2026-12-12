@@ -77,13 +77,13 @@ class StayBookingServiceTest {
     }
 
     @Test
-    void happyPathSavesConfirmedBookingWithSnapshotTotal() {
+    void happyPathSavesPendingRequestWithSnapshotTotal() {
         StayBookingDTO dto = service.book(guest, validReq());
 
         ArgumentCaptor<StayBooking> saved = ArgumentCaptor.forClass(StayBooking.class);
         verify(bookingRepo).save(saved.capture());
         StayBooking b = saved.getValue();
-        assertEquals(StayStatus.CONFIRMED, b.getStatus());
+        assertEquals(StayStatus.PENDING, b.getStatus());
         assertEquals(800.0 * 3 * 2, b.getTotalPrice());
         assertSame(guest, b.getGuest());
         assertSame(property, b.getProperty());
@@ -95,8 +95,8 @@ class StayBookingServiceTest {
         assertEquals("Gina G", dto.getGuest().getFullName());
         assertEquals("Deluxe", dto.getRoomType().getName());
         assertEquals("Villa", dto.getProperty().getName());
-        verify(chatNotifications).postStayNotice(b, "Gina G booked Deluxe \u00D72, " + TODAY.plusDays(2)
-                + "\u2013" + TODAY.plusDays(5) + ". Pay at the property.", owner);
+        verify(chatNotifications).postStayNotice(b, "Gina G requested Deluxe \u00D72, " + TODAY.plusDays(2)
+                + "\u2013" + TODAY.plusDays(5) + ". Confirm or decline the request.", owner);
         assertEquals(ChatNotificationService.stayThreadId(99L), dto.getThreadId());
         assertFalse(dto.getCancelledByOwner());
     }
