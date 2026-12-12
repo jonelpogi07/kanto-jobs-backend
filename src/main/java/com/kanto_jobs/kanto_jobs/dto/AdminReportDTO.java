@@ -15,6 +15,8 @@ public class AdminReportDTO {
     private String reporterName;
     private Long targetUserId;
     private String targetName;
+    /** The reported user's Partner Rider record, when they have one (order reports). */
+    private Long riderId;
     private Long jobId;
     private String jobTitle;
     private Long applicationId;

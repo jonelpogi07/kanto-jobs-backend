@@ -68,6 +68,7 @@ public class AdminController {
     private final StayBookingRepository stayBookingRepo;
     private final GigCoinTransactionRepository gigCoinTransactionRepo;
     private final com.kanto_jobs.kanto_jobs.service.NotificationService notifications;
+    private final com.kanto_jobs.kanto_jobs.repository.PartnerRiderRepository partnerRiderRepo;
 
     @GetMapping("/settings")
     @PreAuthorize("hasRole('ADMIN')")
@@ -1140,6 +1141,9 @@ public class AdminController {
             .reporterName(fullName(r.getReporter()))
             .targetUserId(r.getTargetUser() != null ? r.getTargetUser().getId() : null)
             .targetName(fullName(r.getTargetUser()))
+            .riderId(r.getTargetUser() != null
+                ? partnerRiderRepo.findByUserId(r.getTargetUser().getId()).map(PartnerRider::getId).orElse(null)
+                : null)
             .jobId(r.getJob() != null ? r.getJob().getId() : null)
             .jobTitle(r.getJob() != null ? r.getJob().getTitle() : null)
             .applicationId(r.getApplication() != null ? r.getApplication().getId() : null)
