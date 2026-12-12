@@ -69,6 +69,16 @@ class MerchantOrderServiceTest {
     }
 
     @Test
+    void merchantOwnerDoesNotSeeTheClientsPaymentProof() {
+        order.setReferenceNumber("REF123");
+        order.setProofUrl("proof");
+        assertEquals("REF123", service.toDto(order, client).getReferenceNumber());
+        MerchantOrderDTO forOwner = service.toDto(order, owner);
+        assertNull(forOwner.getReferenceNumber());
+        assertNull(forOwner.getProofUrl());
+    }
+
+    @Test
     void mineListsTheClientsOrders() {
         when(currentUser.requireNonAdmin()).thenReturn(client);
         when(orderRepo.findByClientIdOrderByCreatedAtDesc(eq(9L), any())).thenReturn(new PageImpl<>(List.of(order)));
