@@ -32,6 +32,8 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, Lo
 
     long countByClientIdAndStatus(Long clientId, MerchantOrderStatus status);
 
+    /** Row-locked: a payment submitted while we wait on the lock is re-evaluated by Postgres and drops out of the result. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<MerchantOrder> findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(Long riderId, MerchantOrderStatus status);
 
     @Query("SELECT COALESCE(SUM(o.feeGigCoins), 0) FROM MerchantOrder o WHERE o.merchant.id = :merchantId "

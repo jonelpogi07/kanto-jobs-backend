@@ -389,26 +389,23 @@ class MerchantOrderServiceTest {
         order.setRider(rider);
         when(orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, MerchantOrderStatus.PENDING_PAYMENT))
             .thenReturn(List.of(order));
-        when(orderRepo.findByIdForUpdate(50L)).thenReturn(Optional.of(order));
         new MerchantOrderRiderReleaser(orderRepo).releasePrePayment(3L);
         assertEquals(MerchantOrderStatus.SEARCHING_RIDER, order.getStatus());
         assertNull(order.getRider());
     }
 
     @Test
-    void releaseDoesNotWipeAPaymentSubmittedBeforeTheLock() {
+    void releaseCandidateQueryIsRowLockedSoAPaymentSubmittedMeanwhileDropsOut() throws Exception {
+        var lock = MerchantOrderRepository.class.getMethod("findByRiderIdAndStatusAndPaymentSubmittedAtIsNull",
+            Long.class, MerchantOrderStatus.class).getAnnotation(org.springframework.data.jpa.repository.Lock.class);
+        assertNotNull(lock);
+        assertEquals(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE, lock.value());
         order.setStatus(MerchantOrderStatus.PENDING_PAYMENT);
         order.setRider(rider);
-        var stale = MerchantOrder.builder().id(50L).merchant(merchant).client(client)
-            .status(MerchantOrderStatus.PENDING_PAYMENT).rider(rider).build();
         when(orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, MerchantOrderStatus.PENDING_PAYMENT))
-            .thenReturn(List.of(stale));
-        order.setPaymentSubmittedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
-        when(orderRepo.findByIdForUpdate(50L)).thenReturn(Optional.of(order));
+            .thenReturn(List.of());
         new MerchantOrderRiderReleaser(orderRepo).releasePrePayment(3L);
-        assertEquals(MerchantOrderStatus.PENDING_PAYMENT, order.getStatus());
-        assertNotNull(order.getPaymentSubmittedAt());
-        assertSame(rider, order.getRider());
+        verify(orderRepo, never()).findById(any());
         verify(orderRepo, never()).save(any());
     }
 

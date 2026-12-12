@@ -17,13 +17,11 @@ class MerchantOrderRiderReleaser implements RiderOrderReleaser {
     @Override
     @Transactional
     public void releasePrePayment(Long riderId) {
-        for (MerchantOrder candidate : orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(
+        // The locked query only returns orders still unpaid once their row locks are held, so no re-read is needed.
+        for (MerchantOrder o : orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(
                 riderId, MerchantOrderStatus.PENDING_PAYMENT)) {
-            // Re-check under the row lock: the client may have submitted payment since the unlocked read.
-            orderRepo.findByIdForUpdate(candidate.getId())
-                .filter(o -> o.getStatus() == MerchantOrderStatus.PENDING_PAYMENT && o.getPaymentSubmittedAt() == null
-                        && o.getRider() != null && riderId.equals(o.getRider().getId()))
-                .ifPresent(o -> { returnToSearch(o); orderRepo.save(o); });
+            returnToSearch(o);
+            orderRepo.save(o);
         }
     }
 
