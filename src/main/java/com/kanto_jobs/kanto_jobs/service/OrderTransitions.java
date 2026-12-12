@@ -1,6 +1,7 @@
 package com.kanto_jobs.kanto_jobs.service;
 
 import com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus;
+import com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -21,6 +22,15 @@ public final class OrderTransitions {
         READY_FOR_PICKUP, Set.of(PICKED_UP),
         PICKED_UP, Set.of(DELIVERED),
         DELIVERED, Set.of(), REJECTED_BY_MERCHANT, Set.of(), CANCELLED, Set.of(), EXPIRED, Set.of());
+
+    public static final Map<PabiliOrderStatus, Set<PabiliOrderStatus>> PABILI = Map.of(
+        PabiliOrderStatus.SEARCHING_RIDER, Set.of(PabiliOrderStatus.PENDING_PAYMENT, PabiliOrderStatus.BUYING,
+            PabiliOrderStatus.EXPIRED, PabiliOrderStatus.CANCELLED),
+        PabiliOrderStatus.PENDING_PAYMENT, Set.of(PabiliOrderStatus.BUYING, PabiliOrderStatus.SEARCHING_RIDER,
+            PabiliOrderStatus.CANCELLED),
+        PabiliOrderStatus.BUYING, Set.of(PabiliOrderStatus.DELIVERING),
+        PabiliOrderStatus.DELIVERING, Set.of(PabiliOrderStatus.DELIVERED),
+        PabiliOrderStatus.DELIVERED, Set.of(), PabiliOrderStatus.CANCELLED, Set.of(), PabiliOrderStatus.EXPIRED, Set.of());
 
     public static <S> void require(Map<S, Set<S>> map, S from, S to) {
         if (!map.getOrDefault(from, Set.of()).contains(to)) {

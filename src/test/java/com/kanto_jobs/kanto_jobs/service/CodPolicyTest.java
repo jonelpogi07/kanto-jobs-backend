@@ -11,8 +11,9 @@ import static org.mockito.Mockito.*;
 
 class CodPolicyTest {
     private final MerchantOrderRepository repo = mock(MerchantOrderRepository.class);
+    private final com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository pabiliRepo = mock(com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository.class);
     private final SystemSettingsService settings = mock(SystemSettingsService.class);
-    private final CodPolicy policy = new CodPolicy(repo, settings);
+    private final CodPolicy policy = new CodPolicy(repo, pabiliRepo, settings);
     private final User client = User.builder().id(9L).build();
 
     CodPolicyTest() { when(settings.getOrCreate()).thenReturn(SystemSettings.builder().build()); }
@@ -40,6 +41,13 @@ class CodPolicyTest {
         delivered(3);
         ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> policy.requireAllowed(client, 1001));
         assertEquals("COD is available for orders up to ₱1,000", e.getReason());
+    }
+
+    @Test
+    void deliveredPabiliOrdersCountToo() {
+        delivered(1);
+        when(pabiliRepo.countByClientIdAndStatus(9L, PabiliOrderStatus.DELIVERED)).thenReturn(2L);
+        assertTrue(policy.status(client, 200).isUnlocked());
     }
 
     @Test

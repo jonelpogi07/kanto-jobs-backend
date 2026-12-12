@@ -1,10 +1,12 @@
 package com.kanto_jobs.kanto_jobs.service;
 
 import com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus;
+import com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus;
 import com.kanto_jobs.kanto_jobs.domain.SystemSettings;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.dto.CodStatusDTO;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
+import com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -14,11 +16,17 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
 public class CodPolicy {
     private final MerchantOrderRepository merchantOrderRepo;
+    private final PabiliOrderRepository pabiliOrderRepo;
     private final SystemSettingsService settings;
 
-    /** Computed, never stored, so it can't drift. Task 5 adds the Pabili term. */
+    /** Computed, never stored, so it can't drift. */
     int deliveredCount(User client) {
-        return (int) merchantOrderRepo.countByClientIdAndStatus(client.getId(), MerchantOrderStatus.DELIVERED);
+        return (int) (merchantOrderRepo.countByClientIdAndStatus(client.getId(), MerchantOrderStatus.DELIVERED)
+            + pabiliOrderRepo.countByClientIdAndStatus(client.getId(), PabiliOrderStatus.DELIVERED));
+    }
+
+    public static String capMessage(int max) {
+        return String.format(java.util.Locale.US, "COD is available for orders up to ₱%,d", max);
     }
 
     public CodStatusDTO status(User client, double orderTotal) {
@@ -29,7 +37,7 @@ public class CodPolicy {
         boolean unlocked = delivered >= unlockAt;
         boolean withinCap = orderTotal <= max;
         String message = !unlocked ? "Complete " + (unlockAt - delivered) + " more paid orders to unlock COD"
-            : !withinCap ? String.format(java.util.Locale.US, "COD is available for orders up to ₱%,d", max) : null;
+            : !withinCap ? capMessage(max) : null;
         return CodStatusDTO.builder().deliveredCount(delivered).unlockAt(unlockAt).unlocked(unlocked)
             .maxTotal(max).withinCap(withinCap).message(message).build();
     }

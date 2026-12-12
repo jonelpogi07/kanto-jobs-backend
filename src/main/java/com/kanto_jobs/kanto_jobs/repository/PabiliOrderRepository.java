@@ -1,0 +1,46 @@
+package com.kanto_jobs.kanto_jobs.repository;
+
+import com.kanto_jobs.kanto_jobs.domain.PabiliOrder;
+import com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus;
+import com.kanto_jobs.kanto_jobs.domain.PartnerRider;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+public interface PabiliOrderRepository extends JpaRepository<PabiliOrder, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM PabiliOrder o WHERE o.id = :id")
+    Optional<PabiliOrder> findByIdForUpdate(@Param("id") Long id);
+
+    Page<PabiliOrder> findByClientIdOrderByCreatedAtDesc(Long clientId, Pageable p);
+
+    long countByClientIdAndStatus(Long clientId, PabiliOrderStatus status);
+
+    /** Row-locked: a payment submitted while we wait on the lock is re-evaluated by Postgres and drops out of the result. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<PabiliOrder> findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(Long riderId, PabiliOrderStatus status);
+
+    @Query("SELECT COUNT(o) FROM PabiliOrder o WHERE o.rider.id = :riderId AND o.status IN ("
+            + "com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.PENDING_PAYMENT, "
+            + "com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.BUYING, "
+            + "com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.DELIVERING)")
+    long countActiveForRider(@Param("riderId") Long riderId);
+
+    /** Atomic accept: only one caller can flip a still-open order; 0 rows means someone else won. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE PabiliOrder o SET o.rider = :rider, o.status = :next, o.riderAcceptedAt = :now, "
+            + "o.statusChangedAt = :now, o.paymentDeadline = :paymentDeadline "
+            + "WHERE o.id = :id AND o.rider IS NULL "
+            + "AND o.status = com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.SEARCHING_RIDER")
+    int claim(@Param("id") Long id, @Param("rider") PartnerRider rider, @Param("next") PabiliOrderStatus next,
+              @Param("paymentDeadline") LocalDateTime paymentDeadline, @Param("now") LocalDateTime now);
+}
