@@ -40,12 +40,14 @@ public class MerchantOrderService {
     private final UserRepository userRepo;
     private final BlockService blockService;
     private final NotificationService notifications;
+    private final RiderDispatchNotifier dispatch;
 
     // ---- client ----
 
     @Transactional
     public MerchantOrderDTO place(CreateMerchantOrderRequest req) {
         if (!settings.isMerchantsEnabled()) throw conflict("Merchant gigs are currently disabled");
+        requireRidersEnabled();
         Merchant merchant = merchantRepo.findWithProductsById(req.getMerchantId()).orElseThrow();
         requireOrderable(merchant);
         User client = currentUser.requireNonAdmin();
@@ -153,8 +155,10 @@ public class MerchantOrderService {
         }
         move(o, SEARCHING_RIDER);
         o.setSearchStartedAt(o.getStatusChangedAt());
+        o.setRingWidenedAt(null);
         notifyClient(o, owner(o), "Order accepted", merchantName(o) + " accepted your order. We're finding a rider.",
                 "order-searching:" + o.getId());
+        dispatch.dispatch(o);
         return toDto(orderRepo.save(o), currentUser.get());
     }
 
@@ -221,6 +225,7 @@ public class MerchantOrderService {
         MerchantOrderRiderReleaser.returnToSearch(o);
         notifyClient(o, user, "Finding a new rider", "Your rider dropped the order. We're finding another one.",
                 "order-dropped:" + id + ":" + o.getStatusChangedAt());
+        dispatch.dispatch(o);
         return toDto(orderRepo.save(o), user);
     }
 
@@ -348,6 +353,7 @@ public class MerchantOrderService {
                 .distanceEstimated(o.getDistanceEstimated()).deliveryFee(o.getDeliveryFee())
                 .totalPayable((o.getItemSubtotal() == null ? 0 : o.getItemSubtotal()) + fee)
                 .rider(riderView(o, viewer))
+                .dropoffLat(o.getDropoffLat()).dropoffLng(o.getDropoffLng())
                 .dropoffLabel(o.getDropoffLabel()).barangay(o.getBarangay()).city(o.getCity()).landmark(o.getLandmark())
                 .referenceNumber(o.getReferenceNumber()).proofUrl(o.getProofUrl())
                 .status(o.getStatus()).declineReason(o.getDeclineReason())
@@ -356,8 +362,17 @@ public class MerchantOrderService {
                 .paymentSubmittedAt(o.getPaymentSubmittedAt()).paymentConfirmedAt(o.getPaymentConfirmedAt())
                 .statusChangedAt(o.getStatusChangedAt()).deliveredAt(o.getDeliveredAt())
                 .flaggedAt(o.getFlaggedAt()).flagReason(o.getFlagReason()).notReceivedCount(o.getNotReceivedCount())
+                .riderLocation(riderLocation(o, viewer))
                 .createdAt(o.getCreatedAt()).updatedAt(o.getUpdatedAt())
                 .build();
+    }
+
+    private static RiderLocationDTO riderLocation(MerchantOrder o, User viewer) {
+        PartnerRider r = o.getRider();
+        if (r == null || viewer == null || r.getLastLat() == null || r.getLastLng() == null) return null;
+        if (!ACTIVE_WITH_RIDER.contains(o.getStatus())) return null;
+        boolean allowed = o.getClient().getId().equals(viewer.getId()) || owner(o).getId().equals(viewer.getId());
+        return allowed ? new RiderLocationDTO(r.getLastLat(), r.getLastLng(), r.getLocationUpdatedAt()) : null;
     }
 
     private static MerchantOrderDTO.RiderView riderView(MerchantOrder o, User viewer) {
@@ -370,6 +385,14 @@ public class MerchantOrderService {
     }
 
     // ---- helpers ----
+
+    static final Set<MerchantOrderStatus> ACTIVE_WITH_RIDER = EnumSet.of(PENDING_PAYMENT, PREPARING, READY_FOR_PICKUP, PICKED_UP);
+
+    private void requireRidersEnabled() {
+        if (!Boolean.TRUE.equals(settings.getOrCreate().getRidersEnabled())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Partner Riders are not available right now");
+        }
+    }
 
     private void move(MerchantOrder o, MerchantOrderStatus to) {
         OrderTransitions.require(OrderTransitions.MERCHANT, o.getStatus(), to);

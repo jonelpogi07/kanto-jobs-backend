@@ -50,6 +50,8 @@ public class PabiliOrderDTO {
     private LocalDateTime flaggedAt;
     private String flagReason;
     private Integer notReceivedCount;
+    /** Only for the order's client and the merchant owner while a rider is attached and the order is active. */
+    private RiderLocationDTO riderLocation;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

@@ -68,6 +68,8 @@ public class PabiliOrder {
     private PabiliOrderStatus status = PabiliOrderStatus.SEARCHING_RIDER;
 
     private LocalDateTime searchStartedAt;
+    /** Set by the dispatch sweep once the 2-5 km ring was pushed; cleared whenever the order re-enters SEARCHING_RIDER. */
+    private LocalDateTime ringWidenedAt;
     private LocalDateTime riderAcceptedAt;
     private LocalDateTime paymentDeadline;
     private LocalDateTime paymentSubmittedAt;

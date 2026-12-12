@@ -31,8 +31,9 @@ class MerchantOrderServiceTest {
     private final UserRepository userRepo = mock(UserRepository.class);
     private final BlockService blocks = mock(BlockService.class);
     private final NotificationService notifications = mock(NotificationService.class);
+    private final RiderDispatchNotifier dispatch = mock(RiderDispatchNotifier.class);
     private final MerchantOrderService service = new MerchantOrderService(orderRepo, pabiliRepo, merchantRepo, currentUser,
-        settings, calculator, riders, codPolicy, ledger, userRepo, blocks, notifications);
+        settings, calculator, riders, codPolicy, ledger, userRepo, blocks, notifications, dispatch);
 
     private final User owner = User.builder().id(5L).role(Role.USER).build();
     private final User client = User.builder().id(9L).role(Role.USER).firstName("Cy").lastName("Client").build();
@@ -399,7 +400,7 @@ class MerchantOrderServiceTest {
         order.setRider(rider);
         when(orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, MerchantOrderStatus.PENDING_PAYMENT))
             .thenReturn(List.of(order));
-        new MerchantOrderRiderReleaser(orderRepo, pabiliRepo).releasePrePayment(3L);
+        new MerchantOrderRiderReleaser(orderRepo, pabiliRepo, dispatch).releasePrePayment(3L);
         assertEquals(MerchantOrderStatus.SEARCHING_RIDER, order.getStatus());
         assertNull(order.getRider());
     }
@@ -414,7 +415,7 @@ class MerchantOrderServiceTest {
         order.setRider(rider);
         when(orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, MerchantOrderStatus.PENDING_PAYMENT))
             .thenReturn(List.of());
-        new MerchantOrderRiderReleaser(orderRepo, pabiliRepo).releasePrePayment(3L);
+        new MerchantOrderRiderReleaser(orderRepo, pabiliRepo, dispatch).releasePrePayment(3L);
         verify(orderRepo, never()).findById(any());
         verify(orderRepo, never()).save(any());
     }
@@ -437,5 +438,68 @@ class MerchantOrderServiceTest {
         stored(MerchantOrderStatus.PENDING_PAYMENT);
         as(owner);
         assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.ready(50L)).getStatusCode().value());
+    }
+
+    // ---- dispatch + rider location privacy ----
+
+    @Test
+    void ownerConfirmPushesToNearbyRidersAndResetsTheRing() {
+        stored(MerchantOrderStatus.PENDING_MERCHANT);
+        order.setMerchantDeadline(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusMinutes(5));
+        order.setRingWidenedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
+        as(owner);
+        service.confirm(50L);
+        assertNull(order.getRingWidenedAt());
+        verify(dispatch).dispatch(order);
+    }
+
+    @Test
+    void dropPushesTheReleasedOrderAgain() {
+        stored(MerchantOrderStatus.PENDING_PAYMENT);
+        withRider(rider);
+        service.drop(50L);
+        verify(dispatch).dispatch(order);
+    }
+
+    @Test
+    void placeIs403WhenRidersAreOff() {
+        placeSetup();
+        when(settings.getOrCreate()).thenReturn(SystemSettings.builder().ridersEnabled(false).build());
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> service.place(placeReq(RiderPaymentMethod.ONLINE_PAYMENT)));
+        assertEquals(403, e.getStatusCode().value());
+        assertEquals("Partner Riders are not available right now", e.getReason());
+    }
+
+    @Test
+    void riderLocationVisibleOnlyToClientAndOwnerWhileActive() {
+        rider.setLastLat(14.51);
+        rider.setLastLng(121.01);
+        rider.setLocationUpdatedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
+        order.setRider(rider);
+        for (MerchantOrderStatus st : List.of(MerchantOrderStatus.PENDING_PAYMENT, MerchantOrderStatus.PREPARING,
+                MerchantOrderStatus.READY_FOR_PICKUP, MerchantOrderStatus.PICKED_UP)) {
+            order.setStatus(st);
+            for (User ok : List.of(client, owner)) {
+                RiderLocationDTO loc = service.toDto(order, ok).getRiderLocation();
+                assertNotNull(loc, st + " for " + ok.getId());
+                assertEquals(14.51, loc.lat());
+            }
+            for (User no : List.of(stranger, riderUser)) assertNull(service.toDto(order, no).getRiderLocation());
+        }
+        for (MerchantOrderStatus st : List.of(MerchantOrderStatus.DELIVERED, MerchantOrderStatus.CANCELLED,
+                MerchantOrderStatus.EXPIRED, MerchantOrderStatus.REJECTED_BY_MERCHANT, MerchantOrderStatus.SEARCHING_RIDER)) {
+            order.setStatus(st);
+            assertNull(service.toDto(order, client).getRiderLocation(), st.name());
+            assertNull(service.toDto(order, owner).getRiderLocation(), st.name());
+        }
+    }
+
+    @Test
+    void dtoCarriesTheClientsDropoffPin() {
+        order.setDropoffLat(14.6);
+        order.setDropoffLng(121.2);
+        MerchantOrderDTO dto = service.toDto(order, client);
+        assertEquals(14.6, dto.getDropoffLat());
+        assertEquals(121.2, dto.getDropoffLng());
     }
 }

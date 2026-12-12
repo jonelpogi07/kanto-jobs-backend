@@ -33,11 +33,15 @@ public class PabiliOrderService {
     private final PartnerRiderService riders;
     private final CodPolicy codPolicy;
     private final NotificationService notifications;
+    private final RiderDispatchNotifier dispatch;
 
     // ---- client ----
 
     @Transactional
     public PabiliOrderDTO place(CreatePabiliOrderRequest req) {
+        if (!Boolean.TRUE.equals(settings.getOrCreate().getRidersEnabled())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Partner Riders are not available right now");
+        }
         User client = currentUser.requireNonAdmin();
         List<String> items = req.getItems() == null ? List.of()
                 : req.getItems().stream().filter(s -> s != null && !s.isBlank()).map(String::trim).toList();
@@ -64,6 +68,7 @@ public class PabiliOrderService {
                 .deliveryFee(quote.getDeliveryFee())
                 .status(SEARCHING_RIDER).statusChangedAt(now).searchStartedAt(now)
                 .build());
+        dispatch.dispatch(order);
         return toDto(order, client);
     }
 
@@ -143,6 +148,7 @@ public class PabiliOrderService {
         MerchantOrderRiderReleaser.returnToSearch(o);
         notifyClient(o, user, "Finding a new rider", "Your rider dropped the pabili. We're finding another one.",
                 "pabili-dropped:" + id + ":" + o.getStatusChangedAt());
+        dispatch.dispatch(o);
         return toDto(orderRepo.save(o), user);
     }
 
@@ -258,8 +264,17 @@ public class PabiliOrderService {
                 .paymentSubmittedAt(o.getPaymentSubmittedAt()).paymentConfirmedAt(o.getPaymentConfirmedAt())
                 .statusChangedAt(o.getStatusChangedAt()).deliveredAt(o.getDeliveredAt())
                 .flaggedAt(o.getFlaggedAt()).flagReason(o.getFlagReason()).notReceivedCount(o.getNotReceivedCount())
+                .riderLocation(riderLocation(o, viewer))
                 .createdAt(o.getCreatedAt()).updatedAt(o.getUpdatedAt())
                 .build();
+    }
+
+    private static RiderLocationDTO riderLocation(PabiliOrder o, User viewer) {
+        PartnerRider r = o.getRider();
+        if (r == null || viewer == null || r.getLastLat() == null || r.getLastLng() == null) return null;
+        if (!ACTIVE_WITH_RIDER.contains(o.getStatus())) return null;
+        return o.getClient().getId().equals(viewer.getId())
+                ? new RiderLocationDTO(r.getLastLat(), r.getLastLng(), r.getLocationUpdatedAt()) : null;
     }
 
     private static MerchantOrderDTO.RiderView riderView(PabiliOrder o, User viewer) {
@@ -272,6 +287,8 @@ public class PabiliOrderService {
     }
 
     // ---- helpers ----
+
+    static final java.util.Set<PabiliOrderStatus> ACTIVE_WITH_RIDER = java.util.EnumSet.of(PENDING_PAYMENT, BUYING, DELIVERING);
 
     private void move(PabiliOrder o, PabiliOrderStatus to) {
         OrderTransitions.require(OrderTransitions.PABILI, o.getStatus(), to);

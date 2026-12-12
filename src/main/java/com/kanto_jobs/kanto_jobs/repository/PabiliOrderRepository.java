@@ -35,6 +35,16 @@ public interface PabiliOrderRepository extends JpaRepository<PabiliOrder, Long> 
             + "com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.DELIVERING)")
     long countActiveForRider(@Param("riderId") Long riderId);
 
+    /** Open jobs whose pickup pin falls in the box; the feed service narrows by real distance. */
+    @Query("SELECT o FROM PabiliOrder o JOIN FETCH o.client "
+            + "WHERE o.status = com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.SEARCHING_RIDER AND o.rider IS NULL "
+            + "AND o.pickupLat BETWEEN :minLat AND :maxLat AND o.pickupLng BETWEEN :minLng AND :maxLng")
+    List<PabiliOrder> findSearchingInBox(@Param("minLat") double minLat, @Param("maxLat") double maxLat,
+                                         @Param("minLng") double minLng, @Param("maxLng") double maxLng);
+
+    @Query("SELECT o FROM PabiliOrder o WHERE o.rider.id = :riderId AND o.status IN :statuses ORDER BY o.statusChangedAt DESC")
+    List<PabiliOrder> findForRider(@Param("riderId") Long riderId, @Param("statuses") java.util.Collection<PabiliOrderStatus> statuses);
+
     /** Atomic accept: only one caller can flip a still-open order; 0 rows means someone else won. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE PabiliOrder o SET o.rider = :rider, o.status = :next, o.riderAcceptedAt = :now, "

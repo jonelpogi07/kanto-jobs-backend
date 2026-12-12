@@ -50,6 +50,17 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, Lo
             + "com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PICKED_UP)")
     long countActiveForRider(@Param("riderId") Long riderId);
 
+    /** Open jobs whose store pin falls in the box; the feed service narrows by real distance. */
+    @Query("SELECT o FROM MerchantOrder o JOIN FETCH o.merchant m JOIN FETCH m.owner JOIN FETCH o.client "
+            + "WHERE o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.SEARCHING_RIDER AND o.rider IS NULL "
+            + "AND m.lat BETWEEN :minLat AND :maxLat AND m.lng BETWEEN :minLng AND :maxLng")
+    List<MerchantOrder> findSearchingInBox(@Param("minLat") double minLat, @Param("maxLat") double maxLat,
+                                           @Param("minLng") double minLng, @Param("maxLng") double maxLng);
+
+    @Query("SELECT o FROM MerchantOrder o JOIN FETCH o.merchant WHERE o.rider.id = :riderId AND o.status IN :statuses "
+            + "ORDER BY o.statusChangedAt DESC")
+    List<MerchantOrder> findForRider(@Param("riderId") Long riderId, @Param("statuses") Collection<MerchantOrderStatus> statuses);
+
     /** Atomic accept: only one caller can flip a still-open order; 0 rows means someone else won. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE MerchantOrder o SET o.rider = :rider, o.status = :next, o.riderAcceptedAt = :now, "

@@ -29,6 +29,8 @@ public class MerchantOrderDTO {
     private Double merchantLat;
     private Double merchantLng;
     private RiderView rider;
+    private Double dropoffLat;
+    private Double dropoffLng;
     private String dropoffLabel;
     private String barangay;
     private String city;
@@ -48,6 +50,8 @@ public class MerchantOrderDTO {
     private LocalDateTime flaggedAt;
     private String flagReason;
     private Integer notReceivedCount;
+    /** Only for the order's client and the merchant owner while a rider is attached and the order is active. */
+    private RiderLocationDTO riderLocation;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 

@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 class MerchantOrderRiderReleaser implements RiderOrderReleaser {
     private final MerchantOrderRepository orderRepo;
     private final PabiliOrderRepository pabiliRepo;
+    private final RiderDispatchNotifier dispatch;
 
     @Override
     @Transactional
@@ -25,12 +26,12 @@ class MerchantOrderRiderReleaser implements RiderOrderReleaser {
         for (MerchantOrder o : orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(
                 riderId, MerchantOrderStatus.PENDING_PAYMENT)) {
             returnToSearch(o);
-            orderRepo.save(o);
+            dispatch.dispatch(orderRepo.save(o));
         }
         for (PabiliOrder o : pabiliRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(
                 riderId, PabiliOrderStatus.PENDING_PAYMENT)) {
             returnToSearch(o);
-            pabiliRepo.save(o);
+            dispatch.dispatch(pabiliRepo.save(o));
         }
     }
 
@@ -42,6 +43,7 @@ class MerchantOrderRiderReleaser implements RiderOrderReleaser {
         o.setRiderAcceptedAt(null);
         o.setPaymentDeadline(null);
         o.setSearchStartedAt(now);
+        o.setRingWidenedAt(null);
         o.setStatusChangedAt(now);
     }
 
@@ -54,6 +56,7 @@ class MerchantOrderRiderReleaser implements RiderOrderReleaser {
         o.setRiderAcceptedAt(null);
         o.setPaymentDeadline(null);
         o.setSearchStartedAt(now);
+        o.setRingWidenedAt(null);
         o.setStatusChangedAt(now);
     }
 }

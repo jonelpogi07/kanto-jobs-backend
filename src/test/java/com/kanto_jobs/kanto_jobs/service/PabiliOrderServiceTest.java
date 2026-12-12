@@ -27,8 +27,9 @@ class PabiliOrderServiceTest {
     private final PartnerRiderService riders = mock(PartnerRiderService.class);
     private final CodPolicy codPolicy = mock(CodPolicy.class);
     private final NotificationService notifications = mock(NotificationService.class);
+    private final RiderDispatchNotifier dispatch = mock(RiderDispatchNotifier.class);
     private final PabiliOrderService service = new PabiliOrderService(repo, merchantRepo, currentUser, settings,
-        calculator, riders, codPolicy, notifications);
+        calculator, riders, codPolicy, notifications, dispatch);
 
     private final User client = User.builder().id(9L).role(Role.USER).firstName("Cy").lastName("Client").build();
     private final User riderUser = User.builder().id(31L).role(Role.USER).firstName("Rey").build();
@@ -313,8 +314,55 @@ class PabiliOrderServiceTest {
         order.setRider(rider);
         when(repo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, PabiliOrderStatus.PENDING_PAYMENT))
             .thenReturn(List.of(order));
-        new MerchantOrderRiderReleaser(merchantRepo, repo).releasePrePayment(3L);
+        new MerchantOrderRiderReleaser(merchantRepo, repo, dispatch).releasePrePayment(3L);
         assertEquals(PabiliOrderStatus.SEARCHING_RIDER, order.getStatus());
         assertNull(order.getRider());
+    }
+
+    // ---- dispatch + rider location privacy ----
+
+    @Test
+    void placePushesToNearbyRiders() {
+        placeSetup();
+        service.place(placeReq(List.of("Biogesic"), RiderPaymentMethod.ONLINE_PAYMENT));
+        verify(dispatch).dispatch(any(PabiliOrder.class));
+    }
+
+    @Test
+    void placeIs403WhenRidersAreOff() {
+        placeSetup();
+        when(settings.getOrCreate()).thenReturn(SystemSettings.builder().ridersEnabled(false).build());
+        ResponseStatusException e = fail(() -> service.place(placeReq(List.of("Biogesic"), RiderPaymentMethod.ONLINE_PAYMENT)));
+        assertEquals(403, e.getStatusCode().value());
+        assertEquals("Partner Riders are not available right now", e.getReason());
+    }
+
+    @Test
+    void dropPushesTheReleasedOrderAgainAndResetsTheRing() {
+        stored(PabiliOrderStatus.PENDING_PAYMENT);
+        order.setRingWidenedAt(ManilaTime.now());
+        asRider();
+        service.drop(60L);
+        assertNull(order.getRingWidenedAt());
+        verify(dispatch).dispatch(order);
+    }
+
+    @Test
+    void riderLocationVisibleOnlyToClientWhileActive() {
+        rider.setLastLat(14.51);
+        rider.setLastLng(121.01);
+        order.setRider(rider);
+        User stranger = User.builder().id(77L).role(Role.USER).build();
+        for (PabiliOrderStatus st : List.of(PabiliOrderStatus.PENDING_PAYMENT, PabiliOrderStatus.BUYING, PabiliOrderStatus.DELIVERING)) {
+            order.setStatus(st);
+            assertNotNull(service.toDto(order, client).getRiderLocation(), st.name());
+            assertNull(service.toDto(order, stranger).getRiderLocation(), st.name());
+            assertNull(service.toDto(order, riderUser).getRiderLocation(), st.name());
+        }
+        for (PabiliOrderStatus st : List.of(PabiliOrderStatus.DELIVERED, PabiliOrderStatus.CANCELLED,
+                PabiliOrderStatus.EXPIRED, PabiliOrderStatus.SEARCHING_RIDER)) {
+            order.setStatus(st);
+            assertNull(service.toDto(order, client).getRiderLocation(), st.name());
+        }
     }
 }
