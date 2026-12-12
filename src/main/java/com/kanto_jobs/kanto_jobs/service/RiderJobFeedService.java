@@ -2,7 +2,6 @@ package com.kanto_jobs.kanto_jobs.service;
 
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.common.GeoUtil;
-import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.RiderJobDTO;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
@@ -12,10 +11,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.List;
 
 /** What a rider can take right now (merchant deliveries) and what they're already carrying. */
@@ -24,37 +21,34 @@ import java.util.List;
 public class RiderJobFeedService {
     private final MerchantOrderRepository merchantRepo;
     private final PartnerRiderService riders;
-    private final SystemSettingsService settings;
     private final CurrentUser currentUser;
 
-    /** Stores the rider's pin as their last location, then lists open jobs near it, nearest pickup first. */
+    /**
+     * Every open delivery, oldest first; nearest pickup first when the rider's pin is known (then stored as their last location).
+     * shortcut: no radius or exclusive-ring filter while there is one rider; restore the box/ring check (see git history) when riders multiply.
+     */
     @Transactional
-    public List<RiderJobDTO> available(double lat, double lng) {
-        GeoUtil.requireValidPin(lat, lng, true);
+    public List<RiderJobDTO> available(Double lat, Double lng) {
         User user = currentUser.requireNonAdmin();
         PartnerRider rider = riders.requireActiveRider(user);
         if (!Boolean.TRUE.equals(rider.getIsAvailable())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Turn on availability to see jobs");
         }
-        riders.updateLocation(lat, lng);
-        SystemSettings s = settings.getOrCreate();
-        LocalDateTime now = ManilaTime.now();
-        double radius = s.getRiderDispatchRadiusKm();
-        double dLat = radius / 111.0;
-        double dLng = radius / (111.0 * Math.cos(Math.toRadians(lat)));
-        double minLat = lat - dLat, maxLat = lat + dLat, minLng = lng - dLng, maxLng = lng + dLng;
+        boolean located = lat != null && lng != null;
+        if (located) {
+            GeoUtil.requireValidPin(lat, lng, true);
+            riders.updateLocation(lat, lng);
+        }
 
         List<RiderJobDTO> out = new ArrayList<>();
-        for (MerchantOrder o : merchantRepo.findSearchingInBox(minLat, maxLat, minLng, maxLng)) {
+        for (MerchantOrder o : merchantRepo.findSearching()) {
             Merchant m = o.getMerchant();
             if (m.getLat() == null || m.getLng() == null) continue;
             if (isOwn(user, o.getClient()) || isOwn(user, m.getOwner())) continue;
-            double d = GeoUtil.haversineKm(lat, lng, m.getLat(), m.getLng());
-            if (d <= ringKm(radius, o.getSearchStartedAt(), s.getRiderDispatchExclusiveMinutes(), now)) {
-                out.add(merchantJob(o, d));
-            }
+            // 0 km means "unknown" (rider's pin not sent); the app hides the distance then.
+            out.add(merchantJob(o, located ? GeoUtil.haversineKm(lat, lng, m.getLat(), m.getLng()) : 0));
         }
-        out.sort(Comparator.comparingDouble(RiderJobDTO::distanceToPickupKm));
+        out.sort(Comparator.comparingDouble(RiderJobDTO::distanceToPickupKm)); // stable: ties keep oldest-first
         return out;
     }
 
@@ -68,12 +62,6 @@ public class RiderJobFeedService {
             out.add(merchantJob(o, fromRider(rider, m.getLat(), m.getLng())));
         }
         return out;
-    }
-
-    /** Exclusive window: only the 2 km ring; afterwards the full dispatch radius. */
-    static double ringKm(double radius, LocalDateTime searchStartedAt, int exclusiveMinutes, LocalDateTime now) {
-        boolean exclusive = searchStartedAt != null && now.isBefore(searchStartedAt.plusMinutes(exclusiveMinutes));
-        return exclusive ? Math.min(RiderDispatchNotifier.EXCLUSIVE_RING_KM, radius) : radius;
     }
 
     private static boolean isOwn(User rider, User other) { return other != null && other.getId().equals(rider.getId()); }

@@ -14,7 +14,7 @@ public class RiderJobController {
     private final RiderJobFeedService feed;
 
     @GetMapping("/available")
-    public List<RiderJobDTO> available(@RequestParam double lat, @RequestParam double lng) { return feed.available(lat, lng); }
+    public List<RiderJobDTO> available(@RequestParam(required = false) Double lat, @RequestParam(required = false) Double lng) { return feed.available(lat, lng); }
 
     @GetMapping("/active")
     public List<RiderJobDTO> active() { return feed.active(); }

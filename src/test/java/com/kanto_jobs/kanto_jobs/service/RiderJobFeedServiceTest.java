@@ -18,9 +18,8 @@ import static org.mockito.Mockito.*;
 class RiderJobFeedServiceTest {
     private final MerchantOrderRepository merchantRepo = mock(MerchantOrderRepository.class);
     private final PartnerRiderService riders = mock(PartnerRiderService.class);
-    private final SystemSettingsService settings = mock(SystemSettingsService.class);
     private final CurrentUser currentUser = mock(CurrentUser.class);
-    private final RiderJobFeedService service = new RiderJobFeedService(merchantRepo, riders, settings, currentUser);
+    private final RiderJobFeedService service = new RiderJobFeedService(merchantRepo, riders, currentUser);
 
     // Rider stands at 14.5000, 121.0000. One degree of latitude is about 111 km.
     private static final double LAT = 14.5, LNG = 121.0;
@@ -33,7 +32,6 @@ class RiderJobFeedServiceTest {
     void setUp() {
         when(currentUser.requireNonAdmin()).thenReturn(riderUser);
         when(riders.requireActiveRider(riderUser)).thenReturn(rider);
-        when(settings.getOrCreate()).thenReturn(SystemSettings.builder().build());
     }
 
     private static double northKm(double km) { return LAT + km / 111.195; }
@@ -46,26 +44,34 @@ class RiderJobFeedServiceTest {
             .searchStartedAt(ManilaTime.now().minusMinutes(searchingMinutes)).build();
     }
 
-    private List<RiderJobDTO> feed(MerchantOrder m) {
-        when(merchantRepo.findSearchingInBox(anyDouble(), anyDouble(), anyDouble(), anyDouble()))
-            .thenReturn(m == null ? List.of() : List.of(m));
+    private List<RiderJobDTO> feed(MerchantOrder... orders) {
+        when(merchantRepo.findSearching()).thenReturn(List.of(orders));
         return service.available(LAT, LNG);
     }
 
     @Test
-    void threeKmOrderIsHiddenInTheExclusiveWindowThenShown() {
-        assertTrue(feed(deliveryAt(3, 1)).isEmpty());
-        assertEquals(1, feed(deliveryAt(3, 3)).size());
+    void farOrderIsShownRegardlessOfDistance() {
+        assertEquals(1, feed(deliveryAt(60, 0)).size());
     }
 
     @Test
-    void oneKmOrderIsVisibleImmediately() {
-        assertEquals(1, feed(deliveryAt(1, 0)).size());
+    void nearestPickupComesFirstWhenTheRiderIsLocated() {
+        MerchantOrder far = deliveryAt(8, 1);
+        MerchantOrder near = deliveryAt(1, 5);
+        near.setId(51L);
+        assertEquals(List.of(51L, 50L), feed(far, near).stream().map(RiderJobDTO::id).toList());
     }
 
     @Test
-    void sixKmOrderIsNeverShown() {
-        assertTrue(feed(deliveryAt(6, 30)).isEmpty());
+    void worksWithoutALocationAndKeepsOldestFirst() {
+        MerchantOrder oldest = deliveryAt(8, 9);
+        MerchantOrder newest = deliveryAt(1, 1);
+        newest.setId(51L);
+        when(merchantRepo.findSearching()).thenReturn(List.of(oldest, newest));
+        List<RiderJobDTO> jobs = service.available(null, null);
+        assertEquals(List.of(50L, 51L), jobs.stream().map(RiderJobDTO::id).toList());
+        assertEquals(0.0, jobs.get(0).distanceToPickupKm());
+        verify(riders, never()).updateLocation(anyDouble(), anyDouble());
     }
 
     @Test
@@ -79,7 +85,7 @@ class RiderJobFeedServiceTest {
 
     @Test
     void feedStoresTheRidersPinAsTheirLastLocation() {
-        feed(null);
+        feed();
         verify(riders).updateLocation(LAT, LNG);
     }
 
