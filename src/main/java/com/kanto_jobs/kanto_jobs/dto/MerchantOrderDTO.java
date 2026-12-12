@@ -50,6 +50,8 @@ public class MerchantOrderDTO {
     private LocalDateTime flaggedAt;
     private String flagReason;
     private Integer notReceivedCount;
+    /** The client has paid (or it is COD), so they can report a rider who goes quiet. */
+    private Boolean canReportRider;
     /** Only for the order's client and the merchant owner while a rider is attached and the order is active. */
     private RiderLocationDTO riderLocation;
     private LocalDateTime createdAt;

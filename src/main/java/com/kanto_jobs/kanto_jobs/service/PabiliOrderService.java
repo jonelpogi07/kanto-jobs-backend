@@ -264,6 +264,7 @@ public class PabiliOrderService {
                 .paymentSubmittedAt(o.getPaymentSubmittedAt()).paymentConfirmedAt(o.getPaymentConfirmedAt())
                 .statusChangedAt(o.getStatusChangedAt()).deliveredAt(o.getDeliveredAt())
                 .flaggedAt(o.getFlaggedAt()).flagReason(o.getFlagReason()).notReceivedCount(o.getNotReceivedCount())
+                .canReportRider(o.getPaymentSubmittedAt() != null || o.getPaymentMethod() == RiderPaymentMethod.COD)
                 .riderLocation(riderLocation(o, viewer))
                 .createdAt(o.getCreatedAt()).updatedAt(o.getUpdatedAt())
                 .build();

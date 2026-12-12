@@ -502,4 +502,15 @@ class MerchantOrderServiceTest {
         assertEquals(14.6, dto.getDropoffLat());
         assertEquals(121.2, dto.getDropoffLng());
     }
+
+    @Test
+    void canReportRiderOnlyOnceClientPaidOrOrderIsCod() {
+        order.setPaymentMethod(RiderPaymentMethod.ONLINE_PAYMENT);
+        assertFalse(service.toDto(order, client).getCanReportRider());
+        order.setPaymentSubmittedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
+        assertTrue(service.toDto(order, client).getCanReportRider());
+        order.setPaymentSubmittedAt(null);
+        order.setPaymentMethod(RiderPaymentMethod.COD);
+        assertTrue(service.toDto(order, client).getCanReportRider());
+    }
 }

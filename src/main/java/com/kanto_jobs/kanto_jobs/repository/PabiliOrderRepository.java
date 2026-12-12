@@ -53,4 +53,35 @@ public interface PabiliOrderRepository extends JpaRepository<PabiliOrder, Long> 
             + "AND o.status = com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.SEARCHING_RIDER")
     int claim(@Param("id") Long id, @Param("rider") PartnerRider rider, @Param("next") PabiliOrderStatus next,
               @Param("paymentDeadline") LocalDateTime paymentDeadline, @Param("now") LocalDateTime now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE PabiliOrder o SET o.status = com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.EXPIRED, o.statusChangedAt = :now, o.updatedAt = :now "
+            + "WHERE o.status = com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.SEARCHING_RIDER AND o.rider IS NULL AND o.searchStartedAt <= :cutoff")
+    int expireNoRider(@Param("cutoff") LocalDateTime cutoff, @Param("now") LocalDateTime now);
+
+    /** Row-locked so a payment or cancel racing the sweep drops out of the result instead of being overwritten. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM PabiliOrder o WHERE o.status = com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.PENDING_PAYMENT AND o.paymentSubmittedAt IS NULL "
+            + "AND o.paymentDeadline <= :now")
+    List<PabiliOrder> findUnpaidPastDeadlineForUpdate(@Param("now") LocalDateTime now);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM PabiliOrder o WHERE o.status = com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.SEARCHING_RIDER AND o.rider IS NULL "
+            + "AND o.ringWidenedAt IS NULL AND o.searchStartedAt <= :cutoff")
+    List<PabiliOrder> findRingDueForUpdate(@Param("cutoff") LocalDateTime cutoff);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE PabiliOrder o SET o.flaggedAt = :now, o.flagReason = :reason, o.updatedAt = :now "
+            + "WHERE o.status = com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.PENDING_PAYMENT AND o.paymentSubmittedAt IS NOT NULL "
+            + "AND o.paymentSubmittedAt <= :cutoff AND o.flaggedAt IS NULL")
+    int flagUnconfirmed(@Param("cutoff") LocalDateTime cutoff, @Param("now") LocalDateTime now, @Param("reason") String reason);
+
+    /** Paid (or COD) and in flight, but nothing has moved for too long. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE PabiliOrder o SET o.flaggedAt = :now, o.flagReason = :reason, o.updatedAt = :now "
+            + "WHERE o.status IN (com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.BUYING, com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.DELIVERING) "
+            + "AND o.statusChangedAt <= :cutoff AND o.flaggedAt IS NULL")
+    int flagStale(@Param("cutoff") LocalDateTime cutoff, @Param("now") LocalDateTime now, @Param("reason") String reason);
+
+    List<PabiliOrder> findTop100ByFlaggedAtIsNotNullOrderByFlaggedAtDesc();
 }

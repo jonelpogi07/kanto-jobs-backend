@@ -69,4 +69,41 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, Lo
             + "AND o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.SEARCHING_RIDER")
     int claim(@Param("id") Long id, @Param("rider") PartnerRider rider, @Param("next") MerchantOrderStatus next,
               @Param("paymentDeadline") LocalDateTime paymentDeadline, @Param("now") LocalDateTime now);
+
+    /** Sweep: status-guarded so a merchant answering at the same moment keeps their answer. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE MerchantOrder o SET o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.EXPIRED, o.statusChangedAt = :now, o.updatedAt = :now "
+            + "WHERE o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PENDING_MERCHANT AND o.merchantDeadline <= :now")
+    int expireMerchantSilent(@Param("now") LocalDateTime now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE MerchantOrder o SET o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.EXPIRED, o.statusChangedAt = :now, o.updatedAt = :now "
+            + "WHERE o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.SEARCHING_RIDER AND o.rider IS NULL AND o.searchStartedAt <= :cutoff")
+    int expireNoRider(@Param("cutoff") LocalDateTime cutoff, @Param("now") LocalDateTime now);
+
+    /** Row-locked so a payment or cancel racing the sweep drops out of the result instead of being overwritten. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM MerchantOrder o WHERE o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PENDING_PAYMENT AND o.paymentSubmittedAt IS NULL "
+            + "AND o.paymentDeadline <= :now")
+    List<MerchantOrder> findUnpaidPastDeadlineForUpdate(@Param("now") LocalDateTime now);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM MerchantOrder o WHERE o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.SEARCHING_RIDER AND o.rider IS NULL "
+            + "AND o.ringWidenedAt IS NULL AND o.searchStartedAt <= :cutoff")
+    List<MerchantOrder> findRingDueForUpdate(@Param("cutoff") LocalDateTime cutoff);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE MerchantOrder o SET o.flaggedAt = :now, o.flagReason = :reason, o.updatedAt = :now "
+            + "WHERE o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PENDING_PAYMENT AND o.paymentSubmittedAt IS NOT NULL "
+            + "AND o.paymentSubmittedAt <= :cutoff AND o.flaggedAt IS NULL")
+    int flagUnconfirmed(@Param("cutoff") LocalDateTime cutoff, @Param("now") LocalDateTime now, @Param("reason") String reason);
+
+    /** Paid (or COD) and in flight, but nothing has moved for too long. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE MerchantOrder o SET o.flaggedAt = :now, o.flagReason = :reason, o.updatedAt = :now "
+            + "WHERE o.status IN (com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PREPARING, com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.READY_FOR_PICKUP, com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PICKED_UP) "
+            + "AND o.statusChangedAt <= :cutoff AND o.flaggedAt IS NULL")
+    int flagStale(@Param("cutoff") LocalDateTime cutoff, @Param("now") LocalDateTime now, @Param("reason") String reason);
+
+    List<MerchantOrder> findTop100ByFlaggedAtIsNotNullOrderByFlaggedAtDesc();
 }
