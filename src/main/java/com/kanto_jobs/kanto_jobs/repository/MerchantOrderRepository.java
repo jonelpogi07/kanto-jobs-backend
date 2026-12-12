@@ -70,16 +70,16 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, Lo
     int claim(@Param("id") Long id, @Param("rider") PartnerRider rider, @Param("next") MerchantOrderStatus next,
               @Param("paymentDeadline") LocalDateTime paymentDeadline, @Param("now") LocalDateTime now);
 
-    /** Sweep: status-guarded so a merchant answering at the same moment keeps their answer. */
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE MerchantOrder o SET o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.EXPIRED, o.statusChangedAt = :now, o.updatedAt = :now "
-            + "WHERE o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PENDING_MERCHANT AND o.merchantDeadline <= :now")
-    int expireMerchantSilent(@Param("now") LocalDateTime now);
 
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE MerchantOrder o SET o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.EXPIRED, o.statusChangedAt = :now, o.updatedAt = :now "
-            + "WHERE o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.SEARCHING_RIDER AND o.rider IS NULL AND o.searchStartedAt <= :cutoff")
-    int expireNoRider(@Param("cutoff") LocalDateTime cutoff, @Param("now") LocalDateTime now);
+
+    /** Row-locked so a merchant answering at the same moment keeps their answer. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM MerchantOrder o WHERE o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PENDING_MERCHANT AND o.merchantDeadline <= :now")
+    List<MerchantOrder> findMerchantSilentForUpdate(@Param("now") LocalDateTime now);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM MerchantOrder o WHERE o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.SEARCHING_RIDER AND o.rider IS NULL AND o.searchStartedAt <= :cutoff")
+    List<MerchantOrder> findNoRiderForUpdate(@Param("cutoff") LocalDateTime cutoff);
 
     /** Row-locked so a payment or cancel racing the sweep drops out of the result instead of being overwritten. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -102,7 +102,7 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, Lo
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE MerchantOrder o SET o.flaggedAt = :now, o.flagReason = :reason, o.updatedAt = :now "
             + "WHERE o.status IN (com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PREPARING, com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.READY_FOR_PICKUP, com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PICKED_UP) "
-            + "AND o.statusChangedAt <= :cutoff AND o.flaggedAt IS NULL")
+            + "AND o.statusChangedAt <= :cutoff AND (o.flagReason IS NULL OR o.flagReason <> :reason)")
     int flagStale(@Param("cutoff") LocalDateTime cutoff, @Param("now") LocalDateTime now, @Param("reason") String reason);
 
     List<MerchantOrder> findTop100ByFlaggedAtIsNotNullOrderByFlaggedAtDesc();

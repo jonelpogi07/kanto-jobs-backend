@@ -49,23 +49,68 @@ class RiderOrderTimeoutServiceTest {
         assertTrue(Duration.between(expected, actual).abs().toSeconds() < 5, expected + " vs " + actual);
     }
 
-    @Test
-    void expireMerchantSilentUsesNowAsTheDeadlineBoundary() {
-        when(merchantRepo.expireMerchantSilent(any())).thenReturn(1);
-        assertEquals(1, service.expireMerchantSilent());
-        ArgumentCaptor<LocalDateTime> now = ArgumentCaptor.forClass(LocalDateTime.class);
-        verify(merchantRepo).expireMerchantSilent(now.capture());
-        assertNear(ManilaTime.now(), now.getValue());
+    private String linkOf(User to) {
+        ArgumentCaptor<String> link = ArgumentCaptor.forClass(String.class);
+        verify(notifications).notify(eq(to), any(), eq(NotificationType.ORDER), any(), any(), link.capture(), any());
+        return link.getValue();
     }
 
     @Test
-    void expireNoRiderCutoffIsSearchWindowAgoForBothTypes() {
-        service.expireNoRider();
+    void expireMerchantSilentExpiresAndNotifiesClientAndStoreOnce() {
+        MerchantOrder m = MerchantOrder.builder().id(50L).merchant(merchant).client(client)
+            .status(MerchantOrderStatus.PENDING_MERCHANT).merchantDeadline(ManilaTime.now().minusSeconds(1)).build();
+        when(merchantRepo.findMerchantSilentForUpdate(any()))
+            .thenAnswer(i -> m.getStatus() == MerchantOrderStatus.PENDING_MERCHANT ? List.of(m) : List.of());
+        assertEquals(1, service.expireMerchantSilent());
+        assertEquals(0, service.expireMerchantSilent());
+        assertEquals(MerchantOrderStatus.EXPIRED, m.getStatus());
+        assertNotNull(m.getStatusChangedAt());
+        assertEquals("/orders/50", linkOf(client));
+        assertEquals("/merchant-orders", linkOf(merchant.getOwner()));
+        verify(notifications, times(2)).notify(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void expireNoRiderExpiresBothTypesWithRightLinksAndCutoff() {
+        MerchantOrder m = MerchantOrder.builder().id(50L).merchant(merchant).client(client)
+            .status(MerchantOrderStatus.SEARCHING_RIDER).build();
+        PabiliOrder p = PabiliOrder.builder().id(60L).client(client).status(PabiliOrderStatus.SEARCHING_RIDER).build();
+        when(merchantRepo.findNoRiderForUpdate(any()))
+            .thenAnswer(i -> m.getStatus() == MerchantOrderStatus.SEARCHING_RIDER ? List.of(m) : List.of());
+        when(pabiliRepo.findNoRiderForUpdate(any()))
+            .thenAnswer(i -> p.getStatus() == PabiliOrderStatus.SEARCHING_RIDER ? List.of(p) : List.of());
+        assertEquals(2, service.expireNoRider());
+        assertEquals(0, service.expireNoRider());
+        assertEquals(MerchantOrderStatus.EXPIRED, m.getStatus());
+        assertEquals(PabiliOrderStatus.EXPIRED, p.getStatus());
+        ArgumentCaptor<String> link = ArgumentCaptor.forClass(String.class);
+        verify(notifications, times(2)).notify(eq(client), any(), any(), any(), any(), link.capture(), any());
+        assertEquals(List.of("/orders/50", "/pabili/60"), link.getAllValues());
         ArgumentCaptor<LocalDateTime> cutoff = ArgumentCaptor.forClass(LocalDateTime.class);
-        ArgumentCaptor<LocalDateTime> now = ArgumentCaptor.forClass(LocalDateTime.class);
-        verify(merchantRepo).expireNoRider(cutoff.capture(), now.capture());
-        assertEquals(now.getValue().minusMinutes(20), cutoff.getValue());
-        verify(pabiliRepo).expireNoRider(eq(cutoff.getValue()), eq(now.getValue()));
+        verify(merchantRepo, times(2)).findNoRiderForUpdate(cutoff.capture());
+        assertNear(ManilaTime.now().minusMinutes(20), cutoff.getValue());
+    }
+
+    @Test
+    void flagStaleGuardAllowsOverwritingEarlierNotConfirmingFlag() throws Exception {
+        for (Class<?> repo : List.of(MerchantOrderRepository.class, PabiliOrderRepository.class)) {
+            String q = repo.getMethod("flagStale", LocalDateTime.class, LocalDateTime.class, String.class)
+                .getAnnotation(org.springframework.data.jpa.repository.Query.class).value();
+            assertTrue(q.contains("(o.flagReason IS NULL OR o.flagReason <> :reason)"), q);
+            assertFalse(q.contains("flaggedAt IS NULL"), q);
+        }
+    }
+
+    @Test
+    void failingRuleDoesNotStopTheNextOne() {
+        RiderOrderTimeoutService rules = mock(RiderOrderTimeoutService.class);
+        when(rules.expireMerchantSilent()).thenThrow(new IllegalStateException("boom"));
+        new RiderOrderSweeper(rules).sweep();
+        verify(rules).releaseUnpaid();
+        verify(rules).expireNoRider();
+        verify(rules).widenRing();
+        verify(rules).flagUnconfirmed();
+        verify(rules).flagStale();
     }
 
     @Test
@@ -113,6 +158,9 @@ class RiderOrderTimeoutServiceTest {
         verify(dispatch, times(1)).dispatch(m);
         verify(dispatch, times(1)).dispatch(p);
         verify(notifications, times(4)).notify(any(), any(), eq(NotificationType.ORDER), any(), any(), any(), any());
+        ArgumentCaptor<String> link = ArgumentCaptor.forClass(String.class);
+        verify(notifications, times(2)).notify(eq(client), any(), any(), any(), any(), link.capture(), any());
+        assertEquals(List.of("/orders/50", "/pabili/60"), link.getAllValues());
     }
 
     @Test
@@ -138,12 +186,12 @@ class RiderOrderTimeoutServiceTest {
 
     @Test
     void sweepWithNothingDueTouchesNothingAndNeverConfirmsPayment() {
-        service.sweep();
-        service.sweep();
+        var sweeper = new RiderOrderSweeper(service);
+        sweeper.sweep();
+        sweeper.sweep();
         verify(merchantRepo, never()).save(any());
         verify(pabiliRepo, never()).save(any());
         verifyNoInteractions(dispatch, notifications);
-        verify(merchantRepo, times(2)).expireMerchantSilent(any());
         verify(merchantRepo, times(2)).flagStale(any(), any(), eq("RIDER_STALE"));
     }
 }

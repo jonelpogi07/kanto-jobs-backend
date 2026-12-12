@@ -7,7 +7,6 @@ import com.kanto_jobs.kanto_jobs.dto.FlaggedRiderOrdersDTO;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
 import com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,29 +30,52 @@ public class RiderOrderTimeoutService {
     private final PabiliOrderService pabiliOrders;
     private final CurrentUser currentUser;
 
-    @Scheduled(fixedDelay = 60_000)
-    @Transactional
-    public void sweep() {
-        expireMerchantSilent();
-        releaseUnpaid();
-        expireNoRider();
-        widenRing();
-        flagUnconfirmed();
-        flagStale();
-    }
-
-    /** PENDING_MERCHANT past the store's deadline -> EXPIRED. */
+    /** PENDING_MERCHANT past the store's deadline -> EXPIRED; tells the client and the store. */
     @Transactional
     public int expireMerchantSilent() {
-        return merchantRepo.expireMerchantSilent(ManilaTime.now());
+        int n = 0;
+        for (MerchantOrder o : merchantRepo.findMerchantSilentForUpdate(ManilaTime.now())) {
+            OrderTransitions.require(OrderTransitions.MERCHANT, o.getStatus(), MerchantOrderStatus.EXPIRED);
+            o.setStatus(MerchantOrderStatus.EXPIRED);
+            o.setStatusChangedAt(ManilaTime.now());
+            merchantRepo.save(o);
+            String name = o.getMerchant().getName() == null || o.getMerchant().getName().isBlank() ? "The store" : o.getMerchant().getName();
+            notifications.notify(o.getClient(), null, NotificationType.ORDER, "Order expired",
+                    name + " didn't respond in time, so your order expired.", "/orders/" + o.getId(), "order-expired:" + o.getId());
+            notifications.notify(o.getMerchant().getOwner(), null, NotificationType.ORDER, "Order expired",
+                    "Order #" + o.getId() + " expired because you didn't respond in time.", "/merchant-orders", "order-expired-store:" + o.getId());
+            n++;
+        }
+        return n;
     }
 
-    /** SEARCHING_RIDER past the search window -> EXPIRED. */
+    /** SEARCHING_RIDER past the search window -> EXPIRED; tells the client. */
     @Transactional
     public int expireNoRider() {
-        var now = ManilaTime.now();
-        var cutoff = now.minusMinutes(settings.getOrCreate().getRiderSearchMinutes());
-        return merchantRepo.expireNoRider(cutoff, now) + pabiliRepo.expireNoRider(cutoff, now);
+        var cutoff = ManilaTime.now().minusMinutes(settings.getOrCreate().getRiderSearchMinutes());
+        int n = 0;
+        for (MerchantOrder o : merchantRepo.findNoRiderForUpdate(cutoff)) {
+            OrderTransitions.require(OrderTransitions.MERCHANT, o.getStatus(), MerchantOrderStatus.EXPIRED);
+            o.setStatus(MerchantOrderStatus.EXPIRED);
+            o.setStatusChangedAt(ManilaTime.now());
+            merchantRepo.save(o);
+            noRider(o.getClient(), "/orders/" + o.getId(), "order-expired:" + o.getId());
+            n++;
+        }
+        for (PabiliOrder o : pabiliRepo.findNoRiderForUpdate(cutoff)) {
+            OrderTransitions.require(OrderTransitions.PABILI, o.getStatus(), PabiliOrderStatus.EXPIRED);
+            o.setStatus(PabiliOrderStatus.EXPIRED);
+            o.setStatusChangedAt(ManilaTime.now());
+            pabiliRepo.save(o);
+            noRider(o.getClient(), "/pabili/" + o.getId(), "pabili-expired:" + o.getId());
+            n++;
+        }
+        return n;
+    }
+
+    private void noRider(User client, String link, String key) {
+        notifications.notify(client, null, NotificationType.ORDER, "Order expired",
+                "We couldn't find a rider in time, so your order expired.", link, key);
     }
 
     /** Rider accepted but the client never paid in the window: back to search, rider cleared, riders pushed again. */
@@ -72,7 +94,7 @@ public class RiderOrderTimeoutService {
             PartnerRider rider = o.getRider();
             MerchantOrderRiderReleaser.returnToSearch(o);
             dispatch.dispatch(pabiliRepo.save(o));
-            released(o.getClient(), rider, "order-released:pabili:" + o.getId() + ":" + o.getStatusChangedAt(), "/orders/" + o.getId());
+            released(o.getClient(), rider, "order-released:pabili:" + o.getId() + ":" + o.getStatusChangedAt(), "/pabili/" + o.getId());
             n++;
         }
         return n;
