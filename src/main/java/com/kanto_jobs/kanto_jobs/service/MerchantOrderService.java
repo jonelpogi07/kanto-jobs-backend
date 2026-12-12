@@ -29,7 +29,6 @@ import static com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.*;
 @RequiredArgsConstructor
 public class MerchantOrderService {
     private final MerchantOrderRepository orderRepo;
-    private final PabiliOrderRepository pabiliOrderRepo;
     private final MerchantRepository merchantRepo;
     private final CurrentUser currentUser;
     private final SystemSettingsService settings;
@@ -193,8 +192,7 @@ public class MerchantOrderService {
         }
         SystemSettings s = settings.getOrCreate();
         // shortcut: count-then-claim can let one rider's two simultaneous accepts both pass; a per-rider lock if that matters.
-        if (orderRepo.countActiveForRider(rider.getId()) + pabiliOrderRepo.countActiveForRider(rider.getId())
-                >= s.getRiderMaxActiveOrders()) {
+        if (orderRepo.countActiveForRider(rider.getId()) >= s.getRiderMaxActiveOrders()) {
             throw conflict("Finish your current order before taking another");
         }
         boolean cod = o.getPaymentMethod() == RiderPaymentMethod.COD;

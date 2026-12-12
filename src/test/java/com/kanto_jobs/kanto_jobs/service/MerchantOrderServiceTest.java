@@ -20,7 +20,6 @@ import static org.mockito.Mockito.*;
 
 class MerchantOrderServiceTest {
     private final MerchantOrderRepository orderRepo = mock(MerchantOrderRepository.class);
-    private final com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository pabiliRepo = mock(com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository.class);
     private final MerchantRepository merchantRepo = mock(MerchantRepository.class);
     private final CurrentUser currentUser = mock(CurrentUser.class);
     private final SystemSettingsService settings = mock(SystemSettingsService.class);
@@ -32,7 +31,7 @@ class MerchantOrderServiceTest {
     private final BlockService blocks = mock(BlockService.class);
     private final NotificationService notifications = mock(NotificationService.class);
     private final RiderDispatchNotifier dispatch = mock(RiderDispatchNotifier.class);
-    private final MerchantOrderService service = new MerchantOrderService(orderRepo, pabiliRepo, merchantRepo, currentUser,
+    private final MerchantOrderService service = new MerchantOrderService(orderRepo, merchantRepo, currentUser,
         settings, calculator, riders, codPolicy, ledger, userRepo, blocks, notifications, dispatch);
 
     private final User owner = User.builder().id(5L).role(Role.USER).build();
@@ -249,15 +248,6 @@ class MerchantOrderServiceTest {
     }
 
     @Test
-    void riderHoldingAPabiliCannotAcceptADelivery() {
-        stored(MerchantOrderStatus.SEARCHING_RIDER);
-        withRider(null);
-        when(pabiliRepo.countActiveForRider(3L)).thenReturn(1L);
-        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.accept(50L)).getStatusCode().value());
-        verify(orderRepo, never()).claim(any(), any(), any(), any(), any());
-    }
-
-    @Test
     void riderAtTheActiveLimitCannotAccept() {
         stored(MerchantOrderStatus.SEARCHING_RIDER);
         withRider(null);
@@ -410,7 +400,7 @@ class MerchantOrderServiceTest {
         order.setRider(rider);
         when(orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, MerchantOrderStatus.PENDING_PAYMENT))
             .thenReturn(List.of(order));
-        new RiderOrderReleaserImpl(orderRepo, pabiliRepo, dispatch).releasePrePayment(3L);
+        new RiderOrderReleaserImpl(orderRepo, dispatch).releasePrePayment(3L);
         assertEquals(MerchantOrderStatus.SEARCHING_RIDER, order.getStatus());
         assertNull(order.getRider());
     }
@@ -425,7 +415,7 @@ class MerchantOrderServiceTest {
         order.setRider(rider);
         when(orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, MerchantOrderStatus.PENDING_PAYMENT))
             .thenReturn(List.of());
-        new RiderOrderReleaserImpl(orderRepo, pabiliRepo, dispatch).releasePrePayment(3L);
+        new RiderOrderReleaserImpl(orderRepo, dispatch).releasePrePayment(3L);
         verify(orderRepo, never()).findById(any());
         verify(orderRepo, never()).save(any());
     }

@@ -177,7 +177,7 @@ public class ChatController {
             threads.add(t);
         }
 
-        // Delivery / Pabili order threads: the client and their rider
+        // Delivery order threads: the client and their rider
         for (com.kanto_jobs.kanto_jobs.service.OrderChatService.OrderThread ot : orderChat.forUser(u.getId())) {
             User other = ot.other(u.getId());
             if (other == null) continue;
@@ -424,8 +424,7 @@ public class ChatController {
     }
 
     private static boolean isOrderThread(Long threadId) {
-        return com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isDeliveryThread(threadId)
-            || com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isPabiliThread(threadId);
+        return com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isDeliveryThread(threadId);
     }
 
     private boolean isScreeningLockedForPoster(JobPost job, User user) {

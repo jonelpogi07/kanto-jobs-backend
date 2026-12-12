@@ -1,12 +1,10 @@
 package com.kanto_jobs.kanto_jobs.service;
 
 import com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus;
-import com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus;
 import com.kanto_jobs.kanto_jobs.domain.SystemSettings;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.dto.CodStatusDTO;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
-import com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -16,13 +14,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
 public class CodPolicy {
     private final MerchantOrderRepository merchantOrderRepo;
-    private final PabiliOrderRepository pabiliOrderRepo;
     private final SystemSettingsService settings;
 
     /** Computed, never stored, so it can't drift. */
     int deliveredCount(User client) {
-        return (int) (merchantOrderRepo.countByClientIdAndStatus(client.getId(), MerchantOrderStatus.DELIVERED)
-            + pabiliOrderRepo.countByClientIdAndStatus(client.getId(), PabiliOrderStatus.DELIVERED));
+        return (int) merchantOrderRepo.countByClientIdAndStatus(client.getId(), MerchantOrderStatus.DELIVERED);
     }
 
     public static String capMessage(int max) {

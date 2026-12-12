@@ -29,9 +29,6 @@ public class AccountDeletionService {
         MerchantOrderStatus.PENDING_MERCHANT, MerchantOrderStatus.SEARCHING_RIDER,
         MerchantOrderStatus.PENDING_PAYMENT, MerchantOrderStatus.PREPARING,
         MerchantOrderStatus.READY_FOR_PICKUP, MerchantOrderStatus.PICKED_UP);
-    private static final List<PabiliOrderStatus> ACTIVE_PABILI_STATUSES = List.of(
-        PabiliOrderStatus.SEARCHING_RIDER, PabiliOrderStatus.PENDING_PAYMENT,
-        PabiliOrderStatus.BUYING, PabiliOrderStatus.DELIVERING);
     private static final List<StayStatus> ACTIVE_STAY_STATUSES = List.of(StayStatus.CONFIRMED, StayStatus.CHECKED_IN);
     private static final List<ReportStatus> OPEN_REPORT_STATUSES = List.of(ReportStatus.PENDING, ReportStatus.APPEALED);
 
@@ -51,7 +48,6 @@ public class AccountDeletionService {
     private final PropertyRepository propertyRepo;
     private final GigsterServiceRepository gigsterServiceRepo;
     private final TricycleDriverRepository driverRepo;
-    private final PabiliOrderRepository pabiliOrderRepo;
 
     @Transactional
     public void delete(User u, String password, boolean forfeitGigCoins) {
@@ -69,8 +65,7 @@ public class AccountDeletionService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "You have an active gig. Finish or cancel it before deleting your account.");
         }
-        if (merchantOrderRepo.existsActiveForUser(u.getId(), ACTIVE_ORDER_STATUSES)
-                || pabiliOrderRepo.existsActiveForUser(u.getId(), ACTIVE_PABILI_STATUSES)) {
+        if (merchantOrderRepo.existsActiveForUser(u.getId(), ACTIVE_ORDER_STATUSES)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "You have an active order. Wait for it to be delivered or cancel it first.");
         }

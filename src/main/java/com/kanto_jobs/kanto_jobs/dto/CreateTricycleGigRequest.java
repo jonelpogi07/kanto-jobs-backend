@@ -13,7 +13,7 @@ import java.util.List;
 @Getter
 @Setter
 public class CreateTricycleGigRequest {
-    /** A string, not the enum, so retired modes (PABILI, PADELIVER) get a clear 400 instead of a parse error. */
+    /** A string, not the enum, so retired modes get a clear 400 instead of a parse error. */
     @NotBlank private String mode;
     @Size(max = 120) private String title;
     @NotBlank @Size(max = 2000) private String description;

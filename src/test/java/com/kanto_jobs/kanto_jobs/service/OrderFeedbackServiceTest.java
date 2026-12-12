@@ -21,12 +21,11 @@ import static org.mockito.Mockito.*;
 
 class OrderFeedbackServiceTest {
     private final MerchantOrderRepository merchantRepo = mock(MerchantOrderRepository.class);
-    private final PabiliOrderRepository pabiliRepo = mock(PabiliOrderRepository.class);
     private final ReviewRepository reviewRepo = mock(ReviewRepository.class);
     private final UserRepository userRepo = mock(UserRepository.class);
     private final ReportRepository reportRepo = mock(ReportRepository.class);
     private final CurrentUser currentUser = mock(CurrentUser.class);
-    private final OrderFeedbackService service = new OrderFeedbackService(merchantRepo, pabiliRepo, reviewRepo,
+    private final OrderFeedbackService service = new OrderFeedbackService(merchantRepo, reviewRepo,
             userRepo, reportRepo, mock(ChatMessageRepository.class), currentUser, new ReportService(reportRepo, userRepo,
             mock(JobPostRepository.class), mock(ApplicationRepository.class), mock(ChatMessageRepository.class),
             mock(ChatNotificationService.class), mock(MerchantRepository.class), mock(ServiceProviderRepository.class),
@@ -59,7 +58,7 @@ class OrderFeedbackServiceTest {
 
     @Test
     void ratingBeforeDeliveredIs409() {
-        assertEquals(HttpStatus.CONFLICT.value(), status(() -> service.rateRider(false, 5L, rating(5))));
+        assertEquals(HttpStatus.CONFLICT.value(), status(() -> service.rateRider(5L, rating(5))));
     }
 
     @Test
@@ -67,7 +66,7 @@ class OrderFeedbackServiceTest {
         order.setStatus(MerchantOrderStatus.DELIVERED);
         when(reviewRepo.findByRevieweeId(2L)).thenReturn(List.of(
                 Review.builder().rating(4).build(), Review.builder().rating(5).build()));
-        service.rateRider(false, 5L, rating(5));
+        service.rateRider(5L, rating(5));
         ArgumentCaptor<Review> saved = ArgumentCaptor.forClass(Review.class);
         verify(reviewRepo).save(saved.capture());
         assertEquals(Review.WorkType.MERCHANT_DELIVERY, saved.getValue().getWorkType());
@@ -76,24 +75,24 @@ class OrderFeedbackServiceTest {
         assertEquals(2, riderUser.getRatingCount());
 
         when(reviewRepo.existsByReviewerIdAndWorkTypeAndWorkId(1L, Review.WorkType.MERCHANT_DELIVERY, 5L)).thenReturn(true);
-        assertEquals(HttpStatus.CONFLICT.value(), status(() -> service.rateRider(false, 5L, rating(5))));
+        assertEquals(HttpStatus.CONFLICT.value(), status(() -> service.rateRider(5L, rating(5))));
     }
 
     @Test
     void notTheClientGets404() {
         when(currentUser.requireNonAdmin()).thenReturn(User.builder().id(9L).build());
-        assertEquals(HttpStatus.NOT_FOUND.value(), status(() -> service.reportRider(false, 5L, report())));
+        assertEquals(HttpStatus.NOT_FOUND.value(), status(() -> service.reportRider(5L, report())));
     }
 
     @Test
     void reportBeforePaymentOnOnlineOrderIs409() {
-        assertEquals(HttpStatus.CONFLICT.value(), status(() -> service.reportRider(false, 5L, report())));
+        assertEquals(HttpStatus.CONFLICT.value(), status(() -> service.reportRider(5L, report())));
     }
 
     @Test
     void reportAfterPaymentTargetsTheRiderAndCodNeedsNoPayment() {
         order.setPaymentSubmittedAt(LocalDateTime.now());
-        service.reportRider(false, 5L, report());
+        service.reportRider(5L, report());
         ArgumentCaptor<Report> saved = ArgumentCaptor.forClass(Report.class);
         verify(reportRepo).save(saved.capture());
         assertEquals("MERCHANT_ORDER", saved.getValue().getTargetKind());
@@ -102,13 +101,13 @@ class OrderFeedbackServiceTest {
 
         order.setPaymentSubmittedAt(null);
         order.setPaymentMethod(RiderPaymentMethod.COD);
-        assertDoesNotThrow(() -> service.reportRider(false, 5L, report()));
+        assertDoesNotThrow(() -> service.reportRider(5L, report()));
     }
 
     @Test
     void reportWithoutARiderIs409() {
         order.setPaymentMethod(RiderPaymentMethod.COD);
         order.setRider(null);
-        assertEquals(HttpStatus.CONFLICT.value(), status(() -> service.reportRider(false, 5L, report())));
+        assertEquals(HttpStatus.CONFLICT.value(), status(() -> service.reportRider(5L, report())));
     }
 }

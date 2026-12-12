@@ -38,22 +38,4 @@ class OrderTransitionsTest {
             () -> OrderTransitions.require(OrderTransitions.MERCHANT, PENDING_MERCHANT, PREPARING));
         assertEquals("This order can't move from PENDING_MERCHANT to PREPARING", e.getReason());
     }
-
-    @Test
-    void pabiliMapFollowsTheSpec() {
-        var P = com.kanto_jobs.kanto_jobs.domain.PabiliOrderStatus.class;
-        var allowed = java.util.Set.of("SEARCHING_RIDER>PENDING_PAYMENT", "SEARCHING_RIDER>BUYING", "SEARCHING_RIDER>EXPIRED",
-            "SEARCHING_RIDER>CANCELLED", "PENDING_PAYMENT>BUYING", "PENDING_PAYMENT>SEARCHING_RIDER",
-            "PENDING_PAYMENT>CANCELLED", "BUYING>DELIVERING", "DELIVERING>DELIVERED");
-        for (var from : P.getEnumConstants()) {
-            for (var to : P.getEnumConstants()) {
-                if (allowed.contains(from + ">" + to)) {
-                    assertDoesNotThrow(() -> OrderTransitions.require(OrderTransitions.PABILI, from, to));
-                } else {
-                    assertEquals(409, assertThrows(ResponseStatusException.class,
-                        () -> OrderTransitions.require(OrderTransitions.PABILI, from, to)).getStatusCode().value(), from + ">" + to);
-                }
-            }
-        }
-    }
 }

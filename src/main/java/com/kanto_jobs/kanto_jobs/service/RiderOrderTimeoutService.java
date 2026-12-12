@@ -5,13 +5,12 @@ import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.FlaggedRiderOrdersDTO;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
-import com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Deadline and stale-order sweep for Delivery and Pabili orders. Selection only: transitions reuse the order services'
+ * Deadline and stale-order sweep for Delivery orders. Selection only: transitions reuse the order services'
  * helpers, and every write is a status-guarded UPDATE or runs on a row-locked candidate, so a user acting at the same
  * moment is never overwritten. Each rule is idempotent.
  */
@@ -22,12 +21,10 @@ public class RiderOrderTimeoutService {
     public static final String RIDER_STALE = "RIDER_STALE";
 
     private final MerchantOrderRepository merchantRepo;
-    private final PabiliOrderRepository pabiliRepo;
     private final SystemSettingsService settings;
     private final RiderDispatchNotifier dispatch;
     private final NotificationService notifications;
     private final MerchantOrderService merchantOrders;
-    private final PabiliOrderService pabiliOrders;
     private final CurrentUser currentUser;
 
     /** PENDING_MERCHANT past the store's deadline -> EXPIRED; tells the client and the store. */
@@ -62,14 +59,6 @@ public class RiderOrderTimeoutService {
             noRider(o.getClient(), "/orders/" + o.getId(), "order-expired:" + o.getId());
             n++;
         }
-        for (PabiliOrder o : pabiliRepo.findNoRiderForUpdate(cutoff)) {
-            OrderTransitions.require(OrderTransitions.PABILI, o.getStatus(), PabiliOrderStatus.EXPIRED);
-            o.setStatus(PabiliOrderStatus.EXPIRED);
-            o.setStatusChangedAt(ManilaTime.now());
-            pabiliRepo.save(o);
-            noRider(o.getClient(), "/pabili/" + o.getId(), "pabili-expired:" + o.getId());
-            n++;
-        }
         return n;
     }
 
@@ -90,13 +79,6 @@ public class RiderOrderTimeoutService {
             released(o.getClient(), rider, "order-released:merchant:" + o.getId() + ":" + o.getStatusChangedAt(), "/orders/" + o.getId());
             n++;
         }
-        for (PabiliOrder o : pabiliRepo.findUnpaidPastDeadlineForUpdate(now)) {
-            PartnerRider rider = o.getRider();
-            RiderOrderReleaserImpl.returnToSearch(o);
-            dispatch.dispatch(pabiliRepo.save(o));
-            released(o.getClient(), rider, "order-released:pabili:" + o.getId() + ":" + o.getStatusChangedAt(), "/pabili/" + o.getId());
-            n++;
-        }
         return n;
     }
 
@@ -113,12 +95,6 @@ public class RiderOrderTimeoutService {
             merchantRepo.save(o);
             n++;
         }
-        for (PabiliOrder o : pabiliRepo.findRingDueForUpdate(cutoff)) {
-            dispatch.dispatchRing(o, s.getRiderDispatchRadiusKm());
-            o.setRingWidenedAt(now);
-            pabiliRepo.save(o);
-            n++;
-        }
         return n;
     }
 
@@ -127,8 +103,7 @@ public class RiderOrderTimeoutService {
     public int flagUnconfirmed() {
         var now = ManilaTime.now();
         var cutoff = now.minusMinutes(settings.getOrCreate().getRiderConfirmMinutes());
-        return merchantRepo.flagUnconfirmed(cutoff, now, RIDER_NOT_CONFIRMING)
-                + pabiliRepo.flagUnconfirmed(cutoff, now, RIDER_NOT_CONFIRMING);
+        return merchantRepo.flagUnconfirmed(cutoff, now, RIDER_NOT_CONFIRMING);
     }
 
     /** Paid (or COD) and in flight with no status change for too long. */
@@ -136,15 +111,14 @@ public class RiderOrderTimeoutService {
     public int flagStale() {
         var now = ManilaTime.now();
         var cutoff = now.minusHours(settings.getOrCreate().getRiderStaleHours());
-        return merchantRepo.flagStale(cutoff, now, RIDER_STALE) + pabiliRepo.flagStale(cutoff, now, RIDER_STALE);
+        return merchantRepo.flagStale(cutoff, now, RIDER_STALE);
     }
 
     @Transactional(readOnly = true)
     public FlaggedRiderOrdersDTO flagged() {
         User admin = currentUser.get();
         return new FlaggedRiderOrdersDTO(
-                merchantRepo.findTop100ByFlaggedAtIsNotNullOrderByFlaggedAtDesc().stream().map(o -> merchantOrders.toDto(o, admin)).toList(),
-                pabiliRepo.findTop100ByFlaggedAtIsNotNullOrderByFlaggedAtDesc().stream().map(o -> pabiliOrders.toDto(o, admin)).toList());
+                merchantRepo.findTop100ByFlaggedAtIsNotNullOrderByFlaggedAtDesc().stream().map(o -> merchantOrders.toDto(o, admin)).toList());
     }
 
     private void released(User client, PartnerRider rider, String key, String link) {

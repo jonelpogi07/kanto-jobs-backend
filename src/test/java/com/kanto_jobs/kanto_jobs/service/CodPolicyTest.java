@@ -11,9 +11,8 @@ import static org.mockito.Mockito.*;
 
 class CodPolicyTest {
     private final MerchantOrderRepository repo = mock(MerchantOrderRepository.class);
-    private final com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository pabiliRepo = mock(com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository.class);
     private final SystemSettingsService settings = mock(SystemSettingsService.class);
-    private final CodPolicy policy = new CodPolicy(repo, pabiliRepo, settings);
+    private final CodPolicy policy = new CodPolicy(repo, settings);
     private final User client = User.builder().id(9L).build();
 
     CodPolicyTest() { when(settings.getOrCreate()).thenReturn(SystemSettings.builder().build()); }
@@ -44,20 +43,10 @@ class CodPolicyTest {
     }
 
     @Test
-    void deliveredPabiliOrdersCountToo() {
-        delivered(1);
-        when(pabiliRepo.countByClientIdAndStatus(9L, PabiliOrderStatus.DELIVERED)).thenReturn(2L);
-        assertTrue(policy.status(client, 200).isUnlocked());
-    }
-
-    @Test
     void onlyDeliveredOrdersAreCounted() {
         delivered(0);
         policy.status(client, 1);
         verify(repo).countByClientIdAndStatus(9L, MerchantOrderStatus.DELIVERED);
         verifyNoMoreInteractions(repo);
-        // Pabili orders must be counted with the same DELIVERED filter, never a different status.
-        verify(pabiliRepo).countByClientIdAndStatus(9L, PabiliOrderStatus.DELIVERED);
-        verifyNoMoreInteractions(pabiliRepo);
     }
 }

@@ -41,7 +41,7 @@ public class TricycleController {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Tricycle gigs are currently disabled");
         }
         if (!TricycleMode.PASAKAY.name().equalsIgnoreCase(req.getMode().trim())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pabili moved to Partner Riders");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported tricycle mode");
         }
         if (req.getScheduledAt() != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pasakay is ride-now only");

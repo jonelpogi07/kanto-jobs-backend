@@ -25,13 +25,12 @@ class ChatControllerOrderThreadTest {
     private final CurrentUser currentUser = mock(CurrentUser.class);
     private final StayBookingRepository stayRepo = mock(StayBookingRepository.class);
     private final MerchantOrderRepository merchantRepo = mock(MerchantOrderRepository.class);
-    private final PabiliOrderRepository pabiliRepo = mock(PabiliOrderRepository.class);
     private final BlockService blocks = mock(BlockService.class);
     private final ChatController controller = new ChatController(msgRepo, mock(ApplicationRepository.class),
             mock(JobPostRepository.class), mock(ReportRepository.class), mock(AppealRepository.class), currentUser,
             mock(ReportService.class), new ObjectMapper(), stayRepo, mock(ApplicationAccessService.class),
             mock(org.springframework.context.ApplicationEventPublisher.class), blocks,
-            new OrderChatService(merchantRepo, pabiliRepo));
+            new OrderChatService(merchantRepo));
 
     private final User client = User.builder().id(1L).build();
     private final User riderUser = User.builder().id(2L).build();
@@ -49,8 +48,6 @@ class ChatControllerOrderThreadTest {
         when(merchantRepo.findById(5L)).thenReturn(Optional.of(order));
         when(currentUser.requireNonAdmin()).thenReturn(client);
         when(merchantRepo.findByRiderUserIdOrderByCreatedAtDesc(any(), any())).thenReturn(Page.empty());
-        when(pabiliRepo.findByClientIdAndRiderIsNotNullOrderByCreatedAtDesc(any(), any())).thenReturn(Page.empty());
-        when(pabiliRepo.findByRiderUserIdOrderByCreatedAtDesc(any(), any())).thenReturn(Page.empty());
         when(msgRepo.save(any(ChatMessage.class))).thenAnswer(i -> i.getArgument(0));
     }
 
@@ -61,9 +58,6 @@ class ChatControllerOrderThreadTest {
         assertFalse(ChatNotificationService.isDeliveryThread(stay));
         assertTrue(ChatNotificationService.isDeliveryThread(threadId));
         assertFalse(ChatNotificationService.isStayThread(threadId));
-        assertTrue(ChatNotificationService.isPabiliThread(ChatNotificationService.pabiliThreadId(5L)));
-        assertFalse(ChatNotificationService.isStayThread(ChatNotificationService.pabiliThreadId(5L)));
-        assertFalse(ChatNotificationService.isDeliveryThread(ChatNotificationService.pabiliThreadId(5L)));
     }
 
     @Test

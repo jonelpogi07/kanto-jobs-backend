@@ -5,7 +5,6 @@ import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.RiderJobDTO;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
-import com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
@@ -18,11 +17,10 @@ import static org.mockito.Mockito.*;
 
 class RiderJobFeedServiceTest {
     private final MerchantOrderRepository merchantRepo = mock(MerchantOrderRepository.class);
-    private final PabiliOrderRepository pabiliRepo = mock(PabiliOrderRepository.class);
     private final PartnerRiderService riders = mock(PartnerRiderService.class);
     private final SystemSettingsService settings = mock(SystemSettingsService.class);
     private final CurrentUser currentUser = mock(CurrentUser.class);
-    private final RiderJobFeedService service = new RiderJobFeedService(merchantRepo, pabiliRepo, riders, settings, currentUser);
+    private final RiderJobFeedService service = new RiderJobFeedService(merchantRepo, riders, settings, currentUser);
 
     // Rider stands at 14.5000, 121.0000. One degree of latitude is about 111 km.
     private static final double LAT = 14.5, LNG = 121.0;
@@ -48,36 +46,26 @@ class RiderJobFeedServiceTest {
             .searchStartedAt(ManilaTime.now().minusMinutes(searchingMinutes)).build();
     }
 
-    private PabiliOrder pabiliAt(double km, int searchingMinutes) {
-        return PabiliOrder.builder().id(60L).client(client).estimatedBudget(300.0).deliveryFee(39).distanceKm(1.5)
-            .pickupLat(northKm(km)).pickupLng(LNG).pickupLabel("Mercury Drug").dropoffLabel("Home")
-            .paymentMethod(RiderPaymentMethod.COD).status(PabiliOrderStatus.SEARCHING_RIDER)
-            .searchStartedAt(ManilaTime.now().minusMinutes(searchingMinutes)).build();
-    }
-
-    private List<RiderJobDTO> feed(MerchantOrder m, PabiliOrder p) {
+    private List<RiderJobDTO> feed(MerchantOrder m) {
         when(merchantRepo.findSearchingInBox(anyDouble(), anyDouble(), anyDouble(), anyDouble()))
             .thenReturn(m == null ? List.of() : List.of(m));
-        when(pabiliRepo.findSearchingInBox(anyDouble(), anyDouble(), anyDouble(), anyDouble()))
-            .thenReturn(p == null ? List.of() : List.of(p));
         return service.available(LAT, LNG);
     }
 
     @Test
     void threeKmOrderIsHiddenInTheExclusiveWindowThenShown() {
-        assertTrue(feed(deliveryAt(3, 1), null).isEmpty());
-        assertEquals(1, feed(deliveryAt(3, 3), null).size());
+        assertTrue(feed(deliveryAt(3, 1)).isEmpty());
+        assertEquals(1, feed(deliveryAt(3, 3)).size());
     }
 
     @Test
     void oneKmOrderIsVisibleImmediately() {
-        assertEquals(1, feed(deliveryAt(1, 0), null).size());
+        assertEquals(1, feed(deliveryAt(1, 0)).size());
     }
 
     @Test
     void sixKmOrderIsNeverShown() {
-        assertTrue(feed(deliveryAt(6, 30), null).isEmpty());
-        assertTrue(feed(null, pabiliAt(6, 30)).isEmpty());
+        assertTrue(feed(deliveryAt(6, 30)).isEmpty());
     }
 
     @Test
@@ -91,27 +79,25 @@ class RiderJobFeedServiceTest {
 
     @Test
     void feedStoresTheRidersPinAsTheirLastLocation() {
-        feed(null, null);
+        feed(null);
         verify(riders).updateLocation(LAT, LNG);
     }
 
     @Test
-    void feedMixesBothKindsNearestFirst() {
-        List<RiderJobDTO> jobs = feed(deliveryAt(1.5, 5), pabiliAt(0.5, 5));
-        assertEquals(List.of("PABILI", "DELIVERY"), jobs.stream().map(RiderJobDTO::kind).toList());
-        assertTrue(jobs.get(0).distanceToPickupKm() < jobs.get(1).distanceToPickupKm());
-        RiderJobDTO delivery = jobs.get(1);
+    void feedListsOnlyDeliveryJobs() {
+        List<RiderJobDTO> jobs = feed(deliveryAt(1.5, 5));
+        assertEquals(List.of("DELIVERY"), jobs.stream().map(RiderJobDTO::kind).toList());
+        RiderJobDTO delivery = jobs.get(0);
         assertEquals("Ana Store", delivery.pickupLabel());
         assertEquals(249.0, delivery.orderTotal());
         assertEquals(2.0, delivery.tripKm());
-        assertEquals(339.0, jobs.get(0).orderTotal());
     }
 
     @Test
     void ordersFromTheRidersOwnAccountAreNotOffered() {
         MerchantOrder mine = deliveryAt(1, 5);
         mine.setClient(riderUser);
-        assertTrue(feed(mine, null).isEmpty());
+        assertTrue(feed(mine).isEmpty());
     }
 
     @Test
@@ -119,7 +105,6 @@ class RiderJobFeedServiceTest {
         rider.setLastLat(LAT);
         rider.setLastLng(LNG);
         when(merchantRepo.findForRider(3L, MerchantOrderService.ACTIVE_WITH_RIDER)).thenReturn(List.of(deliveryAt(1, 5)));
-        when(pabiliRepo.findForRider(3L, PabiliOrderService.ACTIVE_WITH_RIDER)).thenReturn(List.of(pabiliAt(0.5, 5)));
-        assertEquals(List.of("DELIVERY", "PABILI"), service.active().stream().map(RiderJobDTO::kind).toList());
+        assertEquals(List.of("DELIVERY"), service.active().stream().map(RiderJobDTO::kind).toList());
     }
 }

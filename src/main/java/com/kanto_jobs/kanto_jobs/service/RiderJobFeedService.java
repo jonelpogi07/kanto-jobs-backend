@@ -6,7 +6,6 @@ import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.RiderJobDTO;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
-import com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,12 +18,11 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 
-/** What a rider can take right now (both order kinds) and what they're already carrying. */
+/** What a rider can take right now (merchant deliveries) and what they're already carrying. */
 @Service
 @RequiredArgsConstructor
 public class RiderJobFeedService {
     private final MerchantOrderRepository merchantRepo;
-    private final PabiliOrderRepository pabiliRepo;
     private final PartnerRiderService riders;
     private final SystemSettingsService settings;
     private final CurrentUser currentUser;
@@ -56,18 +54,11 @@ public class RiderJobFeedService {
                 out.add(merchantJob(o, d));
             }
         }
-        for (PabiliOrder o : pabiliRepo.findSearchingInBox(minLat, maxLat, minLng, maxLng)) {
-            if (o.getPickupLat() == null || o.getPickupLng() == null || isOwn(user, o.getClient())) continue;
-            double d = GeoUtil.haversineKm(lat, lng, o.getPickupLat(), o.getPickupLng());
-            if (d <= ringKm(radius, o.getSearchStartedAt(), s.getRiderDispatchExclusiveMinutes(), now)) {
-                out.add(pabiliJob(o, d));
-            }
-        }
         out.sort(Comparator.comparingDouble(RiderJobDTO::distanceToPickupKm));
         return out;
     }
 
-    /** The rider's own non-terminal orders, newest change first within each kind. */
+    /** The rider's own non-terminal orders, newest change first. */
     @Transactional(readOnly = true)
     public List<RiderJobDTO> active() {
         PartnerRider rider = riders.requireActiveRider(currentUser.requireNonAdmin());
@@ -75,9 +66,6 @@ public class RiderJobFeedService {
         for (MerchantOrder o : merchantRepo.findForRider(rider.getId(), MerchantOrderService.ACTIVE_WITH_RIDER)) {
             Merchant m = o.getMerchant();
             out.add(merchantJob(o, fromRider(rider, m.getLat(), m.getLng())));
-        }
-        for (PabiliOrder o : pabiliRepo.findForRider(rider.getId(), PabiliOrderService.ACTIVE_WITH_RIDER)) {
-            out.add(pabiliJob(o, fromRider(rider, o.getPickupLat(), o.getPickupLng())));
         }
         return out;
     }
@@ -102,13 +90,5 @@ public class RiderJobFeedService {
         return new RiderJobDTO("DELIVERY", o.getId(), m.getName(), m.getLat() == null ? 0 : m.getLat(),
                 m.getLng() == null ? 0 : m.getLng(), o.getDropoffLabel(), distanceToPickupKm,
                 o.getDistanceKm() == null ? 0 : o.getDistanceKm(), fee, items + fee, o.getPaymentMethod(), o.getSearchStartedAt());
-    }
-
-    private static RiderJobDTO pabiliJob(PabiliOrder o, double distanceToPickupKm) {
-        int fee = o.getDeliveryFee() == null ? 0 : o.getDeliveryFee();
-        double budget = o.getEstimatedBudget() == null ? 0 : o.getEstimatedBudget();
-        return new RiderJobDTO("PABILI", o.getId(), o.getPickupLabel(), o.getPickupLat() == null ? 0 : o.getPickupLat(),
-                o.getPickupLng() == null ? 0 : o.getPickupLng(), o.getDropoffLabel(), distanceToPickupKm,
-                o.getDistanceKm() == null ? 0 : o.getDistanceKm(), fee, budget + fee, o.getPaymentMethod(), o.getSearchStartedAt());
     }
 }

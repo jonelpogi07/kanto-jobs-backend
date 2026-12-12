@@ -37,23 +37,11 @@ public class RiderDispatchNotifier {
                 o.getClient().getId(), m.getOwner().getId(), EXCLUSIVE_RING_KM, radiusKm);
     }
 
-    public void dispatchRing(PabiliOrder o, double radiusKm) {
-        if (o.getPickupLat() == null || o.getPickupLng() == null) return;
-        push("PABILI", o.getId(), o.getPickupLabel(), o.getPickupLat(), o.getPickupLng(), o.getDeliveryFee(),
-                o.getSearchStartedAt(), o.getClient().getId(), null, EXCLUSIVE_RING_KM, radiusKm);
-    }
-
-    public void dispatch(PabiliOrder o) {
-        if (o.getPickupLat() == null || o.getPickupLng() == null) return;
-        push("PABILI", o.getId(), o.getPickupLabel(), o.getPickupLat(), o.getPickupLng(), o.getDeliveryFee(),
-                o.getSearchStartedAt(), o.getClient().getId(), null, 0, EXCLUSIVE_RING_KM);
-    }
-
     private void push(String kind, Long id, String pickupLabel, double lat, double lng, Integer fee,
                       java.time.LocalDateTime searchStartedAt, Long clientId, Long ownerId, double innerKm, double outerKm) {
         double dLat = outerKm / 111.0;
         double dLng = outerKm / (111.0 * Math.cos(Math.toRadians(lat)));
-        String title = kind.equals("DELIVERY") ? "New delivery job nearby" : "New pabili job nearby";
+        String title = "New delivery job nearby";
         String body = (pickupLabel == null ? "" : pickupLabel.trim()) + (fee == null ? "" : " · ₱" + fee + " fee");
         for (PartnerRider r : riders.findAvailableInBox(lat - dLat, lat + dLat, lng - dLng, lng + dLng)) {
             double km = GeoUtil.haversineKm(lat, lng, r.getLastLat(), r.getLastLng());

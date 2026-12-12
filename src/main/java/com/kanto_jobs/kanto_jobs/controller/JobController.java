@@ -45,7 +45,7 @@ import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 @RequestMapping("/api/v1/jobs")
 @RequiredArgsConstructor
 public class JobController {
-    public static final String ERRANDS_MSG = "Errands and delivery are handled by Partner Riders — use Delivery/Pabili instead";
+    public static final String ERRANDS_MSG = "Errands and delivery are handled by Partner Riders — use Delivery instead";
 
     private static final double MAX_GIG_AMOUNT = 1_000_000;
 

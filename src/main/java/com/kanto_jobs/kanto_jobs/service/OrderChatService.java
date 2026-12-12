@@ -3,7 +3,6 @@ package com.kanto_jobs.kanto_jobs.service;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
-import com.kanto_jobs.kanto_jobs.repository.PabiliOrderRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -13,12 +12,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** Resolves delivery/Pabili order chat threads: the participants are the order's client and its rider. */
+/** Resolves delivery order chat threads: the participants are the order's client and its rider. */
 @Service
 @RequiredArgsConstructor
 public class OrderChatService {
     private static final long OPEN_AFTER_END_HOURS = 24;
-    // shortcut: a user's thread list shows the latest 50 orders per kind; page it if someone legitimately has more.
+    // shortcut: a user's thread list shows the latest 50 orders; page it if someone legitimately has more.
     private static final PageRequest RECENT = PageRequest.of(0, 50);
 
     /** {@code rider} is null once the rider dropped; {@code open} = rider attached and not ended more than 24 h ago. */
@@ -30,14 +29,10 @@ public class OrderChatService {
     }
 
     private final MerchantOrderRepository merchantRepo;
-    private final PabiliOrderRepository pabiliRepo;
 
     public Optional<OrderThread> find(long threadId) {
         if (ChatNotificationService.isDeliveryThread(threadId)) {
             return merchantRepo.findById(-threadId - ChatNotificationService.DELIVERY_THREAD_BASE).map(this::of);
-        }
-        if (ChatNotificationService.isPabiliThread(threadId)) {
-            return pabiliRepo.findById(-threadId - ChatNotificationService.PABILI_THREAD_BASE).map(this::of);
         }
         return Optional.empty();
     }
@@ -46,8 +41,6 @@ public class OrderChatService {
         List<OrderThread> out = new ArrayList<>();
         merchantRepo.findByClientIdAndRiderIsNotNullOrderByCreatedAtDesc(userId, RECENT).forEach(o -> out.add(of(o)));
         merchantRepo.findByRiderUserIdOrderByCreatedAtDesc(userId, RECENT).forEach(o -> out.add(of(o)));
-        pabiliRepo.findByClientIdAndRiderIsNotNullOrderByCreatedAtDesc(userId, RECENT).forEach(o -> out.add(of(o)));
-        pabiliRepo.findByRiderUserIdOrderByCreatedAtDesc(userId, RECENT).forEach(o -> out.add(of(o)));
         return out;
     }
 
@@ -59,14 +52,6 @@ public class OrderChatService {
         return new OrderThread(ChatNotificationService.deliveryThreadId(o.getId()),
                 "Delivery · " + o.getMerchant().getName(), o.getClient(),
                 o.getRider() == null ? null : o.getRider().getUser(),
-                open(o.getRider(), ended, o.getStatusChangedAt(), o.getUpdatedAt()), o.getCreatedAt());
-    }
-
-    private OrderThread of(PabiliOrder o) {
-        boolean ended = o.getStatus() == PabiliOrderStatus.DELIVERED || o.getStatus() == PabiliOrderStatus.CANCELLED
-                || o.getStatus() == PabiliOrderStatus.EXPIRED;
-        return new OrderThread(ChatNotificationService.pabiliThreadId(o.getId()), "Pabili order #" + o.getId(),
-                o.getClient(), o.getRider() == null ? null : o.getRider().getUser(),
                 open(o.getRider(), ended, o.getStatusChangedAt(), o.getUpdatedAt()), o.getCreatedAt());
     }
 

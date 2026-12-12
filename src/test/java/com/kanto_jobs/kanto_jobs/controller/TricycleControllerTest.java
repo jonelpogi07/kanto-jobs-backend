@@ -185,11 +185,11 @@ class TricycleControllerTest {
     }
 
     @Test
-    void createRejectsPabiliMode() {
+    void createRejectsRetiredModes() {
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-            () -> controller.create(request("PABILI")));
+            () -> controller.create(request("ERRAND")));
         assertEquals(400, e.getStatusCode().value());
-        assertEquals("Pabili moved to Partner Riders", e.getReason());
+        assertEquals("Unsupported tricycle mode", e.getReason());
         assertStatus(400, () -> controller.create(request("PADELIVER")));
         verify(jobRepo, never()).save(any());
     }

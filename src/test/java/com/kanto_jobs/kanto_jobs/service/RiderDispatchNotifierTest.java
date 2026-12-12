@@ -23,11 +23,12 @@ class RiderDispatchNotifierTest {
     void pushesOnlyToRidersInsideTwoKmAndNeverToTheClient() {
         PartnerRider near = riderAt(1, 14.5 + 1.0 / 111.195), far = riderAt(2, 14.5 + 3.0 / 111.195), client = riderAt(9, 14.5);
         when(riders.findAvailableInBox(anyDouble(), anyDouble(), anyDouble(), anyDouble())).thenReturn(List.of(near, far, client));
-        PabiliOrder o = PabiliOrder.builder().id(60L).client(User.builder().id(9L).build()).pickupLat(14.5).pickupLng(121.0)
-            .pickupLabel("Mercury Drug").deliveryFee(39).searchStartedAt(ManilaTime.now()).build();
+        Merchant m = Merchant.builder().id(1L).name("Store").lat(14.5).lng(121.0).owner(User.builder().id(8L).build()).build();
+        MerchantOrder o = MerchantOrder.builder().id(60L).merchant(m).client(User.builder().id(9L).build())
+            .deliveryFee(39).searchStartedAt(ManilaTime.now()).build();
         notifier.dispatch(o);
         verify(notifications, times(1)).notify(any(), isNull(), eq(NotificationType.RIDER_JOB), anyString(), anyString(),
-            eq("/rider"), startsWith("rider-job:PABILI:60:"));
+            eq("/rider"), startsWith("rider-job:DELIVERY:60:"));
         verify(notifications).notify(eq(near.getUser()), any(), any(), any(), any(), any(), any());
     }
 }

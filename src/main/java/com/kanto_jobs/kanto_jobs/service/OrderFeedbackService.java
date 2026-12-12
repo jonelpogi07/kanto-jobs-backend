@@ -19,15 +19,13 @@ import java.util.List;
 
 import static org.springframework.http.HttpStatus.*;
 
-/** The client rates or reports the rider on a delivery / Pabili order. Kind is MERCHANT_DELIVERY or PABILI. */
+/** The client rates or reports the rider on a delivery order. */
 @Service
 @RequiredArgsConstructor
 public class OrderFeedbackService {
     static final String MERCHANT_ORDER = "MERCHANT_ORDER";
-    static final String PABILI_ORDER = "PABILI_ORDER";
 
     private final MerchantOrderRepository merchantRepo;
-    private final PabiliOrderRepository pabiliRepo;
     private final ReviewRepository reviewRepo;
     private final UserRepository userRepo;
     private final ReportRepository reportRepo;
@@ -38,14 +36,7 @@ public class OrderFeedbackService {
     /** What the client may act on: the rider's user, whether the order was delivered, and whether a report is allowed. */
     private record Target(User client, User rider, boolean delivered, boolean reportable, long threadId) {}
 
-    private Target target(boolean pabili, Long id) {
-        if (pabili) {
-            PabiliOrder o = pabiliRepo.findById(id).orElseThrow(OrderFeedbackService::notFound);
-            return new Target(o.getClient(), o.getRider() == null ? null : o.getRider().getUser(),
-                    o.getStatus() == PabiliOrderStatus.DELIVERED,
-                    o.getPaymentSubmittedAt() != null || o.getPaymentMethod() == RiderPaymentMethod.COD,
-                    ChatNotificationService.pabiliThreadId(id));
-        }
+    private Target target(Long id) {
         MerchantOrder o = merchantRepo.findById(id).orElseThrow(OrderFeedbackService::notFound);
         return new Target(o.getClient(), o.getRider() == null ? null : o.getRider().getUser(),
                 o.getStatus() == MerchantOrderStatus.DELIVERED,
@@ -53,18 +44,18 @@ public class OrderFeedbackService {
                 ChatNotificationService.deliveryThreadId(id));
     }
 
-    private Target clientTarget(boolean pabili, Long id, User caller) {
-        Target t = target(pabili, id);
+    private Target clientTarget(Long id, User caller) {
+        Target t = target(id);
         if (!t.client().getId().equals(caller.getId())) throw notFound(); // never reveal someone else's order
         return t;
     }
 
     @Transactional
-    public ReviewDTO rateRider(boolean pabili, Long id, CreateReviewRequest req) {
+    public ReviewDTO rateRider(Long id, CreateReviewRequest req) {
         User caller = currentUser.requireNonAdmin();
-        Target t = clientTarget(pabili, id, caller);
+        Target t = clientTarget(id, caller);
         if (!t.delivered() || t.rider() == null) throw new ResponseStatusException(CONFLICT, "You can only rate the rider after delivery");
-        Review.WorkType type = pabili ? Review.WorkType.PABILI : Review.WorkType.MERCHANT_DELIVERY;
+        Review.WorkType type = Review.WorkType.MERCHANT_DELIVERY;
         if (reviewRepo.existsByReviewerIdAndWorkTypeAndWorkId(caller.getId(), type, id)) {
             throw new ResponseStatusException(CONFLICT, "You already rated this rider");
         }
@@ -81,16 +72,16 @@ public class OrderFeedbackService {
     }
 
     @Transactional
-    public ReportDTO reportRider(boolean pabili, Long id, CreateTargetReportRequest req) {
+    public ReportDTO reportRider(Long id, CreateTargetReportRequest req) {
         User caller = currentUser.requireNonAdmin();
-        Target t = clientTarget(pabili, id, caller);
+        Target t = clientTarget(id, caller);
         if (t.rider() == null || !t.reportable()) {
             throw new ResponseStatusException(CONFLICT, "You can report the rider once you've paid or the order is COD");
         }
         if (req.getReason() == null || !ReportService.TARGET_REPORT_REASONS.contains(req.getReason().trim())) {
             throw new ResponseStatusException(BAD_REQUEST, "Choose a valid report reason");
         }
-        String kind = pabili ? PABILI_ORDER : MERCHANT_ORDER;
+        String kind = MERCHANT_ORDER;
         if (reportRepo.existsByTypeAndReporterIdAndTargetKindAndTargetIdAndStatusIn(ReportType.USER_REPORT, caller.getId(),
                 kind, id, List.of(ReportStatus.PENDING, ReportStatus.APPEALED))) {
             throw new ResponseStatusException(CONFLICT, "You already have an active report for this order");
