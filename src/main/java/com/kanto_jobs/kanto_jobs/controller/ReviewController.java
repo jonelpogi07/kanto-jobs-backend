@@ -228,7 +228,7 @@ public class ReviewController {
     }
 
     /**
-     * Who did the work: the accepted applicant (posted, merchant and tricycle gigs), else the booked gigster,
+     * Who did the work: the accepted applicant (posted and merchant gigs), else the booked gigster,
      * else the owner of the booked service. A merchant or service id is never a user id.
      */
     private User resolveWorker(JobPost job) {
@@ -333,7 +333,7 @@ public class ReviewController {
     @PostMapping("/jobs/{jobId}/reviews")
     public ReviewDTO createLegacy(@PathVariable Long jobId, @jakarta.validation.Valid @RequestBody CreateReviewRequest req) {
         JobPost job = jobRepo.findById(jobId).orElseThrow();
-        // Gigs with an accepted application (posted, merchant, tricycle) are STANDARD; bookings without one are DIRECT_BOOKING.
+        // Gigs with an accepted application (posted, merchant) are STANDARD; bookings without one are DIRECT_BOOKING.
         Review.WorkType workType = job.getAcceptedApplicationId() != null
             ? Review.WorkType.STANDARD
             : Review.WorkType.DIRECT_BOOKING;

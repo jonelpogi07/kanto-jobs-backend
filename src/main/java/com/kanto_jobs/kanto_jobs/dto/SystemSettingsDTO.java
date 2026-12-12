@@ -16,10 +16,6 @@ public class SystemSettingsDTO {
     boolean merchantsEnabled;
     boolean servicesEnabled;
     boolean propertiesEnabled;
-    boolean tricycleEnabled;
-    int tricycleScreeningUnlockCost;
-    int tricycleDispatchMinutes;
-    double tricycleMaxRadiusKm;
     int riderBaseFee;
     double riderBaseKm;
     int riderFeePerTenthKm;

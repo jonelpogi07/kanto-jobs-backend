@@ -28,7 +28,7 @@ class ExpiredGigServiceTest {
     @Test
     void closesPastDueGigAndRefundsWhenNobodyApplied() {
         JobPost j = gig();
-        when(jobRepo.findByStatusAndTricycleModeIsNullAndScheduledAtBefore(eq(JobStatus.OPEN), any())).thenReturn(List.of(j));
+        when(jobRepo.findByStatusAndScheduledAtBefore(eq(JobStatus.OPEN), any())).thenReturn(List.of(j));
         when(appRepo.findByJobId(26L)).thenReturn(List.of());
 
         service.closePastDueGigs();
@@ -43,7 +43,7 @@ class ExpiredGigServiceTest {
     void closesAndNotifiesApplicantsWithoutRefund() {
         JobPost j = gig();
         Application a = Application.builder().id(7L).job(j).build();
-        when(jobRepo.findByStatusAndTricycleModeIsNullAndScheduledAtBefore(eq(JobStatus.OPEN), any())).thenReturn(List.of(j));
+        when(jobRepo.findByStatusAndScheduledAtBefore(eq(JobStatus.OPEN), any())).thenReturn(List.of(j));
         when(appRepo.findByJobId(26L)).thenReturn(List.of(a));
 
         service.closePastDueGigs();

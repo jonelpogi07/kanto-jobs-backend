@@ -39,21 +39,20 @@ public class NearbyGigNotifier {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onGigPosted(GigPostedEvent e) {
         JobPost job = jobs.findById(e.jobId()).orElse(null);
-        // DIRECT gigs target one person; tricycle gigs have their own driver dispatch.
+        // DIRECT gigs target one person.
         // Re-checked here: the gig may have been closed or filled before this async listener ran.
         if (job == null || job.getStatus() != JobStatus.OPEN) return;
-        if (job.getVisibility() != GigVisibility.PUBLIC || job.getTricycleMode() != null) return;
-        boolean delivery = job.getPickupLat() != null;
-        Double lat = delivery ? job.getPickupLat() : job.getLocationLat();
-        Double lng = delivery ? job.getPickupLng() : job.getLocationLng();
+        if (job.getVisibility() != GigVisibility.PUBLIC) return;
+        Double lat = job.getLocationLat();
+        Double lng = job.getLocationLng();
         User poster = job.getPoster();
-        String title = delivery ? "New delivery near you" : "New gig near you";
+        String title = "New gig near you";
         String body = body(job);
         nearbyCandidates(lat, lng, job.getBarangay(), job.getCity()).stream()
                 .filter(u -> poster == null || !Objects.equals(u.getId(), poster.getId()))
                 .limit(MAX_NOTIFIED_PER_GIG)
                 .forEach(u -> notifications.notify(u, poster,
-                        delivery ? NotificationType.NEARBY_DELIVERY : NotificationType.NEARBY_GIG,
+                        NotificationType.NEARBY_GIG,
                         title, body, "/jobs/" + job.getId(), "nearby:" + job.getId()));
     }
 

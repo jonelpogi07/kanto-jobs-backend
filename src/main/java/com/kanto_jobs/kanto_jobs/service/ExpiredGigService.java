@@ -26,7 +26,7 @@ public class ExpiredGigService {
     @Scheduled(fixedDelay = 300000)
     @Transactional
     public void closePastDueGigs() {
-        List<JobPost> due = jobRepo.findByStatusAndTricycleModeIsNullAndScheduledAtBefore(JobStatus.OPEN, ManilaTime.now());
+        List<JobPost> due = jobRepo.findByStatusAndScheduledAtBefore(JobStatus.OPEN, ManilaTime.now());
         for (JobPost j : due) close(j);
         if (!due.isEmpty()) log.info("Closed {} past-due gig(s)", due.size());
     }

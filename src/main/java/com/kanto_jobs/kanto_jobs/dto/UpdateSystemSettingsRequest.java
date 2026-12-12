@@ -20,13 +20,6 @@ public class UpdateSystemSettingsRequest {
     private Boolean merchantsEnabled;
     private Boolean servicesEnabled;
     private Boolean propertiesEnabled;
-    private Boolean tricycleEnabled;
-    @Min(10) @Max(1000)
-    private Integer tricycleScreeningUnlockCost;
-    @Min(1) @Max(30)
-    private Integer tricycleDispatchMinutes;
-    @jakarta.validation.constraints.DecimalMin("1") @jakarta.validation.constraints.DecimalMax("50")
-    private Double tricycleMaxRadiusKm;
     @Min(1) @Max(10000)
     private Integer riderBaseFee;
     @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("50")

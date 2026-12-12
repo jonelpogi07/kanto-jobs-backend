@@ -64,8 +64,6 @@ public class JobController {
     private final GigsterServiceRepository gigsterServiceRepo;
     private final SystemSettingsService systemSettingsService;
     private final GigCoinLedgerService gigCoinLedgerService;
-    private final com.kanto_jobs.kanto_jobs.service.TricycleDispatchService dispatchService;
-    private final com.kanto_jobs.kanto_jobs.service.TricycleAccessService accessService;
     private final com.kanto_jobs.kanto_jobs.service.JobCompletionService jobCompletionService;
     private final org.springframework.context.ApplicationEventPublisher publisher;
     private final com.kanto_jobs.kanto_jobs.service.BlockService blockService;
@@ -402,20 +400,6 @@ public class JobController {
         // A booking's amount is the sum of package rates and may be under the minimum: only check a changed amount.
         if (!Objects.equals(req.getAmount(), j.getAmount())) requireValidAmount(req.getAmount());
         requireValidSchedule(req.getTiming(), req.getScheduledAt());
-        if (j.getTricycleMode() != null) {
-            if (j.getApplicantCount() != null && j.getApplicantCount() > 0) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "This gig already has applicants");
-            }
-            // Tricycle gigs: only these fields are editable; category, mode and pins are fixed.
-            j.setDescription(req.getDescription()); j.setAmount(req.getAmount());
-            j.setIsNegotiable(req.getIsNegotiable()); j.setTiming(req.getTiming());
-            j.setScheduledAt(req.getScheduledAt()); j.setPaymentMethods(req.getPaymentMethods());
-            validateImages(req.getImages());
-            j.setImages(req.getImages());
-            j.setUpdatedAt(ManilaTime.now());
-            jobRepo.save(j);
-            return toDto(j);
-        }
         if (req.getCategory() == JobCategory.ERRANDS_DELIVERY) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ERRANDS_MSG);
         }
@@ -454,13 +438,10 @@ public class JobController {
     @GetMapping("/mine")
     public Page<JobPostDTO> mine(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) Boolean tricycle) {
+            @RequestParam(defaultValue = "20") int size) {
         User viewer = currentUser.requireNonAdmin();
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(size, 50), Sort.by(Sort.Order.desc("createdAt")));
-        Page<JobPost> jobs = tricycle == null ? jobRepo.findByPosterId(viewer.getId(), pageable)
-            : tricycle ? jobRepo.findByPosterIdAndTricycleModeIsNotNull(viewer.getId(), pageable)
-            : jobRepo.findByPosterIdAndTricycleModeIsNull(viewer.getId(), pageable);
+        Page<JobPost> jobs = jobRepo.findByPosterId(viewer.getId(), pageable);
         // Viewer resolved once: resolving it per row cost a query per gig.
         return jobs.map(j -> toDto(j, viewer));
     }
@@ -513,7 +494,6 @@ public class JobController {
         }
         
         j.setStatus(JobStatus.CANCELLED); 
-        j.setDispatchExpiresAt(null);
         j.setUpdatedAt(ManilaTime.now());
         jobRepo.save(j);
         return toDto(j);
@@ -524,26 +504,12 @@ public class JobController {
     public ApplicationDTO apply(@PathVariable Long id, @RequestBody(required = false) java.util.Map<String,String> body) {
     User u = currentUser.requireNonAdmin();
     JobPost j = jobRepo.findByIdForUpdate(id).orElseThrow();
-    Toda driverToda = null;
-    if (j.getTricycleMode() != null) {
-        if (j.getPoster().getId().equals(u.getId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can't apply to your own gig");
-        }
-        TricycleDriver driver = accessService.activeDriver(u).orElseThrow(() ->
-            new ResponseStatusException(HttpStatus.FORBIDDEN, "Only Partner Tricycle drivers can apply"));
-        // Cancel/start leave dispatch fields set, so status must be checked too.
-        if (j.getStatus() != JobStatus.OPEN || !accessService.isOfferedTo(j, driver.getToda().getId())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This gig is no longer offered to your TODA");
-        }
-        driverToda = driver.getToda();
-    } else if (!canView(j)) {
+    if (!canView(j)) {
         throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
     if (j.getPoster() != null) requireNotBlocked(u.getId(), j.getPoster().getId());
-    if (j.getTricycleMode() == null) {
-        requireStatus(j, "This gig is no longer open", JobStatus.OPEN);
-        requireNotPastDue(j);
-    }
+    requireStatus(j, "This gig is no longer open", JobStatus.OPEN);
+    requireNotPastDue(j);
     Application existing = applicationRepo.findFirstByJobIdAndApplicantIdAndStatusInOrderByCreatedAtDesc(
             id,
             u.getId(),
@@ -553,9 +519,6 @@ public class JobController {
     if (existing != null) {
         return toApplicationDto(existing);
     }
-        if (driverToda != null && !applicationRepo.existsByJobId(id)) {
-            dispatchService.lockOnFirstApply(j, driverToda);
-        }
         Application a = Application.builder().job(j).applicant(u)
             .pitch(body != null ? body.getOrDefault("pitch","") : "")
             .build();
@@ -685,9 +648,6 @@ public class JobController {
         if (!j.getPoster().getId().equals(poster.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can invite gigsters to this gig");
-        }
-        if (j.getTricycleMode() != null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tricycle gigs can't be sent to gigsters");
         }
         requireNotPastDue(j);
         // A direct booking already belongs to one gigster; it is not a gig to invite others to.
@@ -846,7 +806,6 @@ public class JobController {
     }
 
     private int resolveScreeningUnlockCost(JobPost job) {
-        if (job.getTricycleMode() != null) return systemSettingsService.getTricycleScreeningUnlockCost();
         if (job.getSourceType() == GigSourceType.MERCHANT && job.getTargetProviderId() != null) {
             Integer customCost = merchantRepo.findById(job.getTargetProviderId())
                 .map(Merchant::getScreeningUnlockCost)
@@ -865,14 +824,6 @@ public class JobController {
     }
 
     private boolean canView(JobPost job) {
-        if (job.getTricycleMode() != null) {
-            User viewer = currentUser.getOrNull();
-            if (viewer == null) return false;
-            if (viewer.getRole() == Role.ADMIN || job.getPoster().getId().equals(viewer.getId())
-                || applicationRepo.existsByJobIdAndApplicantId(job.getId(), viewer.getId())) return true;
-            return accessService.activeDriver(viewer)
-                .filter(d -> accessService.isOfferedTo(job, d.getToda().getId())).isPresent();
-        }
         if (job.getPoster() != null && job.getPoster().getRole() == Role.ADMIN) {
             User viewer = currentUser.getOrNull();
             return viewer != null && viewer.getRole() == Role.ADMIN;
@@ -912,7 +863,6 @@ public class JobController {
             reportedByMe = reportRepo.existsByIdAndReporterId(j.getReportId(), viewer.getId());
         }
         
-        boolean seesPins = j.getTricycleMode() != null && canSeePins(j, viewer);
         boolean seesVenue = j.getLocationLat() != null && canSeeVenue(j, viewer);
         return JobPostDTO.builder().id(j.getId()).title(j.getTitle()).description(j.getDescription())
             .category(j.getCategory()).compensationType(j.getCompensationType()).amount(j.getAmount())
@@ -933,22 +883,8 @@ public class JobController {
             .screeningUnlockCost(j.getSourceType() == GigSourceType.SERVICE ? 0 : resolveScreeningUnlockCost(j))
             .screeningFeePaid(j.getScreeningFeePaid())
             .screeningUnlockedAt(j.getScreeningUnlockedAt())
-            .tricycleMode(j.getTricycleMode())
             .location(seesVenue ? new PinDTO(j.getLocationLat(), j.getLocationLng(), null) : null)
-            .pickup(seesPins ? new PinDTO(j.getPickupLat(), j.getPickupLng(), j.getPickupLabel(), j.getPickupBarangay(), j.getPickupCity()) : null)
-            .dropoff(seesPins ? new PinDTO(j.getDropoffLat(), j.getDropoffLng(), j.getDropoffLabel(), j.getDropoffBarangay(), j.getDropoffCity()) : null)
-            .dispatchStage(j.getDispatchStage())
-            .dispatchTodaName(j.getDispatchToda() != null ? j.getDispatchToda().getName() : null)
-            .dispatchExpiresAt(j.getDispatchExpiresAt())
             .build();
-    }
-
-    private boolean canSeePins(JobPost j, User viewer) {
-        if (viewer == null) return false;
-        if (viewer.getRole() == Role.ADMIN || j.getPoster().getId().equals(viewer.getId())) return true;
-        if (applicationRepo.existsByJobIdAndApplicantId(j.getId(), viewer.getId())) return true;
-        return accessService.activeDriver(viewer)
-            .map(d -> accessService.isOfferedTo(j, d.getToda().getId())).orElse(false);
     }
 
     /**

@@ -47,7 +47,6 @@ public class AccountDeletionService {
     private final ServiceProviderRepository serviceProviderRepo;
     private final PropertyRepository propertyRepo;
     private final GigsterServiceRepository gigsterServiceRepo;
-    private final TricycleDriverRepository driverRepo;
 
     @Transactional
     public void delete(User u, String password, boolean forfeitGigCoins) {
@@ -126,6 +125,5 @@ public class AccountDeletionService {
             g.setIsActive(false);
             gigsterServiceRepo.save(g);
         }
-        driverRepo.findByUserId(userId).ifPresent(d -> { d.setStatus(TricycleDriverStatus.SUSPENDED); driverRepo.save(d); });
     }
 }

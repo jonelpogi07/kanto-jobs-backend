@@ -29,9 +29,8 @@ class AccountDeletionServiceTest {
     private final ServiceProviderRepository providers = mock(ServiceProviderRepository.class);
     private final PropertyRepository properties = mock(PropertyRepository.class);
     private final GigsterServiceRepository gigsterServices = mock(GigsterServiceRepository.class);
-    private final TricycleDriverRepository drivers = mock(TricycleDriverRepository.class);
     private final AccountDeletionService service = new AccountDeletionService(users, jobs, applications, orders,
-        stays, reports, appeals, pushes, encoder, audit, ledger, merchants, providers, properties, gigsterServices, drivers);
+        stays, reports, appeals, pushes, encoder, audit, ledger, merchants, providers, properties, gigsterServices);
 
     private User user(Long id) {
         return User.builder().id(id).email("u" + id + "@example.com").password("hash")
@@ -138,13 +137,10 @@ class AccountDeletionServiceTest {
         p.setIsActive(true);
         GigsterService g = new GigsterService();
         g.setIsActive(true);
-        TricycleDriver d = new TricycleDriver();
-        d.setStatus(TricycleDriverStatus.APPROVED);
         when(merchants.findByOwnerId(1L)).thenReturn(java.util.Optional.of(m));
         when(providers.findByOwnerId(1L)).thenReturn(java.util.Optional.of(sp));
         when(properties.findByOwnerIdOrderByIdDesc(1L)).thenReturn(List.of(p));
         when(gigsterServices.findByOwnerIdOrderBySortOrderAscIdAsc(1L)).thenReturn(List.of(g));
-        when(drivers.findByUserId(1L)).thenReturn(java.util.Optional.of(d));
 
         service.delete(user(1L), "pw", false);
 
@@ -152,6 +148,5 @@ class AccountDeletionServiceTest {
         assertFalse(sp.getIsActive());
         assertFalse(p.getIsActive());
         assertFalse(g.getIsActive());
-        assertEquals(TricycleDriverStatus.SUSPENDED, d.getStatus());
     }
 }

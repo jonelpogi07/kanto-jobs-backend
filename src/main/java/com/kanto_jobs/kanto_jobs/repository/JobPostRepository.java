@@ -19,8 +19,8 @@ import jakarta.persistence.LockModeType;
 public interface JobPostRepository extends JpaRepository<JobPost, Long> {
     List<JobPost> findByPosterIdAndStatus(Long posterId, JobStatus status);
 
-    /** Open, non-tricycle gigs whose scheduled time has passed; ExpiredGigService closes these. */
-    List<JobPost> findByStatusAndTricycleModeIsNullAndScheduledAtBefore(JobStatus status, LocalDateTime before);
+    /** Open gigs whose scheduled time has passed; ExpiredGigService closes these. */
+    List<JobPost> findByStatusAndScheduledAtBefore(JobStatus status, LocalDateTime before);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT j FROM JobPost j WHERE j.id = :jobId")
@@ -28,8 +28,6 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
 
     @EntityGraph(attributePaths = {"poster"})
     Page<JobPost> findByPosterId(Long posterId, Pageable pageable);
-    Page<JobPost> findByPosterIdAndTricycleModeIsNotNull(Long posterId, Pageable pageable);
-    Page<JobPost> findByPosterIdAndTricycleModeIsNull(Long posterId, Pageable pageable);
     List<JobPost> findByPosterIdAndTargetGigsterIdAndStatusIn(Long posterId, Long targetGigsterId, java.util.Collection<com.kanto_jobs.kanto_jobs.domain.JobStatus> statuses);
 
     long countByStatus(JobStatus status);
@@ -103,7 +101,6 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
     @EntityGraph(attributePaths = {"poster"})
     @Query("SELECT j FROM JobPost j WHERE j.status = com.kanto_jobs.kanto_jobs.domain.JobStatus.OPEN " +
             "AND j.poster.role <> com.kanto_jobs.kanto_jobs.domain.Role.ADMIN " +
-            "AND j.tricycleMode IS NULL " +
             "AND (:q = '' OR LOWER(j.title) LIKE LOWER(CONCAT('%', :q, '%')) " +
             "OR LOWER(j.description) LIKE LOWER(CONCAT('%', :q, '%'))) " +
             "AND (:category IS NULL OR j.category = :category) " +
@@ -134,19 +131,4 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
                                  @Param("isAdmin") boolean isAdmin,
                                  Pageable pageable);
 
-    @Query("SELECT j.id FROM JobPost j WHERE j.status = com.kanto_jobs.kanto_jobs.domain.JobStatus.OPEN " +
-           "AND j.dispatchStage IN (com.kanto_jobs.kanto_jobs.domain.DispatchStage.SEQUENTIAL, com.kanto_jobs.kanto_jobs.domain.DispatchStage.BROADCAST) " +
-           "AND j.dispatchExpiresAt < :now")
-    List<Long> findDueForDispatch(@Param("now") LocalDateTime now);
-
-    @Query("SELECT j FROM JobPost j WHERE j.status = com.kanto_jobs.kanto_jobs.domain.JobStatus.OPEN " +
-           "AND j.tricycleMode IS NOT NULL AND (:mode IS NULL OR j.tricycleMode = :mode) " +
-           "AND j.poster.id <> :viewerId " +
-           "AND ((j.dispatchStage IN (com.kanto_jobs.kanto_jobs.domain.DispatchStage.SEQUENTIAL, com.kanto_jobs.kanto_jobs.domain.DispatchStage.LOCKED) AND j.dispatchToda.id = :todaId) " +
-           "  OR (j.dispatchStage = com.kanto_jobs.kanto_jobs.domain.DispatchStage.BROADCAST AND :todaId MEMBER OF j.attemptedTodaIds)) " +
-           "ORDER BY j.dispatchExpiresAt ASC NULLS LAST, j.createdAt DESC")
-    Page<JobPost> findTricycleFeed(@Param("todaId") Long todaId,
-                                   @Param("mode") com.kanto_jobs.kanto_jobs.domain.TricycleMode mode,
-                                   @Param("viewerId") Long viewerId,
-                                   Pageable pageable);
 }

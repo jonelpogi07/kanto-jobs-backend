@@ -89,36 +89,6 @@ public class JobPost {
     @Column(name = "screening_fee_paid")
     private Integer screeningFeePaid;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "tricycle_mode", length = 16)
-    private TricycleMode tricycleMode;
-    private Double pickupLat;
-    private Double pickupLng;
-    private String pickupLabel;
-    private Double dropoffLat;
-    private Double dropoffLng;
-    private String dropoffLabel;
-    @Column(length = 100)
-    private String pickupBarangay;
-    @Column(length = 100)
-    private String pickupCity;
-    @Column(length = 100)
-    private String dropoffBarangay;
-    @Column(length = 100)
-    private String dropoffCity;
-    @Enumerated(EnumType.STRING)
-    @Column(name = "dispatch_stage", length = 16)
-    private DispatchStage dispatchStage;
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "dispatch_toda_id")
-    private Toda dispatchToda;
-    private LocalDateTime dispatchExpiresAt;
-    @ElementCollection
-    @CollectionTable(name = "job_dispatch_attempts", joinColumns = @JoinColumn(name = "job_id"))
-    @Column(name = "toda_id")
-    @Builder.Default
-    private Set<Long> attemptedTodaIds = new LinkedHashSet<>();
-
     @PostLoad
     @PrePersist
     @PreUpdate
@@ -130,6 +100,5 @@ public class JobPost {
         if (serviceFee == null) serviceFee = 0.0;
         if (gigCoinCompletionProcessed == null) gigCoinCompletionProcessed = false;
         if (isScreened == null) isScreened = false;
-        if (attemptedTodaIds == null) attemptedTodaIds = new LinkedHashSet<>();
     }
 }

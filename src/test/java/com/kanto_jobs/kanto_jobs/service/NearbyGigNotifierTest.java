@@ -80,14 +80,6 @@ class NearbyGigNotifierTest {
     }
 
     @Test
-    void tricycleGigNotifiesNobody() {
-        JobPost job = gig(12L);
-        job.setTricycleMode(TricycleMode.PASAKAY);
-        post(job);
-        verifyNoInteractions(users, notifications);
-    }
-
-    @Test
     void gigWithoutPinFallsBackToBarangayAndCity() {
         JobPost job = gig(13L);
         job.setLocationLat(null);
@@ -117,23 +109,6 @@ class NearbyGigNotifierTest {
         when(users.findInBox(anyDouble(), anyDouble(), anyDouble(), anyDouble())).thenReturn(List.of(poster));
         post(gig(15L));
         verifyNoInteractions(notifications);
-    }
-
-    @Test
-    void deliveryUsesPickupPinAndNearbyDeliveryType() {
-        JobPost job = gig(16L);
-        job.setPickupLat(LAT + 0.2); // pickup ~22 km from the venue pin
-        job.setPickupLng(LNG);
-        User nearPickup = pinned(6L, LAT + 0.2 + 0.009, LNG);
-        User nearVenue = pinned(7L, LAT, LNG);
-        when(users.findInBox(anyDouble(), anyDouble(), anyDouble(), anyDouble())).thenReturn(List.of(nearPickup, nearVenue));
-
-        post(job);
-
-        verify(users).findInBox(doubleThat(d -> d > LAT + 0.1), anyDouble(), anyDouble(), anyDouble());
-        verify(notifications).notify(eq(nearPickup), eq(poster), eq(NotificationType.NEARBY_DELIVERY),
-                eq("New delivery near you"), any(), eq("/jobs/16"), eq("nearby:16"));
-        verify(notifications, never()).notify(eq(nearVenue), any(), any(), any(), any(), any(), any());
     }
 
     @Test

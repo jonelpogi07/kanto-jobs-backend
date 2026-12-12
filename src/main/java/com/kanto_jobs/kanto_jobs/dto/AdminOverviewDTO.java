@@ -43,9 +43,6 @@ public class AdminOverviewDTO {
     /** Gig Coins charged to owners when stays completed. */
     private Long stayGigCoinsEarned;
 
-    private Long pendingTodas;
-    private Long pendingTricycleDrivers;
-
     // Application counts
     private Long totalApplications;
     private Map<ApplicationStatus, Long> applicationsByStatus;

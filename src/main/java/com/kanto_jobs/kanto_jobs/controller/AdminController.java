@@ -61,9 +61,6 @@ public class AdminController {
     private final com.kanto_jobs.kanto_jobs.service.AdminAuditService adminAuditService;
     private final com.kanto_jobs.kanto_jobs.common.CurrentUser currentUser;
     private final GigsterServiceRepository gigsterServiceRepository;
-    private final com.kanto_jobs.kanto_jobs.service.TricycleApprovalService tricycleApprovals;
-    private final TodaRepository todaRepo;
-    private final TricycleDriverRepository tricycleDriverRepo;
     private final PropertyRepository propertyRepo;
     private final StayBookingRepository stayBookingRepo;
     private final GigCoinTransactionRepository gigCoinTransactionRepo;
@@ -91,10 +88,6 @@ public class AdminController {
             if (request.getMerchantsEnabled() != null) settings.setMerchantsEnabled(request.getMerchantsEnabled());
             if (request.getServicesEnabled() != null) settings.setServicesEnabled(request.getServicesEnabled());
             if (request.getPropertiesEnabled() != null) settings.setPropertiesEnabled(request.getPropertiesEnabled());
-            if (request.getTricycleEnabled() != null) settings.setTricycleEnabled(request.getTricycleEnabled());
-            if (request.getTricycleScreeningUnlockCost() != null) settings.setTricycleScreeningUnlockCost(request.getTricycleScreeningUnlockCost());
-            if (request.getTricycleDispatchMinutes() != null) settings.setTricycleDispatchMinutes(request.getTricycleDispatchMinutes());
-            if (request.getTricycleMaxRadiusKm() != null) settings.setTricycleMaxRadiusKm(request.getTricycleMaxRadiusKm());
             if (request.getRiderBaseFee() != null) settings.setRiderBaseFee(request.getRiderBaseFee());
             if (request.getRiderBaseKm() != null) settings.setRiderBaseKm(request.getRiderBaseKm());
             if (request.getRiderFeePerTenthKm() != null) settings.setRiderFeePerTenthKm(request.getRiderFeePerTenthKm());
@@ -200,8 +193,6 @@ public class AdminController {
         Long stayGigCoins = gigCoinTransactionRepo.sumChargedByType(TransactionType.COMPLETION_DEDUCTION_STAY);
 
         return AdminOverviewDTO.builder()
-            .pendingTodas(todaRepo.countByStatus(TodaStatus.PENDING))
-            .pendingTricycleDrivers(tricycleDriverRepo.countByStatus(TricycleDriverStatus.PENDING_ADMIN))
             .totalUsers(userRepo.count())
             .activeUsers(userRepo.countByEnabledTrue())
             .suspendedUsers(userRepo.countByEnabledFalse())
@@ -277,63 +268,6 @@ public class AdminController {
         return toAdminMerchantDto(merchantRepo.save(merchant), false);
     }
 
-    @GetMapping("/todas")
-    @PreAuthorize("hasRole('ADMIN')")
-    public Page<TodaDTO> todas(@RequestParam(required = false) TodaStatus status,
-                               @RequestParam(required = false) String q,
-                               @RequestParam(defaultValue = "0") int page) {
-        PageRequest pr = PageRequest.of(Math.max(page, 0), 20, Sort.by(Sort.Order.desc("createdAt")));
-        String term = q == null ? "" : q.trim();
-        Page<Toda> result = term.isEmpty()
-            ? (status == null ? todaRepo.findAll(pr) : todaRepo.findByStatus(status, pr))
-            : (status == null ? todaRepo.findByNameContainingIgnoreCase(term, pr)
-                : todaRepo.findByStatusAndNameContainingIgnoreCase(status, term, pr));
-        return result.map(this::toTodaDto);
-    }
-
-    @GetMapping("/todas/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
-    public TodaDTO toda(@PathVariable Long id) {
-        return toTodaDto(todaRepo.findById(id)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "TODA not found")));
-    }
-
-    @PatchMapping("/todas/{id}/moderation")
-    @PreAuthorize("hasRole('ADMIN')")
-    public TodaDTO moderateToda(@PathVariable Long id, @Valid @RequestBody TricycleModerationRequest request) {
-        Toda t = tricycleApprovals.adminModerateToda(id, request, currentUser.get().getEmail());
-        adminAuditService.record("MODERATE_TODA", "TODA", id, "action=" + request.getAction() + reasonSuffix(request));
-        return toTodaDto(t);
-    }
-
-    @GetMapping("/tricycle-drivers")
-    @PreAuthorize("hasRole('ADMIN')")
-    public Page<TricycleDriverDTO> tricycleDrivers(@RequestParam(required = false) TricycleDriverStatus status,
-                                                   @RequestParam(required = false) Long todaId,
-                                                   @RequestParam(defaultValue = "0") int page) {
-        PageRequest pr = PageRequest.of(Math.max(page, 0), 20, Sort.by(Sort.Order.desc("createdAt")));
-        Page<TricycleDriver> result = todaId != null
-            ? (status == null ? tricycleDriverRepo.findByTodaId(todaId, pr) : tricycleDriverRepo.findByTodaIdAndStatus(todaId, status, pr))
-            : (status == null ? tricycleDriverRepo.findAll(pr) : tricycleDriverRepo.findByStatus(status, pr));
-        return result.map(TricycleDriverDTO::from);
-    }
-
-    @PatchMapping("/tricycle-drivers/{id}/moderation")
-    @PreAuthorize("hasRole('ADMIN')")
-    public TricycleDriverDTO moderateTricycleDriver(@PathVariable Long id, @Valid @RequestBody TricycleModerationRequest request) {
-        TricycleDriver d = tricycleApprovals.adminModerateDriver(id, request, currentUser.get().getEmail());
-        adminAuditService.record("MODERATE_TRICYCLE_DRIVER", "TRICYCLE_DRIVER", id, "action=" + request.getAction() + reasonSuffix(request));
-        return TricycleDriverDTO.from(d);
-    }
-
-    private static String reasonSuffix(TricycleModerationRequest r) {
-        return r.getReason() == null || r.getReason().isBlank() ? "" : " reason=" + r.getReason().trim();
-    }
-
-    private TodaDTO toTodaDto(Toda t) {
-        return TodaDTO.from(t, tricycleDriverRepo.findByUserId(t.getPresident().getId()).orElse(null));
-    }
-
     @GetMapping("/service-providers")
     @PreAuthorize("hasRole('ADMIN')")
     public Page<AdminCatalogPartnerDTO> serviceProviders(@RequestParam(required = false) String q,
@@ -383,10 +317,6 @@ public class AdminController {
             .merchantsEnabled(Boolean.TRUE.equals(settings.getMerchantsEnabled()))
             .servicesEnabled(Boolean.TRUE.equals(settings.getServicesEnabled()))
             .propertiesEnabled(Boolean.TRUE.equals(settings.getPropertiesEnabled()))
-            .tricycleEnabled(Boolean.TRUE.equals(settings.getTricycleEnabled()))
-            .tricycleScreeningUnlockCost(settings.getTricycleScreeningUnlockCost())
-            .tricycleDispatchMinutes(settings.getTricycleDispatchMinutes())
-            .tricycleMaxRadiusKm(settings.getTricycleMaxRadiusKm())
             .riderBaseFee(settings.getRiderBaseFee())
             .riderBaseKm(settings.getRiderBaseKm())
             .riderFeePerTenthKm(settings.getRiderFeePerTenthKm())
