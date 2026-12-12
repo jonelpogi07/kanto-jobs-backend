@@ -26,9 +26,9 @@ public class AccountDeletionService {
     // "Active" means the work is not finished: open or running.
     private static final List<JobStatus> ACTIVE_GIG_STATUSES = List.of(JobStatus.OPEN, JobStatus.IN_PROGRESS);
     private static final List<MerchantOrderStatus> ACTIVE_ORDER_STATUSES = List.of(
-        MerchantOrderStatus.PENDING_PAYMENT, MerchantOrderStatus.AWAITING_MERCHANT,
-        MerchantOrderStatus.FINDING_RIDER, MerchantOrderStatus.RIDER_ACCEPTED,
-        MerchantOrderStatus.PREPARING, MerchantOrderStatus.OUT_FOR_DELIVERY);
+        MerchantOrderStatus.PENDING_MERCHANT, MerchantOrderStatus.SEARCHING_RIDER,
+        MerchantOrderStatus.PENDING_PAYMENT, MerchantOrderStatus.PREPARING,
+        MerchantOrderStatus.READY_FOR_PICKUP, MerchantOrderStatus.PICKED_UP);
     private static final List<StayStatus> ACTIVE_STAY_STATUSES = List.of(StayStatus.CONFIRMED, StayStatus.CHECKED_IN);
     private static final List<ReportStatus> OPEN_REPORT_STATUSES = List.of(ReportStatus.PENDING, ReportStatus.APPEALED);
 

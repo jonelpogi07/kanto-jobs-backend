@@ -135,23 +135,4 @@ class MerchantControllerTest {
         verify(repo).save(saved.capture());
         assertNull(saved.getValue().getGigPostCost());
     }
-
-    @Test
-    void updateSavesGcashPayoutDetails() {
-        stored(owner, 15, 20);
-        UpdateMerchantRequest r = updateRequest(15, 20);
-        r.setGcashAccountName("Ana Store");
-        r.setGcashMobileNumber("09171234567");
-        r.setGcashQrUrl("https://res.cloudinary.com/demo/image/upload/qr.png");
-        var dto = controller.update(1L, r);
-        ArgumentCaptor<Merchant> saved = ArgumentCaptor.forClass(Merchant.class);
-        verify(repo).save(saved.capture());
-        assertEquals("Ana Store", saved.getValue().getGcashAccountName());
-        assertEquals("09171234567", saved.getValue().getGcashMobileNumber());
-        assertEquals(r.getGcashQrUrl(), saved.getValue().getGcashQrUrl());
-        assertEquals("Ana Store", dto.getGcashAccountName());
-        assertEquals("09171234567", dto.getGcashMobileNumber());
-        assertEquals(r.getGcashQrUrl(), dto.getGcashQrUrl());
-        assertEquals(10, dto.getCompletionFeePercent());
-    }
 }

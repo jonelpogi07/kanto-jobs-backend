@@ -82,7 +82,7 @@ class NearbyGigNotifierTest {
     @Test
     void tricycleGigNotifiesNobody() {
         JobPost job = gig(12L);
-        job.setTricycleMode(TricycleMode.PADELIVER);
+        job.setTricycleMode(TricycleMode.PASAKAY);
         post(job);
         verifyNoInteractions(users, notifications);
     }

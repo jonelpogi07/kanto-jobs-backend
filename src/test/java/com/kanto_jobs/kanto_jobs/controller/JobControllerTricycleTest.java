@@ -237,14 +237,4 @@ class JobControllerTricycleTest {
         m.setAccessible(true);
         assertEquals(JobCategory.OTHER, m.invoke(controller, poster));
     }
-
-    @Test
-    void posterCannotCancelOrderLinkedGigDirectly() {
-        JobPost job = tricycleJob(DispatchStage.SEQUENTIAL);
-        job.setMerchantOrderId(50L);
-        when(currentUser.requireNonAdmin()).thenReturn(poster);
-        when(jobs.findByIdForUpdate(5L)).thenReturn(Optional.of(job));
-        assertEquals(409, status(() -> controller.cancel(5L)));
-        assertEquals(JobStatus.OPEN, job.getStatus());
-    }
 }

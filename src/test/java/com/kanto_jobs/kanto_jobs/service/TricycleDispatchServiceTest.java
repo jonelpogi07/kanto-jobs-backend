@@ -20,8 +20,7 @@ class TricycleDispatchServiceTest {
     private final JobPostRepository jobRepo = mock(JobPostRepository.class);
     private final SystemSettingsService settings = mock(SystemSettingsService.class);
     private final GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
-    private final MerchantOrderService orderService = mock(MerchantOrderService.class);
-    private final TricycleDispatchService svc = new TricycleDispatchService(todaRepo, jobRepo, settings, ledger, null, orderService);
+    private final TricycleDispatchService svc = new TricycleDispatchService(todaRepo, jobRepo, settings, ledger, null);
 
     // ~111.2 km per degree of latitude; job pin at (0,0)
     private Toda toda(long id, double km) {
@@ -149,15 +148,5 @@ class TricycleDispatchServiceTest {
         svc.advance(9L);
         assertEquals(DispatchStage.BROADCAST, j.getDispatchStage());
         assertNull(j.getDispatchToda());
-    }
-
-    @Test
-    void exhaustedOrderGigCallsOnDispatchExhausted() {
-        givenTodas(toda(1, 1));
-        JobPost j = job(DispatchStage.BROADCAST, null, Set.of(1L));
-        j.setMerchantOrderId(50L);
-        svc.advance(9L);
-        assertEquals(DispatchStage.EXHAUSTED, j.getDispatchStage());
-        verify(orderService).onDispatchExhausted(j);
     }
 }

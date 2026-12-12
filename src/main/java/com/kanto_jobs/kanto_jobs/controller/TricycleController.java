@@ -40,21 +40,26 @@ public class TricycleController {
         if (!settings.isTricycleEnabled()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Tricycle gigs are currently disabled");
         }
-        if (req.getMode() == TricycleMode.PADELIVER) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Padeliver gigs are created from a merchant order");
+        if (!TricycleMode.PASAKAY.name().equalsIgnoreCase(req.getMode().trim())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pabili moved to Partner Riders");
+        }
+        if (req.getScheduledAt() != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pasakay is ride-now only");
+        }
+        if (req.getPaymentMethods() != null && req.getPaymentMethods().stream()
+                .anyMatch(m -> m != PaymentMethod.CASH && m != PaymentMethod.GCASH)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pay with cash or GCash");
         }
         if (req.getAmount() < settings.getMinGigRate()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "The minimum gig rate is " + settings.getMinGigRate());
         }
-        JobController.requireValidSchedule(req.getTiming(), req.getScheduledAt());
         GeoUtil.requireValidPin(req.getPickup().getLat(), req.getPickup().getLng(), true);
         if (req.getDropoff() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Location pin is required");
         }
         GeoUtil.requireValidPin(req.getDropoff().getLat(), req.getDropoff().getLng(), true);
-        boolean pasakay = req.getMode() == TricycleMode.PASAKAY;
-        if (pasakay && GeoUtil.haversineKm(req.getPickup().getLat(), req.getPickup().getLng(),
+        if (GeoUtil.haversineKm(req.getPickup().getLat(), req.getPickup().getLng(),
                 req.getDropoff().getLat(), req.getDropoff().getLng()) * 1000 < 50) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "Pickup and drop-off are less than 50 m apart — move the drop-off pin.");
@@ -64,9 +69,7 @@ public class TricycleController {
         jobController.validateImages(req.getImages());
 
         String title = req.getTitle() != null && !req.getTitle().isBlank() ? req.getTitle().trim()
-            : req.getMode() == TricycleMode.PASAKAY
-                ? "Pasakay: Brgy. " + req.getPickup().getBarangay() + " → Brgy. " + req.getDropoff().getBarangay()
-                : "Pabili: " + req.getDescription().substring(0, Math.min(40, req.getDescription().length()));
+            : "Pasakay: Brgy. " + req.getPickup().getBarangay() + " → Brgy. " + req.getDropoff().getBarangay();
         JobPost job = JobPost.builder()
             .title(title.length() <= 120 ? title : title.substring(0, 120))
             .description(req.getDescription())
@@ -78,8 +81,7 @@ public class TricycleController {
             .barangay(req.getPickup().getBarangay())
             .city(req.getPickup().getCity())
             .landmark(req.getLandmark())
-            .timing(req.getTiming() != null ? req.getTiming() : JobTiming.FLEXIBLE)
-            .scheduledAt(req.getScheduledAt())
+            .timing(JobTiming.URGENT)
             .images(req.getImages())
             .isNegotiable(Boolean.TRUE.equals(req.getIsNegotiable()))
             .poster(user)
@@ -88,7 +90,7 @@ public class TricycleController {
             .visibility(GigVisibility.PUBLIC)
             .gigPostCost(0)
             .isScreened(false)
-            .tricycleMode(req.getMode())
+            .tricycleMode(TricycleMode.PASAKAY)
             .pickupLat(req.getPickup().getLat()).pickupLng(req.getPickup().getLng())
             .pickupLabel(req.getPickup().getLabel())
             .pickupBarangay(req.getPickup().getBarangay()).pickupCity(req.getPickup().getCity())
@@ -99,9 +101,8 @@ public class TricycleController {
         dispatchService.start(job);
         jobRepo.save(job);
         if (!Boolean.FALSE.equals(req.getSaveAsHome()) && (user.getHomeLat() == null || user.getHomeLng() == null)) {
-            var home = pasakay ? req.getPickup() : req.getDropoff();
-            user.setHomeLat(home.getLat());
-            user.setHomeLng(home.getLng());
+            user.setHomeLat(req.getPickup().getLat());
+            user.setHomeLng(req.getPickup().getLng());
             userRepo.save(user);
         }
         return jobController.toDto(job, user);

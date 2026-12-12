@@ -2,7 +2,6 @@ package com.kanto_jobs.kanto_jobs.dto;
 
 import com.kanto_jobs.kanto_jobs.domain.JobTiming;
 import com.kanto_jobs.kanto_jobs.domain.PaymentMethod;
-import com.kanto_jobs.kanto_jobs.domain.TricycleMode;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.Getter;
@@ -14,7 +13,8 @@ import java.util.List;
 @Getter
 @Setter
 public class CreateTricycleGigRequest {
-    @NotNull private TricycleMode mode;
+    /** A string, not the enum, so retired modes (PABILI, PADELIVER) get a clear 400 instead of a parse error. */
+    @NotBlank private String mode;
     @Size(max = 120) private String title;
     @NotBlank @Size(max = 2000) private String description;
     @Valid @NotNull private PinDTO pickup;

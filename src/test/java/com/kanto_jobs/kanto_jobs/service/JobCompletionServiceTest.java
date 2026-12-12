@@ -17,10 +17,8 @@ class JobCompletionServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final MerchantRepository merchants = mock(MerchantRepository.class);
     private final GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
-    private final MerchantOrderRepository orders = mock(MerchantOrderRepository.class);
-    private final MerchantOrderService orderService = mock(MerchantOrderService.class);
     private final JobCompletionService svc = new JobCompletionService(jobs, users, merchants,
-        mock(ServiceProviderRepository.class), ledger, orders, orderService);
+        mock(ServiceProviderRepository.class), ledger);
 
     private final User owner = User.builder().id(5L).gigCoins(100).build();
     private final User client = User.builder().id(9L).completedGigs(0).build();
@@ -37,28 +35,10 @@ class JobCompletionServiceTest {
     }
 
     @Test
-    void orderGigChargesPercentFee() {
-        JobPost j = gig(50L);
-        when(orders.findById(50L)).thenReturn(Optional.of(MerchantOrder.builder().id(50L).feeGigCoins(46).build()));
-        svc.complete(j, null);
-        verify(ledger).debitUser(eq(owner), eq(46), eq(TransactionType.COMPLETION_DEDUCTION_MERCHANT), anyString(), eq(j), eq("system"));
-        assertEquals(JobStatus.COMPLETED, j.getStatus());
-    }
-
-    @Test
     void legacyMerchantGigChargesFixedDeduction() {
         JobPost j = gig(null);
         svc.complete(j, null);
         verify(ledger).debitUser(eq(owner), eq(3), eq(TransactionType.COMPLETION_DEDUCTION_MERCHANT), anyString(), eq(j), eq("system"));
-        verify(orders, never()).findById(any());
-    }
-
-    @Test
-    void completingOrderGigMarksDelivered() {
-        JobPost j = gig(50L);
-        when(orders.findById(50L)).thenReturn(Optional.of(MerchantOrder.builder().id(50L).feeGigCoins(46).build()));
-        svc.complete(j, null);
-        verify(orderService).onDelivered(j, null);
     }
 
     @Test

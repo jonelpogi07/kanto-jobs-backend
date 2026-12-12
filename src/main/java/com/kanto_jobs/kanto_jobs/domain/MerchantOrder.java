@@ -13,8 +13,7 @@ import java.util.List;
         @Index(name = "idx_merchant_orders_merchant", columnList = "merchant_id, created_at DESC"),
         @Index(name = "idx_merchant_orders_client", columnList = "client_id, created_at DESC"),
         @Index(name = "idx_merchant_orders_status", columnList = "status"),
-        @Index(name = "idx_merchant_orders_reference", columnList = "reference_number"),
-        @Index(name = "idx_merchant_orders_gig", columnList = "gig_id")
+        @Index(name = "idx_merchant_orders_reference", columnList = "reference_number")
 })
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class MerchantOrder {
@@ -45,62 +44,38 @@ public class MerchantOrder {
     private Double dropoffLng;
     private String dropoffLabel;
     @Enumerated(EnumType.STRING)
-    private JobTiming timing;
-    private LocalDateTime scheduledAt;
-    private String estimatedDuration;
-    private Double riderFee;
-    private Boolean isNegotiable;
-    @ElementCollection
-    @CollectionTable(name = "merchant_order_payment_methods", joinColumns = @JoinColumn(name = "order_id"))
-    @Enumerated(EnumType.STRING)
-    @Column(name = "payment_method")
-    @Builder.Default
-    private List<PaymentMethod> riderFeePaymentMethods = new ArrayList<>();
+    @Column(length = 20)
+    private RiderPaymentMethod paymentMethod;
+    private Double distanceKm;
+    private Boolean distanceEstimated;
+    private Integer deliveryFee;
 
-    @Column(name = "reference_number", nullable = false, length = 100)
+    @Column(name = "reference_number", length = 100)
     private String referenceNumber;
     @Column(length = 1000)
     private String proofUrl;
-    @Column(length = 30)
-    private String clientGcashNumber;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     @Builder.Default
-    private MerchantOrderStatus status = MerchantOrderStatus.PENDING_PAYMENT;
+    private MerchantOrderStatus status = MerchantOrderStatus.PENDING_MERCHANT;
 
-    private Long paymentReviewedBy;
-    private LocalDateTime paymentReviewedAt;
-    @Column(length = 1000)
-    private String adminNote;
     @Column(length = 500)
     private String declineReason;
 
     private LocalDateTime merchantDeadline;
-    private LocalDateTime riderDeadline;
-    private LocalDateTime outForDeliveryAt;
-
-    @Column(name = "gig_id")
-    private Long gigId;
+    private LocalDateTime searchStartedAt;
+    private LocalDateTime riderAcceptedAt;
+    private LocalDateTime paymentDeadline;
+    private LocalDateTime paymentSubmittedAt;
+    private LocalDateTime paymentConfirmedAt;
+    private LocalDateTime statusChangedAt;
+    private LocalDateTime deliveredAt;
+    private LocalDateTime flaggedAt;
+    @Column(length = 300)
+    private String flagReason;
     @Builder.Default
-    private Boolean preparedBeforeRiderQuit = false;
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    @Builder.Default
-    private OrderRefundStatus refundStatus = OrderRefundStatus.NONE;
-    @Column(length = 100)
-    private String refundReference;
-    private LocalDateTime refundedAt;
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    @Builder.Default
-    private OrderPayoutStatus payoutStatus = OrderPayoutStatus.NOT_DUE;
-    @Column(length = 100)
-    private String payoutReference;
-    private LocalDateTime paidOutAt;
-    private Long paidOutBy;
+    private Integer notReceivedCount = 0;
 
     @Builder.Default
     private LocalDateTime createdAt = ManilaTime.now();

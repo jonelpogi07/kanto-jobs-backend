@@ -197,12 +197,6 @@ public class JobController {
         return toDto(j);
     }
 
-    /** Retired: orders are paid and accepted first (MerchantOrderService). Gigs already created this way are unaffected. */
-    @PostMapping("/from-merchant")
-    public JobPostDTO createFromMerchant(@RequestBody CreateMerchantGigRequest req) {
-        throw new ResponseStatusException(HttpStatus.GONE, "Orders are placed through /merchant-orders now");
-    }
-
     @Transactional
     @PostMapping("/from-service")
     public JobPostDTO createFromService(@Valid @RequestBody CreateServiceGigRequest req) {
@@ -477,17 +471,11 @@ public class JobController {
         JobPost j = jobRepo.findByIdForUpdate(id).orElseThrow();
         User viewer = currentUser.requireNonAdmin();
         boolean authorized = j.getPoster().getId().equals(viewer.getId()) || viewer.getRole() == Role.ADMIN;
-        // A merchant gig's targetProviderId is a merchant id: only service gigs match a service provider.
         if (!authorized && j.getSourceType() == GigSourceType.SERVICE && j.getTargetProviderId() != null) {
             authorized = serviceProviderRepo.existsByIdAndOwnerId(j.getTargetProviderId(), viewer.getId());
         }
         if (!authorized && j.getTargetGigsterId() != null) {
             authorized = j.getTargetGigsterId().equals(viewer.getId());
-        }
-        // The hired rider on an order gig completes it with the Delivered button.
-        if (!authorized && j.getMerchantOrderId() != null && j.getAcceptedApplicationId() != null) {
-            authorized = applicationRepo.findById(j.getAcceptedApplicationId())
-                .map(a -> a.getApplicant().getId().equals(viewer.getId())).orElse(false);
         }
         if (!authorized) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the poster, assigned provider, or admin can complete this gig");
@@ -505,10 +493,6 @@ public class JobController {
         if (!j.getPoster().getId().equals(poster.getId())) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Only the poster can cancel this gig");
-        }
-        if (j.getMerchantOrderId() != null) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.CONFLICT, "Cancel this order from the order page");
         }
         requireStatus(j, "This gig can no longer be cancelled", JobStatus.OPEN, JobStatus.IN_PROGRESS);
 
@@ -928,9 +912,6 @@ public class JobController {
             reportedByMe = reportRepo.existsByIdAndReporterId(j.getReportId(), viewer.getId());
         }
         
-        // shortcut: one merchant lookup per Padeliver gig DTO; cache or join if feeds get large.
-        Merchant prep = j.getTricycleMode() == TricycleMode.PADELIVER && j.getTargetProviderId() != null
-            ? merchantRepo.findById(j.getTargetProviderId()).orElse(null) : null;
         boolean seesPins = j.getTricycleMode() != null && canSeePins(j, viewer);
         boolean seesVenue = j.getLocationLat() != null && canSeeVenue(j, viewer);
         return JobPostDTO.builder().id(j.getId()).title(j.getTitle()).description(j.getDescription())
@@ -960,8 +941,6 @@ public class JobController {
             .dispatchTodaName(j.getDispatchToda() != null ? j.getDispatchToda().getName() : null)
             .dispatchExpiresAt(j.getDispatchExpiresAt())
             .merchantOrderId(j.getMerchantOrderId())
-            .merchantPrepTimeMin(prep != null ? prep.getPrepTimeMin() : null)
-            .merchantPrepTimeMax(prep != null ? prep.getPrepTimeMax() : null)
             .build();
     }
 

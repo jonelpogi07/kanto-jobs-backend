@@ -26,17 +26,14 @@ public class TricycleDispatchService {
     private final GigCoinLedgerService gigCoinLedgerService;
     /** Self proxy so sweep() reaches advance() through @Transactional (own tx + row lock per job). */
     private final TricycleDispatchService self;
-    private final MerchantOrderService merchantOrderService;
 
     public TricycleDispatchService(TodaRepository todaRepo, JobPostRepository jobRepo, SystemSettingsService settings,
-                                   GigCoinLedgerService gigCoinLedgerService, @Lazy TricycleDispatchService self,
-                                   @Lazy MerchantOrderService merchantOrderService) {
+                                   GigCoinLedgerService gigCoinLedgerService, @Lazy TricycleDispatchService self) {
         this.todaRepo = todaRepo;
         this.jobRepo = jobRepo;
         this.settings = settings;
         this.gigCoinLedgerService = gigCoinLedgerService;
         this.self = self;
-        this.merchantOrderService = merchantOrderService;
     }
 
     public List<Toda> candidates(double lat, double lng) {
@@ -117,7 +114,6 @@ public class TricycleDispatchService {
             }
         }
         jobRepo.save(job);
-        if (job.getStatus() == JobStatus.CANCELLED) merchantOrderService.onDispatchExhausted(job);
     }
 
     private LocalDateTime newExpiry() {

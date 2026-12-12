@@ -5,13 +5,12 @@ import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.exception.InsufficientGigCoinsException;
 import com.kanto_jobs.kanto_jobs.repository.*;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-/** The one place a gig becomes COMPLETED: counters, completion fee, and the linked order's DELIVERED state. */
+/** The one place a gig becomes COMPLETED: counters and completion fee. */
 @Service
 @Slf4j
 public class JobCompletionService {
@@ -20,19 +19,14 @@ public class JobCompletionService {
     private final MerchantRepository merchantRepo;
     private final ServiceProviderRepository serviceProviderRepo;
     private final GigCoinLedgerService gigCoinLedgerService;
-    private final MerchantOrderRepository orderRepo;
-    private final MerchantOrderService merchantOrderService;
 
     public JobCompletionService(JobPostRepository jobRepo, UserRepository userRepo, MerchantRepository merchantRepo,
-                                ServiceProviderRepository serviceProviderRepo, GigCoinLedgerService gigCoinLedgerService,
-                                MerchantOrderRepository orderRepo, @Lazy MerchantOrderService merchantOrderService) {
+                                ServiceProviderRepository serviceProviderRepo, GigCoinLedgerService gigCoinLedgerService) {
         this.jobRepo = jobRepo;
         this.userRepo = userRepo;
         this.merchantRepo = merchantRepo;
         this.serviceProviderRepo = serviceProviderRepo;
         this.gigCoinLedgerService = gigCoinLedgerService;
-        this.orderRepo = orderRepo;
-        this.merchantOrderService = merchantOrderService;
     }
 
     /** Caller holds the gig row lock. Already COMPLETED is a no-op so double taps never pay twice. Actor is null for auto-complete. */
@@ -47,15 +41,9 @@ public class JobCompletionService {
         jobRepo.save(job);
         incrementCompletedGigs(job);
         processCompletionDeduction(job);
-        merchantOrderService.onDelivered(job, actor);
     }
 
-    /** Order gigs charge the order's snapshotted percent fee; legacy merchant gigs keep the fixed deduction. */
-    private int merchantFee(JobPost job, Merchant merchant) {
-        if (job.getMerchantOrderId() != null) {
-            return orderRepo.findById(job.getMerchantOrderId())
-                .map(o -> o.getFeeGigCoins() == null ? 0 : o.getFeeGigCoins()).orElse(0);
-        }
+    private int merchantFee(Merchant merchant) {
         return merchant.getCompletionGigCoinsDeduction() == null ? 0 : merchant.getCompletionGigCoinsDeduction();
     }
 
@@ -92,7 +80,7 @@ public class JobCompletionService {
                 ? merchantRepo.findByIdForUpdate(job.getTargetProviderId()).orElse(null)
                 : merchantRepo.findByOwnerId(job.getPoster().getId()).orElse(null);
             if (merchant != null) {
-                int deduction = merchantFee(job, merchant);
+                int deduction = merchantFee(merchant);
                 if (deduction > 0) {
                     User owner = userRepo.findByIdForUpdate(merchant.getOwner().getId()).orElse(null);
                     if (owner != null) {

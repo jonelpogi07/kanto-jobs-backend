@@ -42,7 +42,9 @@ class TricycleControllerTest {
         when(jobController.toDto(any(), any())).thenReturn(new JobPostDTO());
     }
 
-    private static CreateTricycleGigRequest request(TricycleMode mode) {
+    private static CreateTricycleGigRequest request(TricycleMode mode) { return request(mode.name()); }
+
+    private static CreateTricycleGigRequest request(String mode) {
         CreateTricycleGigRequest r = new CreateTricycleGigRequest();
         r.setMode(mode);
         r.setDescription("Ride to the market");
@@ -77,18 +79,47 @@ class TricycleControllerTest {
     }
 
     @Test
-    void scheduledRideInPastIsRefusedAndFutureAccepted() {
-        CreateTricycleGigRequest past = request(TricycleMode.PASAKAY);
-        past.setTiming(JobTiming.SCHEDULED);
-        past.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().minusDays(1));
-        assertStatus(400, () -> controller.create(past));
+    void scheduledAtIsRefused() {
+        CreateTricycleGigRequest r = request(TricycleMode.PASAKAY);
+        r.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusDays(1));
+        assertStatus(400, () -> controller.create(r));
         verify(jobRepo, never()).save(any());
+    }
 
-        CreateTricycleGigRequest future = request(TricycleMode.PASAKAY);
-        future.setTiming(JobTiming.SCHEDULED);
-        future.setScheduledAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusDays(1));
-        controller.create(future);
+    @Test
+    void pasakayWithoutTimingIsSavedImmediate() {
+        controller.create(request(TricycleMode.PASAKAY));
+        ArgumentCaptor<JobPost> saved = ArgumentCaptor.forClass(JobPost.class);
+        verify(jobRepo).save(saved.capture());
+        assertEquals(JobTiming.URGENT, saved.getValue().getTiming());
+        assertNull(saved.getValue().getScheduledAt());
+    }
+
+    @Test
+    void pasakayIgnoresSuppliedTimingAndKeepsImmediate() {
+        CreateTricycleGigRequest r = request(TricycleMode.PASAKAY);
+        r.setTiming(JobTiming.SCHEDULED);
+        controller.create(r);
+        ArgumentCaptor<JobPost> saved = ArgumentCaptor.forClass(JobPost.class);
+        verify(jobRepo).save(saved.capture());
+        assertEquals(JobTiming.URGENT, saved.getValue().getTiming());
+    }
+
+    @Test
+    void paymentMethodsOtherThanCashOrGcashAreRefused() {
+        CreateTricycleGigRequest r = request(TricycleMode.PASAKAY);
+        r.setPaymentMethods(List.of(PaymentMethod.MAYA));
+        assertStatus(400, () -> controller.create(r));
+        CreateTricycleGigRequest ok = request(TricycleMode.PASAKAY);
+        ok.setPaymentMethods(List.of(PaymentMethod.CASH, PaymentMethod.GCASH));
+        controller.create(ok);
         verify(jobRepo).save(any());
+    }
+
+    @Test
+    void fromMerchantEndpointIsGone() {
+        assertTrue(java.util.Arrays.stream(JobController.class.getDeclaredMethods())
+            .noneMatch(m -> m.getName().equals("createFromMerchant")));
     }
 
     private void assertStatus(int status, org.junit.jupiter.api.function.Executable e) {
@@ -154,8 +185,13 @@ class TricycleControllerTest {
     }
 
     @Test
-    void createRejectsPadeliverMode() {
-        assertStatus(400, () -> controller.create(request(TricycleMode.PADELIVER)));
+    void createRejectsPabiliMode() {
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+            () -> controller.create(request("PABILI")));
+        assertEquals(400, e.getStatusCode().value());
+        assertEquals("Pabili moved to Partner Riders", e.getReason());
+        assertStatus(400, () -> controller.create(request("PADELIVER")));
+        verify(jobRepo, never()).save(any());
     }
 
     @Test
@@ -166,18 +202,10 @@ class TricycleControllerTest {
 
     @Test
     void createRejectsBelowMinRate() {
-        CreateTricycleGigRequest r = request(TricycleMode.PABILI);
+        CreateTricycleGigRequest r = request(TricycleMode.PASAKAY);
         r.setAmount(10.0);
         assertStatus(400, () -> controller.create(r));
         verify(jobRepo, never()).save(any());
-    }
-
-    @Test
-    void createSavesHomePinWhenMissing() {
-        controller.create(request(TricycleMode.PABILI));
-        assertEquals(15.50, user.getHomeLat());
-        assertEquals(120.60, user.getHomeLng());
-        verify(userRepo).save(user);
     }
 
     @Test
@@ -213,14 +241,6 @@ class TricycleControllerTest {
         assertEquals(400, e.getStatusCode().value());
         assertEquals("Pickup and drop-off are less than 50 m apart — move the drop-off pin.", e.getReason());
         verify(jobRepo, never()).save(any());
-    }
-
-    @Test
-    void createPabiliAllowsSamePickupAndDropoff() {
-        CreateTricycleGigRequest r = request(TricycleMode.PABILI);
-        r.setPickup(new PinDTO(15.50, 120.60, "Market", "Banaba", "Bamban"));
-        controller.create(r);
-        verify(jobRepo).save(any());
     }
 
     @Test

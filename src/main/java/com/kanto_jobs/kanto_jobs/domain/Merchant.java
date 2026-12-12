@@ -69,12 +69,6 @@ public class Merchant {
     @Column(name = "completion_gig_coins_deduction", nullable = false, columnDefinition = "integer default 0")
     @Builder.Default
     private Integer completionGigCoinsDeduction = 0;
-    @Column(name = "gcash_account_name", length = 200)
-    private String gcashAccountName;
-    @Column(name = "gcash_mobile_number", length = 30)
-    private String gcashMobileNumber;
-    @Column(name = "gcash_qr_url", columnDefinition = "TEXT")
-    private String gcashQrUrl;
     @Column(name = "completion_fee_percent", nullable = false, columnDefinition = "integer default 10")
     @Builder.Default
     private Integer completionFeePercent = 10;
