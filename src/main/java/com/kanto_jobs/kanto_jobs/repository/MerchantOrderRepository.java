@@ -6,6 +6,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -28,4 +29,31 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, Lo
     Page<MerchantOrder> findByClientIdOrderByCreatedAtDesc(Long clientId, Pageable p);
 
     Page<MerchantOrder> findByMerchantIdOrderByCreatedAtDesc(Long merchantId, Pageable p);
+
+    long countByClientIdAndStatus(Long clientId, MerchantOrderStatus status);
+
+    List<MerchantOrder> findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(Long riderId, MerchantOrderStatus status);
+
+    @Query("SELECT COALESCE(SUM(o.feeGigCoins), 0) FROM MerchantOrder o WHERE o.merchant.id = :merchantId "
+            + "AND o.status NOT IN (com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.DELIVERED, "
+            + "com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.REJECTED_BY_MERCHANT, "
+            + "com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.CANCELLED, "
+            + "com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.EXPIRED)")
+    long sumOpenFees(@Param("merchantId") Long merchantId);
+
+    @Query("SELECT COUNT(o) FROM MerchantOrder o WHERE o.rider.id = :riderId AND o.status IN ("
+            + "com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PENDING_PAYMENT, "
+            + "com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PREPARING, "
+            + "com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.READY_FOR_PICKUP, "
+            + "com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PICKED_UP)")
+    long countActiveForRider(@Param("riderId") Long riderId);
+
+    /** Atomic accept: only one caller can flip a still-open order; 0 rows means someone else won. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE MerchantOrder o SET o.rider.id = :riderId, o.status = :next, o.riderAcceptedAt = :now, "
+            + "o.statusChangedAt = :now, o.paymentDeadline = :paymentDeadline "
+            + "WHERE o.id = :id AND o.rider IS NULL "
+            + "AND o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.SEARCHING_RIDER")
+    int claim(@Param("id") Long id, @Param("riderId") Long riderId, @Param("next") MerchantOrderStatus next,
+              @Param("paymentDeadline") LocalDateTime paymentDeadline, @Param("now") LocalDateTime now);
 }

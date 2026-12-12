@@ -2,7 +2,8 @@ package com.kanto_jobs.kanto_jobs.service;
 
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.*;
-import com.kanto_jobs.kanto_jobs.dto.MerchantOrderDTO;
+import com.kanto_jobs.kanto_jobs.dto.*;
+import com.kanto_jobs.kanto_jobs.repository.UserRepository;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
 import com.kanto_jobs.kanto_jobs.repository.MerchantRepository;
 import org.junit.jupiter.api.Test;
@@ -21,12 +22,25 @@ class MerchantOrderServiceTest {
     private final MerchantOrderRepository orderRepo = mock(MerchantOrderRepository.class);
     private final MerchantRepository merchantRepo = mock(MerchantRepository.class);
     private final CurrentUser currentUser = mock(CurrentUser.class);
-    private final MerchantOrderService service = new MerchantOrderService(orderRepo, merchantRepo, currentUser);
+    private final SystemSettingsService settings = mock(SystemSettingsService.class);
+    private final DeliveryFeeCalculator calculator = mock(DeliveryFeeCalculator.class);
+    private final PartnerRiderService riders = mock(PartnerRiderService.class);
+    private final CodPolicy codPolicy = mock(CodPolicy.class);
+    private final GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
+    private final UserRepository userRepo = mock(UserRepository.class);
+    private final BlockService blocks = mock(BlockService.class);
+    private final NotificationService notifications = mock(NotificationService.class);
+    private final MerchantOrderService service = new MerchantOrderService(orderRepo, merchantRepo, currentUser,
+        settings, calculator, riders, codPolicy, ledger, userRepo, blocks, notifications);
 
     private final User owner = User.builder().id(5L).role(Role.USER).build();
     private final User client = User.builder().id(9L).role(Role.USER).firstName("Cy").lastName("Client").build();
     private final User stranger = User.builder().id(77L).role(Role.USER).build();
     private final Merchant merchant = Merchant.builder().id(1L).owner(owner).name("Ana Store").build();
+    private final User riderUser = User.builder().id(31L).role(Role.USER).firstName("Rey").build();
+    private final PartnerRider rider = PartnerRider.builder().id(3L).user(riderUser).vehicleType(RiderVehicleType.MOTORCYCLE)
+        .plateNumber("ABC123").gcashAccountName("Rey R").gcashNumber("0917").gcashQrUrl("qr").build();
+    private final PartnerRider otherRider = PartnerRider.builder().id(4L).user(User.builder().id(32L).build()).build();
     private final MerchantOrder order = MerchantOrder.builder().id(50L).merchant(merchant).client(client)
         .itemSubtotal(455.5).feePercent(10).feeGigCoins(46).deliveryFee(39).distanceKm(1.2)
         .distanceEstimated(true).paymentMethod(RiderPaymentMethod.COD).build();
@@ -67,4 +81,316 @@ class MerchantOrderServiceTest {
         assertEquals(1, service.merchantOrders(0, 20).getTotalElements());
     }
 
+
+    // ---- place ----
+
+    private CreateMerchantOrderRequest placeReq(RiderPaymentMethod pm) {
+        CreateOrderItemRequest item = new CreateOrderItemRequest();
+        item.setProductId(7L);
+        item.setQuantity(2);
+        CreateMerchantOrderRequest r = new CreateMerchantOrderRequest();
+        r.setMerchantId(1L);
+        r.setItems(List.of(item));
+        r.setPaymentMethod(pm);
+        r.setBarangay("Poblacion");
+        r.setCity("Town");
+        r.setDropoff(new PinDTO(14.6, 121.0, "Home"));
+        return r;
+    }
+
+    private void placeSetup() {
+        merchant.setIsVerified(true);
+        merchant.setIsActive(true);
+        merchant.setIsOpen(true);
+        merchant.setLat(14.5);
+        merchant.setLng(121.0);
+        merchant.setCompletionFeePercent(10);
+        owner.setGigCoins(100);
+        merchant.setProducts(new java.util.ArrayList<>(List.of(
+            MerchantProduct.builder().id(7L).name("Adobo").price(100.0).inStock(true).build())));
+        when(settings.isMerchantsEnabled()).thenReturn(true);
+        when(settings.getOrCreate()).thenReturn(SystemSettings.builder().build());
+        when(merchantRepo.findWithProductsById(1L)).thenReturn(Optional.of(merchant));
+        when(currentUser.requireNonAdmin()).thenReturn(client);
+        when(riders.hasCoverage(14.5, 121.0)).thenReturn(true);
+        when(calculator.quote(anyDouble(), anyDouble(), anyDouble(), anyDouble()))
+            .thenReturn(DeliveryQuoteDTO.builder().distanceKm(1.2).distanceEstimated(true).deliveryFee(39).build());
+        when(orderRepo.save(any(MerchantOrder.class))).thenAnswer(i -> i.getArgument(0));
+    }
+
+    @Test
+    void placeFreezesQuoteAndSetsMerchantDeadline() {
+        placeSetup();
+        MerchantOrderDTO dto = service.place(placeReq(RiderPaymentMethod.ONLINE_PAYMENT));
+        assertEquals(MerchantOrderStatus.PENDING_MERCHANT, dto.getStatus());
+        assertEquals(39, dto.getDeliveryFee());
+        assertEquals(1.2, dto.getDistanceKm());
+        assertTrue(dto.getDistanceEstimated());
+        assertEquals(239.0, dto.getTotalPayable());
+        assertEquals(20, dto.getFeeGigCoins());
+        long mins = java.time.Duration.between(dto.getStatusChangedAt(), dto.getMerchantDeadline()).toMinutes();
+        assertEquals(10, mins);
+    }
+
+    @Test
+    void placeWithoutRiderCoverageIs409() {
+        placeSetup();
+        when(riders.hasCoverage(14.5, 121.0)).thenReturn(false);
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> service.place(placeReq(RiderPaymentMethod.ONLINE_PAYMENT)));
+        assertEquals(409, e.getStatusCode().value());
+        assertEquals("No riders serve this area yet", e.getReason());
+    }
+
+    @Test
+    void placeCodWhenLockedIs400() {
+        placeSetup();
+        doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Complete 3 more paid orders to unlock COD"))
+            .when(codPolicy).requireAllowed(client, 239.0);
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> service.place(placeReq(RiderPaymentMethod.COD)));
+        assertEquals(400, e.getStatusCode().value());
+    }
+
+    @Test
+    void placeWithInsufficientMerchantGigCoinsKeepsTheOldMessage() {
+        placeSetup();
+        owner.setGigCoins(10);
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> service.place(placeReq(RiderPaymentMethod.ONLINE_PAYMENT)));
+        assertEquals(409, e.getStatusCode().value());
+        assertEquals("This store can't take orders right now", e.getReason());
+    }
+
+    // ---- merchant ----
+
+    @org.junit.jupiter.api.BeforeEach
+    void pinCloud() { com.kanto_jobs.kanto_jobs.common.UploadUrl.configure("cloudinary://k:s@c"); }
+
+    private void as(User u) { when(currentUser.requireNonAdmin()).thenReturn(u); when(currentUser.get()).thenReturn(u); }
+
+    private MerchantOrder stored(MerchantOrderStatus st) {
+        order.setStatus(st);
+        when(orderRepo.findByIdForUpdate(50L)).thenReturn(Optional.of(order));
+        when(orderRepo.findById(50L)).thenReturn(Optional.of(order));
+        when(orderRepo.save(any(MerchantOrder.class))).thenAnswer(i -> i.getArgument(0));
+        when(settings.getOrCreate()).thenReturn(SystemSettings.builder().build());
+        return order;
+    }
+
+    private void withRider(PartnerRider r) {
+        order.setRider(r);
+        when(riders.requireActiveRider(riderUser)).thenReturn(rider);
+        as(riderUser);
+    }
+
+    @Test
+    void confirmByNonOwnerIs403() {
+        stored(MerchantOrderStatus.PENDING_MERCHANT);
+        as(stranger);
+        assertEquals(403, assertThrows(ResponseStatusException.class, () -> service.confirm(50L)).getStatusCode().value());
+    }
+
+    @Test
+    void ownerConfirmStartsTheRiderSearch() {
+        stored(MerchantOrderStatus.PENDING_MERCHANT);
+        order.setMerchantDeadline(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusMinutes(5));
+        as(owner);
+        assertEquals(MerchantOrderStatus.SEARCHING_RIDER, service.confirm(50L).getStatus());
+        assertNotNull(order.getSearchStartedAt());
+        assertNotNull(order.getStatusChangedAt());
+    }
+
+    // ---- accept ----
+
+    @Test
+    void acceptThatLosesTheClaimIs409AnotherRiderTookThis() {
+        stored(MerchantOrderStatus.SEARCHING_RIDER);
+        withRider(null);
+        when(orderRepo.claim(eq(50L), eq(3L), any(), any(), any())).thenReturn(0);
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> service.accept(50L));
+        assertEquals(409, e.getStatusCode().value());
+        assertEquals("Another rider took this", e.getReason());
+    }
+
+    @Test
+    void acceptOnlineGoesToPendingPaymentWithADeadline() {
+        stored(MerchantOrderStatus.SEARCHING_RIDER);
+        order.setPaymentMethod(RiderPaymentMethod.ONLINE_PAYMENT);
+        withRider(null);
+        var next = org.mockito.ArgumentCaptor.forClass(MerchantOrderStatus.class);
+        var deadline = org.mockito.ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+        var now = org.mockito.ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+        when(orderRepo.claim(eq(50L), eq(3L), next.capture(), deadline.capture(), now.capture())).thenReturn(1);
+        service.accept(50L);
+        assertEquals(MerchantOrderStatus.PENDING_PAYMENT, next.getValue());
+        assertEquals(10, java.time.Duration.between(now.getValue(), deadline.getValue()).toMinutes());
+    }
+
+    @Test
+    void acceptCodGoesStraightToPreparing() {
+        stored(MerchantOrderStatus.SEARCHING_RIDER);
+        withRider(null);
+        var next = org.mockito.ArgumentCaptor.forClass(MerchantOrderStatus.class);
+        var deadline = org.mockito.ArgumentCaptor.forClass(java.time.LocalDateTime.class);
+        when(orderRepo.claim(eq(50L), eq(3L), next.capture(), deadline.capture(), any())).thenReturn(1);
+        service.accept(50L);
+        assertEquals(MerchantOrderStatus.PREPARING, next.getValue());
+        assertNull(deadline.getValue());
+    }
+
+    @Test
+    void riderAtTheActiveLimitCannotAccept() {
+        stored(MerchantOrderStatus.SEARCHING_RIDER);
+        withRider(null);
+        when(orderRepo.countActiveForRider(3L)).thenReturn(1L);
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.accept(50L)).getStatusCode().value());
+        verify(orderRepo, never()).claim(any(), any(), any(), any(), any());
+    }
+
+    // ---- payment ----
+
+    private SubmitPaymentRequest pay() {
+        SubmitPaymentRequest r = new SubmitPaymentRequest();
+        r.setReferenceNumber(" 123456 ");
+        r.setProofUrl("https://res.cloudinary.com/c/proof.jpg");
+        return r;
+    }
+
+    @Test
+    void submitPaymentOnASearchingOrderIs409AndAttachesNothing() {
+        stored(MerchantOrderStatus.SEARCHING_RIDER);
+        as(client);
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.submitPayment(50L, pay())).getStatusCode().value());
+        assertNull(order.getReferenceNumber());
+        assertNull(order.getPaymentSubmittedAt());
+    }
+
+    @Test
+    void submitPaymentByNonClientIs403() {
+        stored(MerchantOrderStatus.PENDING_PAYMENT);
+        order.setRider(rider);
+        as(stranger);
+        assertEquals(403, assertThrows(ResponseStatusException.class, () -> service.submitPayment(50L, pay())).getStatusCode().value());
+    }
+
+    @Test
+    void clientSubmitsPaymentWhileARiderIsAttached() {
+        stored(MerchantOrderStatus.PENDING_PAYMENT);
+        order.setRider(rider);
+        order.setPaymentDeadline(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusMinutes(5));
+        as(client);
+        MerchantOrderDTO dto = service.submitPayment(50L, pay());
+        assertEquals("123456", dto.getReferenceNumber());
+        assertNotNull(dto.getPaymentSubmittedAt());
+        assertEquals("0917", dto.getRider().gcashNumber()); // the client pays to this account
+    }
+
+    @Test
+    void gcashDetailsAreHiddenFromOthers() {
+        stored(MerchantOrderStatus.PENDING_PAYMENT);
+        order.setRider(rider);
+        assertNull(service.toDto(order, owner).getRider().gcashNumber());
+        assertEquals("ABC123", service.toDto(order, owner).getRider().plateNumber());
+        order.setStatus(MerchantOrderStatus.PREPARING);
+        assertNull(service.toDto(order, client).getRider().gcashNumber());
+    }
+
+    @Test
+    void notReceivedOnceResetsThePaymentThenSecondCancelsAndFlags() {
+        stored(MerchantOrderStatus.PENDING_PAYMENT);
+        withRider(rider);
+        order.setPaymentSubmittedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
+        order.setReferenceNumber("111");
+        MerchantOrderDTO first = service.notReceived(50L);
+        assertEquals(MerchantOrderStatus.PENDING_PAYMENT, first.getStatus());
+        assertNull(first.getPaymentSubmittedAt());
+        assertNotNull(first.getPaymentDeadline());
+        assertEquals(1, first.getNotReceivedCount());
+
+        order.setPaymentSubmittedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
+        MerchantOrderDTO second = service.notReceived(50L);
+        assertEquals(MerchantOrderStatus.CANCELLED, second.getStatus());
+        assertEquals("PAYMENT_DISPUTE", second.getFlagReason());
+        assertNotNull(second.getFlaggedAt());
+    }
+
+    @Test
+    void confirmPaymentMovesToPreparing() {
+        stored(MerchantOrderStatus.PENDING_PAYMENT);
+        withRider(rider);
+        order.setPaymentSubmittedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
+        MerchantOrderDTO dto = service.confirmPayment(50L);
+        assertEquals(MerchantOrderStatus.PREPARING, dto.getStatus());
+        assertNotNull(dto.getPaymentConfirmedAt());
+    }
+
+    @Test
+    void anotherRidersOrderIs403() {
+        stored(MerchantOrderStatus.PENDING_PAYMENT);
+        order.setRider(otherRider);
+        when(riders.requireActiveRider(riderUser)).thenReturn(rider);
+        as(riderUser);
+        assertEquals(403, assertThrows(ResponseStatusException.class, () -> service.confirmPayment(50L)).getStatusCode().value());
+    }
+
+    // ---- cancel / drop ----
+
+    @Test
+    void clientCancelsBeforeARiderIsAttachedAndBeforePaying() {
+        stored(MerchantOrderStatus.SEARCHING_RIDER);
+        as(client);
+        assertEquals(MerchantOrderStatus.CANCELLED, service.cancelByClient(50L).getStatus());
+    }
+
+    @Test
+    void cancelAfterPaymentSubmittedIs409() {
+        stored(MerchantOrderStatus.PENDING_PAYMENT);
+        order.setRider(rider);
+        order.setPaymentSubmittedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
+        as(client);
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.cancelByClient(50L)).getStatusCode().value());
+        assertEquals(MerchantOrderStatus.PENDING_PAYMENT, order.getStatus());
+    }
+
+    @Test
+    void dropAfterPaymentSubmittedIs409() {
+        stored(MerchantOrderStatus.PENDING_PAYMENT);
+        withRider(rider);
+        order.setPaymentSubmittedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.drop(50L)).getStatusCode().value());
+    }
+
+    @Test
+    void dropBeforePaymentReturnsTheOrderToSearch() {
+        stored(MerchantOrderStatus.PENDING_PAYMENT);
+        withRider(rider);
+        MerchantOrderDTO dto = service.drop(50L);
+        assertEquals(MerchantOrderStatus.SEARCHING_RIDER, dto.getStatus());
+        assertNull(dto.getRider());
+    }
+
+    // ---- delivered ----
+
+    @Test
+    void deliveredDebitsTheMerchantFeeOnceAndStampsDeliveredAt() {
+        stored(MerchantOrderStatus.PICKED_UP);
+        withRider(rider);
+        when(userRepo.findByIdForUpdate(5L)).thenReturn(Optional.of(owner));
+        MerchantOrderDTO dto = service.delivered(50L);
+        assertEquals(MerchantOrderStatus.DELIVERED, dto.getStatus());
+        assertNotNull(dto.getDeliveredAt());
+        verify(ledger, times(1)).debitUser(eq(owner), eq(46), eq(TransactionType.COMPLETION_DEDUCTION_MERCHANT),
+            anyString(), isNull(), eq("system"));
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.delivered(50L)).getStatusCode().value());
+        verify(ledger, times(1)).debitUser(any(), anyInt(), any(), any(), any(), any());
+    }
+
+    @Test
+    void releasePrePaymentSendsUnpaidOrdersBackToSearch() {
+        order.setStatus(MerchantOrderStatus.PENDING_PAYMENT);
+        order.setRider(rider);
+        when(orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, MerchantOrderStatus.PENDING_PAYMENT))
+            .thenReturn(List.of(order));
+        new MerchantOrderRiderReleaser(orderRepo).releasePrePayment(3L);
+        assertEquals(MerchantOrderStatus.SEARCHING_RIDER, order.getStatus());
+        assertNull(order.getRider());
+    }
 }

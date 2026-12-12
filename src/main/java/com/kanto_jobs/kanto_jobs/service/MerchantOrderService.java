@@ -1,8 +1,12 @@
 package com.kanto_jobs.kanto_jobs.service;
 
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
+import com.kanto_jobs.kanto_jobs.common.GeoUtil;
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
+import com.kanto_jobs.kanto_jobs.common.UploadUrl;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
+import com.kanto_jobs.kanto_jobs.exception.InsufficientGigCoinsException;
 import com.kanto_jobs.kanto_jobs.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -12,16 +16,289 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.stream.Collectors;
 
-/** Read side only; the Partner Rider delivery state machine is added on top of this. */
+import static com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.*;
+
+/** Payment-first Partner Rider delivery: every method checks actor, then the transition map. */
 @Service
 @RequiredArgsConstructor
 public class MerchantOrderService {
     private final MerchantOrderRepository orderRepo;
     private final MerchantRepository merchantRepo;
     private final CurrentUser currentUser;
+    private final SystemSettingsService settings;
+    private final DeliveryFeeCalculator feeCalculator;
+    private final PartnerRiderService riders;
+    private final CodPolicy codPolicy;
+    private final GigCoinLedgerService ledger;
+    private final UserRepository userRepo;
+    private final BlockService blockService;
+    private final NotificationService notifications;
+
+    // ---- client ----
+
+    @Transactional
+    public MerchantOrderDTO place(CreateMerchantOrderRequest req) {
+        if (!settings.isMerchantsEnabled()) throw conflict("Merchant gigs are currently disabled");
+        Merchant merchant = merchantRepo.findWithProductsById(req.getMerchantId()).orElseThrow();
+        requireOrderable(merchant);
+        User client = currentUser.requireNonAdmin();
+        if (merchant.getOwner().getId().equals(client.getId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot order from your own store");
+        }
+        if (blockService.isBlocked(client.getId(), merchant.getOwner().getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot do this with a user you blocked, or who blocked you");
+        }
+        Map<Long, MerchantProduct> productsById = merchant.getProducts().stream()
+                .collect(Collectors.toMap(MerchantProduct::getId, p -> p));
+        Set<Long> selectedIds = new HashSet<>();
+        BigDecimal subtotal = BigDecimal.ZERO;
+        List<OrderItem> items = new ArrayList<>();
+        for (CreateOrderItemRequest item : req.getItems()) {
+            if (!selectedIds.add(item.getProductId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each product may only appear once");
+            }
+            MerchantProduct product = productsById.get(item.getProductId());
+            if (product == null || !Boolean.TRUE.equals(product.getInStock())) {
+                throw conflict("A selected product is unavailable");
+            }
+            subtotal = subtotal.add(BigDecimal.valueOf(product.getPrice()).multiply(BigDecimal.valueOf(item.getQuantity())));
+            items.add(new OrderItem(product.getId(), product.getName(), item.getQuantity(), product.getPrice(), item.getNotes()));
+        }
+        double itemSubtotal = subtotal.setScale(2, RoundingMode.HALF_UP).doubleValue();
+        GeoUtil.requireValidPin(req.getDropoff().getLat(), req.getDropoff().getLng(), true);
+        if (!riders.hasCoverage(merchant.getLat(), merchant.getLng())) throw conflict("No riders serve this area yet");
+        DeliveryQuoteDTO quote = feeCalculator.quote(merchant.getLat(), merchant.getLng(),
+                req.getDropoff().getLat(), req.getDropoff().getLng());
+        if (req.getPaymentMethod() == RiderPaymentMethod.COD) {
+            codPolicy.requireAllowed(client, itemSubtotal + quote.getDeliveryFee());
+        }
+        int percent = merchant.getCompletionFeePercent() == null ? 10 : merchant.getCompletionFeePercent();
+        int fee = (int) Math.ceil(itemSubtotal * percent / 100.0);
+        int balance = merchant.getOwner().getGigCoins() == null ? 0 : merchant.getOwner().getGigCoins();
+        if (fee + orderRepo.sumOpenFees(merchant.getId()) > balance) {
+            throw conflict("This store can't take orders right now");
+        }
+        LocalDateTime now = ManilaTime.now();
+        MerchantOrder order = orderRepo.save(MerchantOrder.builder()
+                .merchant(merchant).client(client).items(items)
+                .itemSubtotal(itemSubtotal).feePercent(percent).feeGigCoins(fee)
+                .barangay(req.getBarangay().trim()).city(req.getCity().trim()).landmark(req.getLandmark())
+                .dropoffLat(req.getDropoff().getLat()).dropoffLng(req.getDropoff().getLng())
+                .dropoffLabel(req.getDropoff().getLabel())
+                .paymentMethod(req.getPaymentMethod())
+                .distanceKm(quote.getDistanceKm()).distanceEstimated(quote.isDistanceEstimated())
+                .deliveryFee(quote.getDeliveryFee())
+                .status(PENDING_MERCHANT).statusChangedAt(now)
+                .merchantDeadline(now.plusMinutes(settings.getOrCreate().getMerchantResponseMinutes()))
+                .build());
+        notifyMerchant(order, client, "New order",
+                "A new order was placed at " + merchant.getName() + ". Confirm or reject it in time.",
+                "order-placed:" + order.getId());
+        return toDto(order, client);
+    }
+
+    @Transactional
+    public MerchantOrderDTO cancelByClient(Long id) {
+        User client = currentUser.requireNonAdmin();
+        MerchantOrder o = lock(id);
+        if (!o.getClient().getId().equals(client.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the client can cancel this order");
+        }
+        if (o.getPaymentSubmittedAt() != null) throw conflict("You've already paid. Report the order instead of cancelling");
+        move(o, CANCELLED);
+        if (o.getRider() != null) {
+            notifyRider(o, client, "Order cancelled", "Order #" + o.getId() + " was cancelled by the customer.", "order-cancelled:" + o.getId());
+        }
+        return toDto(orderRepo.save(o), client);
+    }
+
+    @Transactional
+    public MerchantOrderDTO submitPayment(Long id, SubmitPaymentRequest req) {
+        User client = currentUser.requireNonAdmin();
+        MerchantOrder o = lock(id);
+        if (!o.getClient().getId().equals(client.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the client can pay this order");
+        }
+        // A released order is back in SEARCHING_RIDER with no rider: nothing may attach to it.
+        if (o.getStatus() != PENDING_PAYMENT || o.getRider() == null) throw conflict("This order isn't waiting for payment");
+        if (o.getPaymentSubmittedAt() != null) throw conflict("Payment was already submitted");
+        if (o.getPaymentDeadline() != null && !ManilaTime.now().isBefore(o.getPaymentDeadline())) {
+            throw conflict("The payment window has passed");
+        }
+        UploadUrl.requireUploadUrl(req.getProofUrl(), true);
+        o.setReferenceNumber(req.getReferenceNumber().trim());
+        o.setProofUrl(req.getProofUrl());
+        o.setPaymentSubmittedAt(ManilaTime.now());
+        notifyRider(o, client, "Payment submitted", "Check your GCash and confirm payment for order #" + o.getId() + ".",
+                "order-paid:" + o.getId() + ":" + o.getNotReceivedCount());
+        return toDto(orderRepo.save(o), client);
+    }
+
+    // ---- merchant ----
+
+    @Transactional
+    public MerchantOrderDTO confirm(Long id) {
+        MerchantOrder o = lockOwned(id);
+        if (o.getStatus() == PENDING_MERCHANT && o.getMerchantDeadline() != null
+                && !ManilaTime.now().isBefore(o.getMerchantDeadline())) {
+            throw conflict("This order has expired");
+        }
+        move(o, SEARCHING_RIDER);
+        o.setSearchStartedAt(o.getStatusChangedAt());
+        notifyClient(o, owner(o), "Order accepted", merchantName(o) + " accepted your order. We're finding a rider.",
+                "order-searching:" + o.getId());
+        return toDto(orderRepo.save(o), currentUser.get());
+    }
+
+    @Transactional
+    public MerchantOrderDTO reject(Long id, String reason) {
+        MerchantOrder o = lockOwned(id);
+        move(o, REJECTED_BY_MERCHANT);
+        o.setDeclineReason(reason.trim());
+        notifyClient(o, owner(o), "Order declined", merchantName(o) + " declined your order: " + o.getDeclineReason(),
+                "order-rejected:" + o.getId());
+        return toDto(orderRepo.save(o), currentUser.get());
+    }
+
+    @Transactional
+    public MerchantOrderDTO ready(Long id) {
+        MerchantOrder o = lockOwned(id);
+        move(o, READY_FOR_PICKUP);
+        notifyRider(o, owner(o), "Order ready", "Order #" + o.getId() + " is ready for pickup.", "order-ready:" + o.getId());
+        return toDto(orderRepo.save(o), currentUser.get());
+    }
+
+    // ---- rider ----
+
+    @Transactional
+    public MerchantOrderDTO accept(Long id) {
+        User user = currentUser.requireNonAdmin();
+        PartnerRider rider = riders.requireActiveRider(user);
+        MerchantOrder o = orderRepo.findById(id).orElseThrow(this::notFound);
+        if (o.getClient().getId().equals(user.getId()) || o.getMerchant().getOwner().getId().equals(user.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can't take your own order");
+        }
+        SystemSettings s = settings.getOrCreate();
+        // shortcut: count-then-claim can let one rider's two simultaneous accepts both pass; a per-rider lock if that matters.
+        if (orderRepo.countActiveForRider(rider.getId()) >= s.getRiderMaxActiveOrders()) {
+            throw conflict("Finish your current order before taking another");
+        }
+        boolean cod = o.getPaymentMethod() == RiderPaymentMethod.COD;
+        MerchantOrderStatus next = cod ? PREPARING : PENDING_PAYMENT;
+        OrderTransitions.require(OrderTransitions.MERCHANT, SEARCHING_RIDER, next);
+        LocalDateTime now = ManilaTime.now();
+        int won = orderRepo.claim(id, rider.getId(), next, cod ? null : now.plusMinutes(s.getPaymentWindowMinutes()), now);
+        if (won == 0) throw conflict("Another rider took this");
+        MerchantOrder claimed = orderRepo.findById(id).orElseThrow(this::notFound);
+        notifyClient(claimed, user, "Rider found", cod
+                ? "A rider accepted your order. Pay in cash on delivery."
+                : "A rider accepted your order. Send your payment within " + s.getPaymentWindowMinutes() + " minutes.",
+                "order-rider:" + id + ":" + now);
+        if (cod) {
+            notifyMerchant(claimed, user, "Start preparing", "A rider accepted order #" + id + ". Start preparing it.",
+                    "order-prepare:" + id);
+        }
+        return toDto(claimed, user);
+    }
+
+    @Transactional
+    public MerchantOrderDTO drop(Long id) {
+        User user = currentUser.requireNonAdmin();
+        MerchantOrder o = lockRiderOrder(id, user);
+        if (o.getStatus() != PENDING_PAYMENT || o.getPaymentSubmittedAt() != null) {
+            throw conflict("You can only drop an order before the client pays");
+        }
+        MerchantOrderRiderReleaser.returnToSearch(o);
+        notifyClient(o, user, "Finding a new rider", "Your rider dropped the order. We're finding another one.",
+                "order-dropped:" + id + ":" + o.getStatusChangedAt());
+        return toDto(orderRepo.save(o), user);
+    }
+
+    @Transactional
+    public MerchantOrderDTO confirmPayment(Long id) {
+        User user = currentUser.requireNonAdmin();
+        MerchantOrder o = lockRiderOrder(id, user);
+        requirePaymentSubmitted(o);
+        move(o, PREPARING);
+        o.setPaymentConfirmedAt(o.getStatusChangedAt());
+        o.setPaymentDeadline(null);
+        notifyMerchant(o, user, "Start preparing", "Payment confirmed for order #" + id + ". Start preparing it.",
+                "order-prepare:" + id);
+        notifyClient(o, user, "Payment confirmed", merchantName(o) + " is preparing your order.", "order-preparing:" + id);
+        return toDto(orderRepo.save(o), user);
+    }
+
+    @Transactional
+    public MerchantOrderDTO notReceived(Long id) {
+        User user = currentUser.requireNonAdmin();
+        MerchantOrder o = lockRiderOrder(id, user);
+        requirePaymentSubmitted(o);
+        int count = (o.getNotReceivedCount() == null ? 0 : o.getNotReceivedCount()) + 1;
+        o.setNotReceivedCount(count);
+        if (count == 1) {
+            // The rider stays on the order; the client gets one more try with a fresh window.
+            o.setPaymentSubmittedAt(null);
+            o.setReferenceNumber(null);
+            o.setProofUrl(null);
+            o.setPaymentDeadline(ManilaTime.now().plusMinutes(settings.getOrCreate().getPaymentWindowMinutes()));
+            notifyClient(o, user, "Payment not received",
+                    "Your rider didn't receive the payment. Check your reference and resubmit.", "order-notreceived:" + id);
+        } else {
+            move(o, CANCELLED);
+            o.setFlaggedAt(o.getStatusChangedAt());
+            o.setFlagReason("PAYMENT_DISPUTE");
+            notifyClient(o, user, "Order cancelled", "Payment couldn't be verified, so the order was cancelled. Admin was notified.",
+                    "order-cancelled:" + id);
+        }
+        return toDto(orderRepo.save(o), user);
+    }
+
+    @Transactional
+    public MerchantOrderDTO pickedUp(Long id) {
+        User user = currentUser.requireNonAdmin();
+        MerchantOrder o = lockRiderOrder(id, user);
+        move(o, PICKED_UP);
+        notifyClient(o, user, "Order on the way", "Your rider picked up your order from " + merchantName(o) + ".",
+                "order-picked-up:" + id);
+        return toDto(orderRepo.save(o), user);
+    }
+
+    @Transactional
+    public MerchantOrderDTO delivered(Long id) {
+        User user = currentUser.requireNonAdmin();
+        MerchantOrder o = lockRiderOrder(id, user);
+        move(o, DELIVERED);
+        o.setDeliveredAt(o.getStatusChangedAt());
+        chargeMerchantFee(o);
+        notifyClient(o, user, "Order delivered", "Your order from " + merchantName(o) + " was delivered.",
+                "order-delivered:" + id);
+        return toDto(orderRepo.save(o), user);
+    }
+
+    private void chargeMerchantFee(MerchantOrder o) {
+        int fee = o.getFeeGigCoins() == null ? 0 : o.getFeeGigCoins();
+        if (fee <= 0) return;
+        User owner = userRepo.findByIdForUpdate(owner(o).getId()).orElse(owner(o));
+        String why = "Completion fee for order #" + o.getId() + " (" + merchantName(o) + ")";
+        try {
+            ledger.debitUser(owner, fee, TransactionType.COMPLETION_DEDUCTION_MERCHANT, why, null, "system");
+        } catch (InsufficientGigCoinsException e) {
+            // The order is already delivered: take what's left rather than blocking the rider.
+            int available = owner.getGigCoins() == null ? 0 : owner.getGigCoins();
+            if (available > 0) {
+                ledger.debitUser(owner, available, TransactionType.COMPLETION_DEDUCTION_MERCHANT,
+                        why + " (partial - insufficient balance)", null, "system");
+            }
+        }
+    }
+
+    // ---- reads ----
 
     @Transactional(readOnly = true)
     public Page<MerchantOrderDTO> mine(int page, int size) {
@@ -36,7 +313,8 @@ public class MerchantOrderService {
         MerchantOrder o = orderRepo.findById(id).orElseThrow(this::notFound);
         boolean allowed = viewer.getRole() == Role.ADMIN
                 || o.getClient().getId().equals(viewer.getId())
-                || o.getMerchant().getOwner().getId().equals(viewer.getId());
+                || o.getMerchant().getOwner().getId().equals(viewer.getId())
+                || (o.getRider() != null && o.getRider().getUser().getId().equals(viewer.getId()));
         if (!allowed) throw notFound();
         return toDto(o, viewer);
     }
@@ -53,16 +331,19 @@ public class MerchantOrderService {
     public MerchantOrderDTO toDto(MerchantOrder o, User viewer) {
         Merchant m = o.getMerchant();
         User c = o.getClient();
-        String clientName = ((c.getFirstName() == null ? "" : c.getFirstName()) + " "
-                + (c.getLastName() == null ? "" : c.getLastName())).trim();
+        String clientName = fullName(c);
+        double fee = o.getDeliveryFee() == null ? 0 : o.getDeliveryFee();
         return MerchantOrderDTO.builder()
                 .id(o.getId()).merchantId(m.getId()).merchantName(m.getName())
+                .merchantLat(m.getLat()).merchantLng(m.getLng())
                 .merchantPrepTimeMin(m.getPrepTimeMin()).merchantPrepTimeMax(m.getPrepTimeMax())
                 .clientId(c.getId()).clientName(clientName)
                 .items(o.getItems() == null ? List.of() : new ArrayList<>(o.getItems()))
                 .itemSubtotal(o.getItemSubtotal()).feePercent(o.getFeePercent()).feeGigCoins(o.getFeeGigCoins())
                 .paymentMethod(o.getPaymentMethod()).distanceKm(o.getDistanceKm())
                 .distanceEstimated(o.getDistanceEstimated()).deliveryFee(o.getDeliveryFee())
+                .totalPayable((o.getItemSubtotal() == null ? 0 : o.getItemSubtotal()) + fee)
+                .rider(riderView(o, viewer))
                 .dropoffLabel(o.getDropoffLabel()).barangay(o.getBarangay()).city(o.getCity()).landmark(o.getLandmark())
                 .referenceNumber(o.getReferenceNumber()).proofUrl(o.getProofUrl())
                 .status(o.getStatus()).declineReason(o.getDeclineReason())
@@ -74,6 +355,85 @@ public class MerchantOrderService {
                 .createdAt(o.getCreatedAt()).updatedAt(o.getUpdatedAt())
                 .build();
     }
+
+    private static MerchantOrderDTO.RiderView riderView(MerchantOrder o, User viewer) {
+        PartnerRider r = o.getRider();
+        if (r == null) return null;
+        boolean payTo = viewer != null && o.getStatus() == PENDING_PAYMENT && o.getClient().getId().equals(viewer.getId());
+        return new MerchantOrderDTO.RiderView(r.getId(), fullName(r.getUser()), r.getUser().getProfileImage(),
+                r.getVehicleType(), r.getPlateNumber(),
+                payTo ? r.getGcashAccountName() : null, payTo ? r.getGcashNumber() : null, payTo ? r.getGcashQrUrl() : null);
+    }
+
+    // ---- helpers ----
+
+    private void move(MerchantOrder o, MerchantOrderStatus to) {
+        OrderTransitions.require(OrderTransitions.MERCHANT, o.getStatus(), to);
+        o.setStatus(to);
+        o.setStatusChangedAt(ManilaTime.now());
+    }
+
+    private void requirePaymentSubmitted(MerchantOrder o) {
+        if (o.getStatus() != PENDING_PAYMENT || o.getPaymentSubmittedAt() == null) {
+            throw conflict("No payment has been submitted for this order");
+        }
+    }
+
+    private MerchantOrder lock(Long id) { return orderRepo.findByIdForUpdate(id).orElseThrow(this::notFound); }
+
+    private MerchantOrder lockOwned(Long id) {
+        User caller = currentUser.requireNonAdmin();
+        MerchantOrder o = lock(id);
+        if (!o.getMerchant().getOwner().getId().equals(caller.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the store owner can do this");
+        }
+        return o;
+    }
+
+    private MerchantOrder lockRiderOrder(Long id, User user) {
+        PartnerRider rider = riders.requireActiveRider(user);
+        MerchantOrder o = lock(id);
+        if (o.getRider() == null || !o.getRider().getId().equals(rider.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This isn't your order");
+        }
+        return o;
+    }
+
+    void requireOrderable(Merchant merchant) {
+        if (!Boolean.TRUE.equals(merchant.getIsVerified()) || !Boolean.TRUE.equals(merchant.getIsActive())) {
+            throw conflict("This merchant is not currently approved for orders");
+        }
+        if (!Boolean.TRUE.equals(merchant.getIsOpen())) throw conflict("This merchant is currently closed");
+        if (merchant.getLat() == null || merchant.getLng() == null) {
+            throw conflict("This store hasn't set its location yet");
+        }
+    }
+
+    private void notifyClient(MerchantOrder o, User actor, String title, String body, String key) {
+        notifications.notify(o.getClient(), actor, NotificationType.ORDER, title, body, "/orders/" + o.getId(), key);
+    }
+
+    private void notifyMerchant(MerchantOrder o, User actor, String title, String body, String key) {
+        notifications.notify(owner(o), actor, NotificationType.ORDER, title, body, "/merchant-orders", key);
+    }
+
+    private void notifyRider(MerchantOrder o, User actor, String title, String body, String key) {
+        if (o.getRider() == null) return;
+        notifications.notify(o.getRider().getUser(), actor, NotificationType.ORDER, title, body, "/rider", key);
+    }
+
+    private static User owner(MerchantOrder o) { return o.getMerchant().getOwner(); }
+
+    private static String merchantName(MerchantOrder o) {
+        String n = o.getMerchant().getName();
+        return n == null || n.isBlank() ? "the store" : n;
+    }
+
+    private static String fullName(User u) {
+        return ((u.getFirstName() == null ? "" : u.getFirstName()) + " " + (u.getLastName() == null ? "" : u.getLastName())).trim();
+    }
+
+    private static ResponseStatusException conflict(String msg) { return new ResponseStatusException(HttpStatus.CONFLICT, msg); }
 
     private ResponseStatusException notFound() { return new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"); }
 }

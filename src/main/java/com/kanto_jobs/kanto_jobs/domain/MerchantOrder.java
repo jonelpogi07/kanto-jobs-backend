@@ -28,6 +28,11 @@ public class MerchantOrder {
     @JoinColumn(name = "client_id", nullable = false)
     private User client;
 
+    /** Null until a rider accepts; set atomically by MerchantOrderRepository.claim. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "rider_id")
+    private PartnerRider rider;
+
     @ElementCollection
     @CollectionTable(name = "merchant_order_items", joinColumns = @JoinColumn(name = "order_id"))
     @Builder.Default

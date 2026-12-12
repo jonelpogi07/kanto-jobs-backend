@@ -25,6 +25,10 @@ public class MerchantOrderDTO {
     private Double distanceKm;
     private Boolean distanceEstimated;
     private Integer deliveryFee;
+    private Double totalPayable;
+    private Double merchantLat;
+    private Double merchantLng;
+    private RiderView rider;
     private String dropoffLabel;
     private String barangay;
     private String city;
@@ -46,4 +50,8 @@ public class MerchantOrderDTO {
     private Integer notReceivedCount;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+
+    /** Narrow rider view for order screens: no location, no ID image. GCash only goes to the client while paying. */
+    public record RiderView(Long id, String name, String avatarUrl, RiderVehicleType vehicleType, String plateNumber,
+                            String gcashAccountName, String gcashNumber, String gcashQrUrl) {}
 }
