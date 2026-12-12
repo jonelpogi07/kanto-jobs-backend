@@ -46,7 +46,8 @@ class AdminTargetReportTest {
             mock(PropertyRepository.class),
             mock(StayBookingRepository.class),
             mock(GigCoinTransactionRepository.class),
-            mock(com.kanto_jobs.kanto_jobs.service.NotificationService.class));
+            mock(com.kanto_jobs.kanto_jobs.service.NotificationService.class),
+            mock(com.kanto_jobs.kanto_jobs.repository.PartnerRiderRepository.class));
     }
 
     private Report userReport() {

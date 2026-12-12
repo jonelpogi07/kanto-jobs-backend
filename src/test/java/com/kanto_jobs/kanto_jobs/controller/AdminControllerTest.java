@@ -307,7 +307,8 @@ class AdminControllerTest {
             mock(PropertyRepository.class),
             mock(StayBookingRepository.class),
             mock(GigCoinTransactionRepository.class),
-            notifications
+            notifications,
+            mock(com.kanto_jobs.kanto_jobs.repository.PartnerRiderRepository.class)
         );
     }
 }
