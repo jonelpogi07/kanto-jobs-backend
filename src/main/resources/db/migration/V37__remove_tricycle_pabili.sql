@@ -22,8 +22,7 @@ BEGIN
 
         IF to_regclass('public.reports') IS NOT NULL THEN
             SELECT COALESCE(array_agg(id), '{}') INTO old_reports FROM public.reports
-                WHERE job_id = ANY(old_jobs) OR application_id = ANY(old_apps)
-                   OR (target_kind = 'GIG' AND target_id = ANY(old_jobs));
+                WHERE job_id = ANY(old_jobs) OR application_id = ANY(old_apps);
             IF to_regclass('public.appeal_evidence') IS NOT NULL AND to_regclass('public.appeals') IS NOT NULL THEN
                 DELETE FROM public.appeal_evidence WHERE appeal_id IN (SELECT id FROM public.appeals WHERE report_id = ANY(old_reports));
             END IF;
