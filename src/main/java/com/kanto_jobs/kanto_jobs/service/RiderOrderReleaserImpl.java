@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Releases both order types (Delivery and Pabili). Kept apart from MerchantOrderService: PartnerRiderService needs this, and the service needs PartnerRiderService. */
 @Component
 @RequiredArgsConstructor
-class MerchantOrderRiderReleaser implements RiderOrderReleaser {
+class RiderOrderReleaserImpl implements RiderOrderReleaser {
     private final MerchantOrderRepository orderRepo;
     private final PabiliOrderRepository pabiliRepo;
     private final RiderDispatchNotifier dispatch;

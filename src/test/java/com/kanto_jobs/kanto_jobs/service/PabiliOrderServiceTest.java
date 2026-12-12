@@ -314,7 +314,7 @@ class PabiliOrderServiceTest {
         order.setRider(rider);
         when(repo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, PabiliOrderStatus.PENDING_PAYMENT))
             .thenReturn(List.of(order));
-        new MerchantOrderRiderReleaser(merchantRepo, repo, dispatch).releasePrePayment(3L);
+        new RiderOrderReleaserImpl(merchantRepo, repo, dispatch).releasePrePayment(3L);
         assertEquals(PabiliOrderStatus.SEARCHING_RIDER, order.getStatus());
         assertNull(order.getRider());
     }

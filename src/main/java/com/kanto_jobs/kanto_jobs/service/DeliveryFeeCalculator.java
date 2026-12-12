@@ -16,7 +16,8 @@ public class DeliveryFeeCalculator {
     public DeliveryQuoteDTO quote(double fromLat, double fromLng, double toLat, double toLng) {
         SystemSettings s = settingsService.getOrCreate();
         RoadDistanceService.RoadDistance d = roadDistance.distance(fromLat, fromLng, toLat, toLng);
-        double km = roundUpTenth(d.km());
+        // Math.max keeps a -0.0 (or a negative rounding artefact) out of the quote.
+        double km = roundUpTenth(Math.max(0, d.km()));
         if (km > s.getRiderMaxKm()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Too far for delivery");
         }

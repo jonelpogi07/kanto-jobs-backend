@@ -30,8 +30,10 @@ class AccountDeletionServiceTest {
     private final PropertyRepository properties = mock(PropertyRepository.class);
     private final GigsterServiceRepository gigsterServices = mock(GigsterServiceRepository.class);
     private final TricycleDriverRepository drivers = mock(TricycleDriverRepository.class);
+    private final PabiliOrderRepository pabiliOrders = mock(PabiliOrderRepository.class);
     private final AccountDeletionService service = new AccountDeletionService(users, jobs, applications, orders,
-        stays, reports, appeals, pushes, encoder, audit, ledger, merchants, providers, properties, gigsterServices, drivers);
+        stays, reports, appeals, pushes, encoder, audit, ledger, merchants, providers, properties, gigsterServices, drivers,
+        pabiliOrders);
 
     private User user(Long id) {
         return User.builder().id(id).email("u" + id + "@example.com").password("hash")
@@ -65,6 +67,16 @@ class AccountDeletionServiceTest {
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
             () -> service.delete(user(1L), "pw", false));
         assertEquals(HttpStatus.CONFLICT, e.getStatusCode());
+    }
+
+    @Test
+    void deleteWithActivePabiliOrderBlocked() {
+        when(encoder.matches("pw", "hash")).thenReturn(true);
+        when(pabiliOrders.existsActiveForUser(eq(1L), anyCollection())).thenReturn(true);
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+            () -> service.delete(user(1L), "pw", false));
+        assertEquals(HttpStatus.CONFLICT, e.getStatusCode());
+        verify(users, never()).save(any());
     }
 
     @Test

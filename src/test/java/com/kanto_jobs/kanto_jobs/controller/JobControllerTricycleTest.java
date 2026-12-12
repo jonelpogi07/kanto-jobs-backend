@@ -21,7 +21,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class JobControllerTricycleTest {
-    private static final String ERRANDS = "Errands and delivery are handled by Tricycle — post a Pabili instead";
+    private static final String ERRANDS = "Errands and delivery are handled by Partner Riders — use Delivery/Pabili instead";
 
     private final JobPostRepository jobs = mock(JobPostRepository.class);
     private final ApplicationRepository applications = mock(ApplicationRepository.class);

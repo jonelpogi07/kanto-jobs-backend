@@ -39,7 +39,9 @@ public class RoadDistanceService {
             String url = String.format(Locale.ROOT,
                 "https://router.project-osrm.org/route/v1/driving/%f,%f;%f,%f?overview=false",
                 fromLng, fromLat, toLng, toLat);
-            HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(TIMEOUT).GET().build();
+            HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(TIMEOUT)
+                .header("User-Agent", "KantoJobs/1.0 (delivery fee quote)")
+                .GET().build();
             HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
             if (res.statusCode() == 200) {
                 JsonNode root = mapper.readTree(res.body());

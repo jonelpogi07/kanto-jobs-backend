@@ -56,5 +56,8 @@ class CodPolicyTest {
         policy.status(client, 1);
         verify(repo).countByClientIdAndStatus(9L, MerchantOrderStatus.DELIVERED);
         verifyNoMoreInteractions(repo);
+        // Pabili orders must be counted with the same DELIVERED filter, never a different status.
+        verify(pabiliRepo).countByClientIdAndStatus(9L, PabiliOrderStatus.DELIVERED);
+        verifyNoMoreInteractions(pabiliRepo);
     }
 }

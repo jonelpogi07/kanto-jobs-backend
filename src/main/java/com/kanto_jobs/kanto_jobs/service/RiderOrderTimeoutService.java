@@ -85,14 +85,14 @@ public class RiderOrderTimeoutService {
         int n = 0;
         for (MerchantOrder o : merchantRepo.findUnpaidPastDeadlineForUpdate(now)) {
             PartnerRider rider = o.getRider();
-            MerchantOrderRiderReleaser.returnToSearch(o);
+            RiderOrderReleaserImpl.returnToSearch(o);
             dispatch.dispatch(merchantRepo.save(o));
             released(o.getClient(), rider, "order-released:merchant:" + o.getId() + ":" + o.getStatusChangedAt(), "/orders/" + o.getId());
             n++;
         }
         for (PabiliOrder o : pabiliRepo.findUnpaidPastDeadlineForUpdate(now)) {
             PartnerRider rider = o.getRider();
-            MerchantOrderRiderReleaser.returnToSearch(o);
+            RiderOrderReleaserImpl.returnToSearch(o);
             dispatch.dispatch(pabiliRepo.save(o));
             released(o.getClient(), rider, "order-released:pabili:" + o.getId() + ":" + o.getStatusChangedAt(), "/pabili/" + o.getId());
             n++;

@@ -21,6 +21,11 @@ public interface PabiliOrderRepository extends JpaRepository<PabiliOrder, Long> 
     @Query("SELECT o FROM PabiliOrder o WHERE o.id = :id")
     Optional<PabiliOrder> findByIdForUpdate(@Param("id") Long id);
 
+    /** Pabili orders still in flight for this client. Blocks account deletion. */
+    @Query("SELECT COUNT(o) > 0 FROM PabiliOrder o WHERE o.client.id = :userId AND o.status IN :statuses")
+    boolean existsActiveForUser(@Param("userId") Long userId,
+                                @Param("statuses") java.util.Collection<PabiliOrderStatus> statuses);
+
     Page<PabiliOrder> findByClientIdOrderByCreatedAtDesc(Long clientId, Pageable p);
     Page<PabiliOrder> findByClientIdAndRiderIsNotNullOrderByCreatedAtDesc(Long clientId, Pageable p);
     Page<PabiliOrder> findByRiderUserIdOrderByCreatedAtDesc(Long riderUserId, Pageable p);

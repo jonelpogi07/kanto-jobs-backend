@@ -25,9 +25,9 @@ class JobCompletionServiceTest {
     private final Merchant merchant = Merchant.builder().id(7L).owner(owner).name("Ana Store")
         .completionGigCoinsDeduction(3).build();
 
-    private JobPost gig(Long orderId) {
+    private JobPost gig() {
         JobPost j = JobPost.builder().id(70L).poster(client).status(JobStatus.IN_PROGRESS)
-            .sourceType(GigSourceType.MERCHANT).targetProviderId(7L).merchantOrderId(orderId).build();
+            .sourceType(GigSourceType.MERCHANT).targetProviderId(7L).build();
         when(merchants.findByIdForUpdate(7L)).thenReturn(Optional.of(merchant));
         when(users.findByIdForUpdate(5L)).thenReturn(Optional.of(owner));
         when(users.findByIdForUpdate(9L)).thenReturn(Optional.of(client));
@@ -36,14 +36,14 @@ class JobCompletionServiceTest {
 
     @Test
     void legacyMerchantGigChargesFixedDeduction() {
-        JobPost j = gig(null);
+        JobPost j = gig();
         svc.complete(j, null);
         verify(ledger).debitUser(eq(owner), eq(3), eq(TransactionType.COMPLETION_DEDUCTION_MERCHANT), anyString(), eq(j), eq("system"));
     }
 
     @Test
     void completingTwiceChargesOnce() {
-        JobPost j = gig(null);
+        JobPost j = gig();
         svc.complete(j, null);
         svc.complete(j, null);
         verify(ledger, times(1)).debitUser(any(), anyInt(), any(), anyString(), any(), anyString());

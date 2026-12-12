@@ -400,7 +400,7 @@ class MerchantOrderServiceTest {
         order.setRider(rider);
         when(orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, MerchantOrderStatus.PENDING_PAYMENT))
             .thenReturn(List.of(order));
-        new MerchantOrderRiderReleaser(orderRepo, pabiliRepo, dispatch).releasePrePayment(3L);
+        new RiderOrderReleaserImpl(orderRepo, pabiliRepo, dispatch).releasePrePayment(3L);
         assertEquals(MerchantOrderStatus.SEARCHING_RIDER, order.getStatus());
         assertNull(order.getRider());
     }
@@ -415,7 +415,7 @@ class MerchantOrderServiceTest {
         order.setRider(rider);
         when(orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, MerchantOrderStatus.PENDING_PAYMENT))
             .thenReturn(List.of());
-        new MerchantOrderRiderReleaser(orderRepo, pabiliRepo, dispatch).releasePrePayment(3L);
+        new RiderOrderReleaserImpl(orderRepo, pabiliRepo, dispatch).releasePrePayment(3L);
         verify(orderRepo, never()).findById(any());
         verify(orderRepo, never()).save(any());
     }

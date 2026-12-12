@@ -145,7 +145,7 @@ public class PabiliOrderService {
         if (o.getStatus() != PENDING_PAYMENT || o.getPaymentSubmittedAt() != null) {
             throw conflict("You can only drop an order before the client pays");
         }
-        MerchantOrderRiderReleaser.returnToSearch(o);
+        RiderOrderReleaserImpl.returnToSearch(o);
         notifyClient(o, user, "Finding a new rider", "Your rider dropped the pabili. We're finding another one.",
                 "pabili-dropped:" + id + ":" + o.getStatusChangedAt());
         dispatch.dispatch(o);

@@ -27,7 +27,10 @@ class PartnerRiderServiceTest {
         prevCloud = UploadUrl.configuredCloudName();
         UploadUrl.configure("cloudinary://k:s@c");
     }
-    @AfterAll static void restoreCloud() { UploadUrl.configure("cloudinary://k:s@" + prevCloud); }
+    @AfterAll static void restoreCloud() {
+        // A blank previous value must stay blank, not become the literal cloud name "null".
+        UploadUrl.configure(prevCloud == null || prevCloud.isBlank() ? null : "cloudinary://k:s@" + prevCloud);
+    }
 
     private final PartnerRiderRepository repo = mock(PartnerRiderRepository.class);
     private final SystemSettingsService settings = mock(SystemSettingsService.class);
