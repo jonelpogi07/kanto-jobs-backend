@@ -29,7 +29,7 @@ public class CodPolicy {
         boolean unlocked = delivered >= unlockAt;
         boolean withinCap = orderTotal <= max;
         String message = !unlocked ? "Complete " + (unlockAt - delivered) + " more paid orders to unlock COD"
-            : !withinCap ? String.format("COD is available for orders up to ₱%,d", max) : null;
+            : !withinCap ? String.format(java.util.Locale.US, "COD is available for orders up to ₱%,d", max) : null;
         return CodStatusDTO.builder().deliveredCount(delivered).unlockAt(unlockAt).unlocked(unlocked)
             .maxTotal(max).withinCap(withinCap).message(message).build();
     }

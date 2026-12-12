@@ -50,10 +50,10 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, Lo
 
     /** Atomic accept: only one caller can flip a still-open order; 0 rows means someone else won. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE MerchantOrder o SET o.rider.id = :riderId, o.status = :next, o.riderAcceptedAt = :now, "
+    @Query("UPDATE MerchantOrder o SET o.rider = :rider, o.status = :next, o.riderAcceptedAt = :now, "
             + "o.statusChangedAt = :now, o.paymentDeadline = :paymentDeadline "
             + "WHERE o.id = :id AND o.rider IS NULL "
             + "AND o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.SEARCHING_RIDER")
-    int claim(@Param("id") Long id, @Param("riderId") Long riderId, @Param("next") MerchantOrderStatus next,
+    int claim(@Param("id") Long id, @Param("rider") PartnerRider rider, @Param("next") MerchantOrderStatus next,
               @Param("paymentDeadline") LocalDateTime paymentDeadline, @Param("now") LocalDateTime now);
 }

@@ -145,8 +145,9 @@ public class MerchantOrderService {
     @Transactional
     public MerchantOrderDTO confirm(Long id) {
         MerchantOrder o = lockOwned(id);
-        if (o.getStatus() == PENDING_MERCHANT && o.getMerchantDeadline() != null
-                && !ManilaTime.now().isBefore(o.getMerchantDeadline())) {
+        // The map alone would let PENDING_PAYMENT -> SEARCHING_RIDER through (that edge is for release only).
+        requirePendingMerchant(o);
+        if (o.getMerchantDeadline() != null && !ManilaTime.now().isBefore(o.getMerchantDeadline())) {
             throw conflict("This order has expired");
         }
         move(o, SEARCHING_RIDER);
@@ -159,6 +160,7 @@ public class MerchantOrderService {
     @Transactional
     public MerchantOrderDTO reject(Long id, String reason) {
         MerchantOrder o = lockOwned(id);
+        requirePendingMerchant(o);
         move(o, REJECTED_BY_MERCHANT);
         o.setDeclineReason(reason.trim());
         notifyClient(o, owner(o), "Order declined", merchantName(o) + " declined your order: " + o.getDeclineReason(),
@@ -193,7 +195,7 @@ public class MerchantOrderService {
         MerchantOrderStatus next = cod ? PREPARING : PENDING_PAYMENT;
         OrderTransitions.require(OrderTransitions.MERCHANT, SEARCHING_RIDER, next);
         LocalDateTime now = ManilaTime.now();
-        int won = orderRepo.claim(id, rider.getId(), next, cod ? null : now.plusMinutes(s.getPaymentWindowMinutes()), now);
+        int won = orderRepo.claim(id, rider, next, cod ? null : now.plusMinutes(s.getPaymentWindowMinutes()), now);
         if (won == 0) throw conflict("Another rider took this");
         MerchantOrder claimed = orderRepo.findById(id).orElseThrow(this::notFound);
         notifyClient(claimed, user, "Rider found", cod
@@ -371,6 +373,10 @@ public class MerchantOrderService {
         OrderTransitions.require(OrderTransitions.MERCHANT, o.getStatus(), to);
         o.setStatus(to);
         o.setStatusChangedAt(ManilaTime.now());
+    }
+
+    private static void requirePendingMerchant(MerchantOrder o) {
+        if (o.getStatus() != PENDING_MERCHANT) throw conflict("This order isn't waiting for the store");
     }
 
     private void requirePaymentSubmitted(MerchantOrder o) {

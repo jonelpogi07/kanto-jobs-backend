@@ -204,7 +204,7 @@ class MerchantOrderServiceTest {
     void acceptThatLosesTheClaimIs409AnotherRiderTookThis() {
         stored(MerchantOrderStatus.SEARCHING_RIDER);
         withRider(null);
-        when(orderRepo.claim(eq(50L), eq(3L), any(), any(), any())).thenReturn(0);
+        when(orderRepo.claim(eq(50L), eq(rider), any(), any(), any())).thenReturn(0);
         ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> service.accept(50L));
         assertEquals(409, e.getStatusCode().value());
         assertEquals("Another rider took this", e.getReason());
@@ -218,7 +218,7 @@ class MerchantOrderServiceTest {
         var next = org.mockito.ArgumentCaptor.forClass(MerchantOrderStatus.class);
         var deadline = org.mockito.ArgumentCaptor.forClass(java.time.LocalDateTime.class);
         var now = org.mockito.ArgumentCaptor.forClass(java.time.LocalDateTime.class);
-        when(orderRepo.claim(eq(50L), eq(3L), next.capture(), deadline.capture(), now.capture())).thenReturn(1);
+        when(orderRepo.claim(eq(50L), eq(rider), next.capture(), deadline.capture(), now.capture())).thenReturn(1);
         service.accept(50L);
         assertEquals(MerchantOrderStatus.PENDING_PAYMENT, next.getValue());
         assertEquals(10, java.time.Duration.between(now.getValue(), deadline.getValue()).toMinutes());
@@ -230,7 +230,7 @@ class MerchantOrderServiceTest {
         withRider(null);
         var next = org.mockito.ArgumentCaptor.forClass(MerchantOrderStatus.class);
         var deadline = org.mockito.ArgumentCaptor.forClass(java.time.LocalDateTime.class);
-        when(orderRepo.claim(eq(50L), eq(3L), next.capture(), deadline.capture(), any())).thenReturn(1);
+        when(orderRepo.claim(eq(50L), eq(rider), next.capture(), deadline.capture(), any())).thenReturn(1);
         service.accept(50L);
         assertEquals(MerchantOrderStatus.PREPARING, next.getValue());
         assertNull(deadline.getValue());
@@ -389,8 +389,46 @@ class MerchantOrderServiceTest {
         order.setRider(rider);
         when(orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, MerchantOrderStatus.PENDING_PAYMENT))
             .thenReturn(List.of(order));
+        when(orderRepo.findByIdForUpdate(50L)).thenReturn(Optional.of(order));
         new MerchantOrderRiderReleaser(orderRepo).releasePrePayment(3L);
         assertEquals(MerchantOrderStatus.SEARCHING_RIDER, order.getStatus());
         assertNull(order.getRider());
+    }
+
+    @Test
+    void releaseDoesNotWipeAPaymentSubmittedBeforeTheLock() {
+        order.setStatus(MerchantOrderStatus.PENDING_PAYMENT);
+        order.setRider(rider);
+        var stale = MerchantOrder.builder().id(50L).merchant(merchant).client(client)
+            .status(MerchantOrderStatus.PENDING_PAYMENT).rider(rider).build();
+        when(orderRepo.findByRiderIdAndStatusAndPaymentSubmittedAtIsNull(3L, MerchantOrderStatus.PENDING_PAYMENT))
+            .thenReturn(List.of(stale));
+        order.setPaymentSubmittedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
+        when(orderRepo.findByIdForUpdate(50L)).thenReturn(Optional.of(order));
+        new MerchantOrderRiderReleaser(orderRepo).releasePrePayment(3L);
+        assertEquals(MerchantOrderStatus.PENDING_PAYMENT, order.getStatus());
+        assertNotNull(order.getPaymentSubmittedAt());
+        assertSame(rider, order.getRider());
+        verify(orderRepo, never()).save(any());
+    }
+
+    @Test
+    void confirmAndRejectOnAPendingPaymentOrderAre409AndLeaveItUnchanged() {
+        stored(MerchantOrderStatus.PENDING_PAYMENT);
+        order.setRider(rider);
+        order.setPaymentDeadline(com.kanto_jobs.kanto_jobs.common.ManilaTime.now().plusMinutes(5));
+        as(owner);
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.confirm(50L)).getStatusCode().value());
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.reject(50L, "no")).getStatusCode().value());
+        assertEquals(MerchantOrderStatus.PENDING_PAYMENT, order.getStatus());
+        assertSame(rider, order.getRider());
+        assertNotNull(order.getPaymentDeadline());
+    }
+
+    @Test
+    void readyOnlyFromPreparing() {
+        stored(MerchantOrderStatus.PENDING_PAYMENT);
+        as(owner);
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.ready(50L)).getStatusCode().value());
     }
 }
