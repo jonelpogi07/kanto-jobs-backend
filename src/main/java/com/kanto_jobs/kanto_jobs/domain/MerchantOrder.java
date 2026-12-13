@@ -13,6 +13,7 @@ import java.util.List;
         @Index(name = "idx_merchant_orders_merchant", columnList = "merchant_id, created_at DESC"),
         @Index(name = "idx_merchant_orders_client", columnList = "client_id, created_at DESC"),
         @Index(name = "idx_merchant_orders_status", columnList = "status"),
+        @Index(name = "idx_merchant_orders_rider_delivered", columnList = "rider_id, delivered_at"),
         @Index(name = "idx_merchant_orders_reference", columnList = "reference_number")
 })
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder

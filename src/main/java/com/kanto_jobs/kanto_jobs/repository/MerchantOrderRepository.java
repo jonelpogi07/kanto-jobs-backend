@@ -107,4 +107,30 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, Lo
     int flagStale(@Param("cutoff") LocalDateTime cutoff, @Param("now") LocalDateTime now, @Param("reason") String reason);
 
     List<MerchantOrder> findTop100ByFlaggedAtIsNotNullOrderByFlaggedAtDesc();
+
+    String HISTORY_WHERE = "WHERE o.rider.id = :riderId AND o.status IN :statuses "
+            + "AND (:anyPayment = true OR o.paymentMethod = :payment) "
+            + "AND COALESCE(o.deliveredAt, o.statusChangedAt) >= :from AND COALESCE(o.deliveredAt, o.statusChangedAt) < :toExclusive "
+            + "AND (LOWER(m.name) LIKE :q OR LOWER(o.dropoffLabel) LIKE :q OR LOWER(o.barangay) LIKE :q OR LOWER(o.city) LIKE :q)";
+
+    /** A rider's finished orders in [from, toExclusive). q is a lower-cased LIKE pattern. */
+    @Query(value = "SELECT o FROM MerchantOrder o JOIN FETCH o.merchant m " + HISTORY_WHERE,
+            countQuery = "SELECT COUNT(o) FROM MerchantOrder o JOIN o.merchant m " + HISTORY_WHERE)
+    Page<MerchantOrder> findRiderHistory(@Param("riderId") Long riderId, @Param("statuses") Collection<MerchantOrderStatus> statuses,
+                                         @Param("anyPayment") boolean anyPayment, @Param("payment") RiderPaymentMethod payment,
+                                         @Param("from") LocalDateTime from, @Param("toExclusive") LocalDateTime toExclusive,
+                                         @Param("q") String q, Pageable p);
+
+    interface RiderTotals { Number getEarnings(); Number getDelivered(); Number getKm(); Number getCancelled(); }
+
+    @Query("SELECT COALESCE(SUM(CASE WHEN o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.DELIVERED THEN o.deliveryFee ELSE 0 END), 0) AS earnings, "
+            + "COUNT(CASE WHEN o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.DELIVERED THEN 1 END) AS delivered, "
+            + "COALESCE(SUM(CASE WHEN o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.DELIVERED THEN o.distanceKm ELSE 0.0 END), 0.0) AS km, "
+            + "COUNT(CASE WHEN o.status <> com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.DELIVERED THEN 1 END) AS cancelled "
+            + "FROM MerchantOrder o WHERE o.rider.id = :riderId AND o.status IN :statuses "
+            + "AND (:anyPayment = true OR o.paymentMethod = :payment) "
+            + "AND COALESCE(o.deliveredAt, o.statusChangedAt) >= :from AND COALESCE(o.deliveredAt, o.statusChangedAt) < :toExclusive")
+    RiderTotals riderTotals(@Param("riderId") Long riderId, @Param("statuses") Collection<MerchantOrderStatus> statuses,
+                            @Param("anyPayment") boolean anyPayment, @Param("payment") RiderPaymentMethod payment,
+                            @Param("from") LocalDateTime from, @Param("toExclusive") LocalDateTime toExclusive);
 }

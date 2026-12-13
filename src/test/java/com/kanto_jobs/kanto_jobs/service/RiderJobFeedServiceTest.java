@@ -9,10 +9,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import com.kanto_jobs.kanto_jobs.dto.RiderHistoryItemDTO;
+import com.kanto_jobs.kanto_jobs.dto.RiderSummaryDTO;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class RiderJobFeedServiceTest {
@@ -112,5 +120,89 @@ class RiderJobFeedServiceTest {
         rider.setLastLng(LNG);
         when(merchantRepo.findForRider(3L, MerchantOrderService.ACTIVE_WITH_RIDER)).thenReturn(List.of(deliveryAt(1, 5)));
         assertEquals(List.of("DELIVERY"), service.active().stream().map(RiderJobDTO::kind).toList());
+    }
+
+    // ---- history + summary ----
+    private Page<MerchantOrder> noHistory() { return new PageImpl<>(List.of()); }
+
+    private Pageable historyCall(LocalDate from, LocalDate to, String payment, String sort, int page, int size, String q, MerchantOrderStatus status) {
+        when(merchantRepo.findRiderHistory(any(), any(), anyBoolean(), any(), any(), any(), any(), any())).thenReturn(noHistory());
+        service.history(from, to, status, payment, q, sort, page, size);
+        ArgumentCaptor<Pageable> p = ArgumentCaptor.forClass(Pageable.class);
+        verify(merchantRepo).findRiderHistory(eq(3L), any(), anyBoolean(), any(), any(), any(), any(), p.capture());
+        return p.getValue();
+    }
+
+    @Test
+    void historyPageSizeDefaultsAreClampedToFifty() {
+        assertEquals(50, historyCall(null, null, null, "newest", 0, 500, null, null).getPageSize());
+    }
+
+    @Test
+    void historyWindowIsManilaDaysInclusiveAndSameDayIsOneDay() {
+        when(merchantRepo.findRiderHistory(any(), any(), anyBoolean(), any(), any(), any(), any(), any())).thenReturn(noHistory());
+        LocalDate d = LocalDate.of(2026, 12, 5);
+        service.history(d, d, null, null, null, "newest", 0, 20);
+        verify(merchantRepo).findRiderHistory(eq(3L), any(), eq(true), any(), eq(LocalDateTime.of(2026, 12, 5, 0, 0)),
+                eq(LocalDateTime.of(2026, 12, 6, 0, 0)), eq("%%"), any());
+    }
+
+    @Test
+    void historyOnlyAsksForTerminalStatusesAndRejectsOthers() {
+        when(merchantRepo.findRiderHistory(any(), any(), anyBoolean(), any(), any(), any(), any(), any())).thenReturn(noHistory());
+        service.history(null, null, null, null, null, "newest", 0, 20);
+        ArgumentCaptor<java.util.Collection<MerchantOrderStatus>> st = ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(merchantRepo).findRiderHistory(eq(3L), st.capture(), anyBoolean(), any(), any(), any(), any(), any());
+        assertEquals(java.util.Set.of(MerchantOrderStatus.DELIVERED, MerchantOrderStatus.CANCELLED, MerchantOrderStatus.EXPIRED,
+                MerchantOrderStatus.REJECTED_BY_MERCHANT), java.util.Set.copyOf(st.getValue()));
+        assertEquals(400, assertThrows(ResponseStatusException.class,
+                () -> service.history(null, null, MerchantOrderStatus.PICKED_UP, null, null, "newest", 0, 20)).getStatusCode().value());
+    }
+
+    @Test
+    void historyAndSummaryRejectFromAfterToAndBadSortOrPayment() {
+        LocalDate a = LocalDate.of(2026, 12, 5), b = LocalDate.of(2026, 12, 4);
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> service.history(a, b, null, null, null, "newest", 0, 20)).getStatusCode().value());
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> service.summary(a, b, null)).getStatusCode().value());
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> service.history(null, null, null, null, null, "oldest", 0, 20)).getStatusCode().value());
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> service.summary(null, null, "CASH")).getStatusCode().value());
+    }
+
+    @Test
+    void notAnApprovedRiderGets403OnHistoryAndSummary() {
+        when(riders.requireActiveRider(riderUser)).thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "no"));
+        assertEquals(403, assertThrows(ResponseStatusException.class, () -> service.history(null, null, null, null, null, "newest", 0, 20)).getStatusCode().value());
+        assertEquals(403, assertThrows(ResponseStatusException.class, () -> service.summary(null, null, null)).getStatusCode().value());
+        verifyNoInteractions(merchantRepo);
+    }
+
+    @Test
+    void historyMapsClosedAtFromDeliveredAtElseStatusChangedAt() {
+        LocalDateTime t = LocalDateTime.of(2026, 12, 5, 10, 0);
+        MerchantOrder delivered = deliveryAt(1, 5);
+        delivered.setStatus(MerchantOrderStatus.DELIVERED);
+        delivered.setDeliveredAt(t);
+        delivered.setStatusChangedAt(t.plusMinutes(1));
+        MerchantOrder cancelled = deliveryAt(1, 5);
+        cancelled.setStatus(MerchantOrderStatus.CANCELLED);
+        cancelled.setStatusChangedAt(t.minusDays(1));
+        when(merchantRepo.findRiderHistory(any(), any(), anyBoolean(), any(), any(), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(delivered, cancelled)));
+        List<RiderHistoryItemDTO> out = service.history(null, null, null, null, null, "fee", 0, 20).getContent();
+        assertEquals(t, out.get(0).closedAt());
+        assertEquals(t.minusDays(1), out.get(1).closedAt());
+        assertEquals(49, out.get(0).deliveryFee());
+        assertEquals("Ana Store", out.get(0).merchantName());
+    }
+
+    @Test
+    void summaryMapsTotalsAndUsesTheCallersRiderAndPaymentOnly() {
+        MerchantOrderRepository.RiderTotals t = mock(MerchantOrderRepository.RiderTotals.class);
+        when(t.getEarnings()).thenReturn(98L);
+        when(t.getDelivered()).thenReturn(2L);
+        when(t.getKm()).thenReturn(4.5);
+        when(t.getCancelled()).thenReturn(1L);
+        when(merchantRepo.riderTotals(eq(3L), any(), eq(false), eq(RiderPaymentMethod.ONLINE_PAYMENT), any(), any())).thenReturn(t);
+        assertEquals(new RiderSummaryDTO(98, 2, 4.5, 1), service.summary(null, null, "ONLINE"));
     }
 }

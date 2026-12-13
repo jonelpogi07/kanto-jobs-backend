@@ -3,17 +3,26 @@ package com.kanto_jobs.kanto_jobs.service;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.dto.RiderHistoryItemDTO;
 import com.kanto_jobs.kanto_jobs.dto.RiderJobDTO;
+import com.kanto_jobs.kanto_jobs.dto.RiderSummaryDTO;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /** What a rider can take right now (merchant deliveries) and what they're already carrying. */
 @Service
@@ -62,6 +71,62 @@ public class RiderJobFeedService {
             out.add(merchantJob(o, fromRider(rider, m.getLat(), m.getLng())));
         }
         return out;
+    }
+
+    private static final Set<MerchantOrderStatus> HISTORY_STATUSES = EnumSet.of(MerchantOrderStatus.DELIVERED,
+            MerchantOrderStatus.CANCELLED, MerchantOrderStatus.EXPIRED, MerchantOrderStatus.REJECTED_BY_MERCHANT);
+    private static final LocalDateTime FAR_PAST = LocalDateTime.of(1970, 1, 1, 0, 0), FAR_FUTURE = LocalDateTime.of(2999, 1, 1, 0, 0);
+
+    /** The rider's finished orders (Manila days from..to inclusive, omitted = unbounded), a page at a time. */
+    @Transactional(readOnly = true)
+    public Page<RiderHistoryItemDTO> history(LocalDate from, LocalDate to, MerchantOrderStatus status, String payment,
+                                             String q, String sort, int page, int size) {
+        PartnerRider rider = riders.requireActiveRider(currentUser.requireNonAdmin());
+        if (status != null && !HISTORY_STATUSES.contains(status)) throw bad("Unsupported status");
+        Sort order;
+        if (sort == null || sort.equals("newest")) order = Sort.by(Sort.Order.desc("statusChangedAt"), Sort.Order.desc("id"));
+        else if (sort.equals("fee")) order = Sort.by(Sort.Order.desc("deliveryFee"), Sort.Order.desc("statusChangedAt"));
+        else throw bad("sort must be newest or fee");
+        RiderPaymentMethod pay = paymentOf(payment);
+        String like = "%" + (q == null ? "" : q.trim().toLowerCase()) + "%";
+        return merchantRepo.findRiderHistory(rider.getId(), status == null ? HISTORY_STATUSES : Set.of(status), pay == null,
+                pay == null ? RiderPaymentMethod.COD : pay, start(from, to), end(to), like,
+                PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 50), order)).map(RiderJobFeedService::historyItem);
+    }
+
+    /** Totals for the same window and payment filter; never affected by paging, search or status. */
+    @Transactional(readOnly = true)
+    public RiderSummaryDTO summary(LocalDate from, LocalDate to, String payment) {
+        PartnerRider rider = riders.requireActiveRider(currentUser.requireNonAdmin());
+        RiderPaymentMethod pay = paymentOf(payment);
+        var t = merchantRepo.riderTotals(rider.getId(), HISTORY_STATUSES, pay == null,
+                pay == null ? RiderPaymentMethod.COD : pay, start(from, to), end(to));
+        return new RiderSummaryDTO(t.getEarnings().doubleValue(), t.getDelivered().longValue(), t.getKm().doubleValue(), t.getCancelled().longValue());
+    }
+
+    private static LocalDateTime start(LocalDate from, LocalDate to) {
+        if (from != null && to != null && from.isAfter(to)) throw bad("from must not be after to");
+        return from == null ? FAR_PAST : from.atStartOfDay();
+    }
+
+    private static LocalDateTime end(LocalDate to) { return to == null ? FAR_FUTURE : to.plusDays(1).atStartOfDay(); }
+
+    private static RiderPaymentMethod paymentOf(String p) {
+        if (p == null || p.isBlank()) return null;
+        return switch (p.toUpperCase()) {
+            case "COD" -> RiderPaymentMethod.COD;
+            case "ONLINE", "ONLINE_PAYMENT" -> RiderPaymentMethod.ONLINE_PAYMENT;
+            default -> throw bad("payment must be COD or ONLINE");
+        };
+    }
+
+    private static ResponseStatusException bad(String m) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, m); }
+
+    private static RiderHistoryItemDTO historyItem(MerchantOrder o) {
+        String store = o.getMerchant().getName();
+        return new RiderHistoryItemDTO(o.getId(), store, store, o.getDropoffLabel(),
+                o.getDeliveredAt() != null ? o.getDeliveredAt() : o.getStatusChangedAt(), o.getDeliveryFee(),
+                o.getDistanceKm(), o.getPaymentMethod(), o.getStatus());
     }
 
     private static boolean isOwn(User rider, User other) { return other != null && other.getId().equals(rider.getId()); }
