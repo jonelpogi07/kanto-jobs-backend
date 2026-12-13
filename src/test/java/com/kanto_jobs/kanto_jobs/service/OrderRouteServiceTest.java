@@ -93,15 +93,24 @@ class OrderRouteServiceTest {
         assertEquals(403, assertThrows(ResponseStatusException.class, () -> as(stranger)).getStatusCode().value());
     }
 
-    @Test void osrmDownFallsBackToStraightLinesEstimatedWithoutEta() throws Exception {
+    @Test void osrmDownDrawsNoStraightLineAndNoEta() throws Exception {
         when(http.send(any(), any(HttpResponse.BodyHandler.class))).thenThrow(new IOException("down"));
         OrderRouteDTO r = as(client);
-        assertEquals(2, r.toStore().size());
-        assertArrayEquals(new double[]{14.52, 121.02}, r.toStore().get(0));
-        assertArrayEquals(new double[]{14.50, 121.00}, r.toStore().get(1));
-        assertEquals(2, r.toDropoff().size());
+        assertNull(r.toStore());
+        assertNull(r.toDropoff());
         assertTrue(r.estimated());
         assertNull(r.etaMinutes());
+    }
+
+    @Test void aFailedRefetchKeepsTheLastRoadRoute() throws Exception {
+        osrm(330);
+        OrderRouteDTO first = as(client);
+        when(http.send(any(), any(HttpResponse.BodyHandler.class))).thenThrow(new IOException("down"));
+        rider.setLastLat(14.52 + 0.002); // ~220 m: the rider leg is looked up again and fails
+        OrderRouteDTO r = as(client);
+        assertEquals(first.toStore().size(), r.toStore().size()); // still the road line, not a 2-point straight line
+        assertEquals(3, r.toDropoff().size());
+        assertFalse(r.estimated());
     }
 
     @Test void riderJitterUnder150mReusesTheCacheButBiggerMovesRefetch() throws Exception {

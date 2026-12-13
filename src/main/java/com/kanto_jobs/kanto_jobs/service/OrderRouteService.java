@@ -27,14 +27,15 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class OrderRouteService {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OrderRouteService.class);
-    private static final Duration TIMEOUT = Duration.ofSeconds(2);
+    private static final Duration TIMEOUT = Duration.ofSeconds(5); // the free OSRM server is sometimes slow to connect from Render
     private static final long TTL_MS = 60 * 60_000L;
-    private static final long FALLBACK_TTL_MS = 30_000L; // retry OSRM soon instead of pinning a straight line
+    private static final long RETRY_MS = 10_000L; // after a failed lookup, try OSRM again on a later poll
     private static final double MOVE_METERS = 150;
     private static final int MAX_ENTRIES = 2000;
 
-    /** durationSec is null for a straight-line fallback. */
+    /** A road route from OSRM. We never draw a straight line: a leg OSRM could not route is left out. */
     private record Leg(List<double[]> line, Double durationSec) {}
+    /** leg is null while a failed lookup waits for its retry. */
     private record Cached(double fromLat, double fromLng, double toLat, double toLng, Leg leg, long expiresAt) {}
 
     private final MerchantOrderRepository orderRepo;
@@ -85,16 +86,20 @@ public class OrderRouteService {
             toStore = leg(id + ":rider-store:" + rider.getId(), rider.getLastLat(), rider.getLastLng(), m.getLat(), m.getLng(), true);
             toDropoff = leg(id + ":store-drop", m.getLat(), m.getLng(), dLat, dLng, false);
         }
-        boolean estimated = toDropoff.durationSec() == null || (toStore != null && toStore.durationSec() == null);
+        // estimated: a leg could not be routed yet and is missing from the map, so there is no ETA.
+        boolean estimated = toDropoff == null || (located && !pickedUp && toStore == null);
         Integer eta = null;
         if (located && !estimated) {
             double sec = toDropoff.durationSec() + (toStore == null ? 0 : toStore.durationSec());
             eta = (int) Math.ceil(sec / 60.0);
         }
-        return new OrderRouteDTO(toStore == null ? null : toStore.line(), toDropoff.line(), estimated, eta);
+        return new OrderRouteDTO(toStore == null ? null : toStore.line(), toDropoff == null ? null : toDropoff.line(), estimated, eta);
     }
 
-    /** A fixed leg (movesStart=false) is reused as-is; a rider leg is reused while its start stays within 150 m. */
+    /**
+     * A fixed leg (movesStart=false) is reused as-is; a rider leg is reused while its start stays within 150 m.
+     * When OSRM fails, the last road route for this leg is kept (a slightly old start beats a straight line); with none, null.
+     */
     private Leg leg(String key, double fromLat, double fromLng, double toLat, double toLng, boolean movesStart) {
         long now = System.currentTimeMillis();
         Cached c = cache.get(key);
@@ -104,8 +109,17 @@ public class OrderRouteService {
         }
         Leg leg = fetch(fromLat, fromLng, toLat, toLng);
         if (cache.size() >= MAX_ENTRIES) cache.values().removeIf(e -> e.expiresAt() <= now);
-        cache.put(key, new Cached(fromLat, fromLng, toLat, toLng, leg, now + (leg.durationSec() == null ? FALLBACK_TTL_MS : TTL_MS)));
-        return leg;
+        if (leg != null) {
+            cache.put(key, new Cached(fromLat, fromLng, toLat, toLng, leg, now + TTL_MS));
+            return leg;
+        }
+        Leg previous = c != null && c.leg() != null && c.toLat() == toLat && c.toLng() == toLng ? c.leg() : null;
+        if (previous != null) {
+            cache.put(key, new Cached(c.fromLat(), c.fromLng(), toLat, toLng, previous, now + RETRY_MS));
+            return previous;
+        }
+        cache.put(key, new Cached(fromLat, fromLng, toLat, toLng, null, now + RETRY_MS));
+        return null;
     }
 
     private Leg fetch(double fromLat, double fromLng, double toLat, double toLng) {
@@ -130,8 +144,8 @@ public class OrderRouteService {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            log.warn("OSRM route failed: {}", e.toString()); // IO, timeout, bad JSON: straight line below
+            log.warn("OSRM route failed: {}", e.toString()); // IO, timeout, bad JSON
         }
-        return new Leg(List.of(new double[]{fromLat, fromLng}, new double[]{toLat, toLng}), null);
+        return null;
     }
 }
