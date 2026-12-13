@@ -20,8 +20,10 @@ public class OrderChatService {
     // shortcut: a user's thread list shows the latest 50 orders; page it if someone legitimately has more.
     private static final PageRequest RECENT = PageRequest.of(0, 50);
 
-    /** {@code rider} is null once the rider dropped; {@code open} = rider attached and not ended more than 24 h ago. */
-    public record OrderThread(long threadId, String title, User client, User rider, boolean open, LocalDateTime createdAt) {
+    /** {@code rider} is null once the rider dropped; {@code open} = rider attached and not ended more than 24 h ago;
+     *  {@code endedAt} starts the 6 h inbox auto-close (null while active). */
+    public record OrderThread(long threadId, String title, User client, User rider, boolean open, LocalDateTime createdAt,
+                              LocalDateTime endedAt) {
         public boolean isParticipant(Long userId) {
             return client.getId().equals(userId) || (rider != null && rider.getId().equals(userId));
         }
@@ -52,7 +54,8 @@ public class OrderChatService {
         return new OrderThread(ChatNotificationService.deliveryThreadId(o.getId()),
                 "Delivery · " + o.getMerchant().getName(), o.getClient(),
                 o.getRider() == null ? null : o.getRider().getUser(),
-                open(o.getRider(), ended, o.getStatusChangedAt(), o.getUpdatedAt()), o.getCreatedAt());
+                open(o.getRider(), ended, o.getStatusChangedAt(), o.getUpdatedAt()), o.getCreatedAt(),
+                ChatClosure.endedAt(o));
     }
 
     private static boolean open(PartnerRider rider, boolean ended, LocalDateTime changedAt, LocalDateTime updatedAt) {

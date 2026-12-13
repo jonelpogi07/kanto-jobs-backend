@@ -34,6 +34,8 @@ public class Application {
     private ApplicationStatus status = ApplicationStatus.PENDING;
     @Builder.Default
     private LocalDateTime createdAt = ManilaTime.now();
+    /** When status last changed (stamped by setStatus); starts the 6 h chat-close clock for REJECTED/CANCELLED. */
+    private LocalDateTime statusChangedAt;
     private Long reportId;
     @Builder.Default
     private Boolean reportedByMe = false;
@@ -52,6 +54,11 @@ public class Application {
     @Column(columnDefinition = "jsonb")
     @Builder.Default
     private List<OfferEntry> offerHistory = new ArrayList<>();
+
+    public void setStatus(ApplicationStatus next) {
+        if (next != status) statusChangedAt = ManilaTime.now();
+        status = next;
+    }
 
     /** Index of the pending offer in offerHistory. History only grows, so the index is a stable offer id. */
     public Integer activeOfferId() {

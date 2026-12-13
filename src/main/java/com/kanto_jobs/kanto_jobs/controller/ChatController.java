@@ -11,6 +11,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,106 +40,19 @@ public class ChatController {
     public List<ChatThreadDTO> threads() {
         User u = currentUser.requireNonAdmin();
         List<ChatThreadDTO> threads = new ArrayList<>();
-        
-        // Application-based threads
-        List<Application> applications = appRepo.findByApplicantIdOrJobPosterId(u.getId(), u.getId());
-        for (Application a : applications) {
-            // Defensive null checks to prevent NPE
-            if (a.getJob() == null || a.getApplicant() == null || a.getJob().getPoster() == null) {
-                continue;
-            }
-            JobPost j = a.getJob();
-            boolean isParticipant = a.getApplicant().getId().equals(u.getId()) || j.getPoster().getId().equals(u.getId());
-            if (!isParticipant) continue;
-            if (isScreeningLockedForPoster(j, u)) continue;
-            
-            User other = a.getApplicant().getId().equals(u.getId()) ? j.getPoster() : a.getApplicant();
-            if (other == null) {
-                continue;
-            }
-            ChatMessage last = latestVisible(a.getId());
-            ChatThreadDTO t = new ChatThreadDTO();
-            t.setId(a.getId()); 
-            t.setJobId(j.getId()); 
-            t.setJobTitle(j.getTitle()); 
-            t.setJobStatus(j.getStatus());
-            t.setApplicationId(a.getId()); 
-            t.setApplicationStatus(a.getStatus()); 
-            t.setPosterId(j.getPoster().getId());
-            UserSummaryDTO ou = new UserSummaryDTO();
-            ou.setId(other.getId()); 
-            String firstName = other.getFirstName() != null ? other.getFirstName() : "";
-            String lastName = other.getLastName() != null ? other.getLastName() : "";
-            ou.setFullName((firstName + " " + lastName).trim());
-            ou.setAvatarUrl(other.getProfileImage()); 
-            ou.setBarangay(other.getBarangay());
-            ou.setCity(other.getCity());
-            ou.setPhoneVerified(false); 
-            ou.setRatingAverage(other.getRatingAverage() != null ? other.getRatingAverage() : 0.0);
-            ou.setRatingCount(other.getRatingCount() != null ? other.getRatingCount() : 0);
-            ou.setCompletedGigs(0);
-            t.setOtherUser(ou);
-            t.setLastMessage(last != null ? last.getBody() : null);
-            t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
-            t.setUnreadCount((int) msgRepo.countByThreadIdAndReadAtIsNullAndSenderIdNot(a.getId(), u.getId()));
-            t.setUpdatedAt(last != null ? last.getCreatedAt() : a.getCreatedAt());
-            t.setHasReportNotice(a.getReportId() != null);
-            t.setHasConversation(msgRepo.hasConversation(a.getId()));
-            threads.add(t);
+
+        for (Application a : appRepo.findByApplicantIdOrJobPosterId(u.getId(), u.getId())) {
+            if (a.getJob() == null || a.getApplicant() == null || a.getJob().getPoster() == null) continue;
+            if (isScreeningLockedForPoster(a.getJob(), u)) continue;
+            addIfPresent(threads, appThread(a, u, true));
         }
-        
-        // Report/Appeal system threads (negative IDs)
-        // Reports where user is reporter or target
-        List<Report> userReports = reportRepo.findByReporterIdOrTargetUserId(u.getId(), u.getId());
-        
-        for (Report r : userReports) {
-            if (r.getType() != ReportType.CHAT_REPORT && r.getApplication() != null) {
-                // Check if we already have this thread
-                boolean exists = threads.stream().anyMatch(t -> t.getId() != null && t.getId().equals(-r.getId()));
-                if (!exists) {
-                    Application a = r.getApplication();
-                    // Defensive null checks
-                    if (a.getJob() == null || r.getReporter() == null || r.getTargetUser() == null || a.getJob().getPoster() == null) {
-                        continue;
-                    }
-                    JobPost j = a.getJob();
-                    User other = r.getReporter().getId().equals(u.getId()) ? r.getTargetUser() : r.getReporter();
-                    if (other == null) {
-                        continue;
-                    }
-                    ChatMessage last = latestVisible(-r.getId());
-                    ChatThreadDTO t = new ChatThreadDTO();
-                    t.setId(-r.getId()); // Negative ID for report threads
-                    t.setJobId(j.getId()); 
-                    t.setJobTitle(j.getTitle()); 
-                    t.setJobStatus(j.getStatus());
-                    t.setApplicationId(a.getId()); 
-                    t.setApplicationStatus(a.getStatus()); 
-                    t.setPosterId(j.getPoster().getId());
-                    UserSummaryDTO ou = new UserSummaryDTO();
-                    ou.setId(other.getId()); 
-                    String firstName = other.getFirstName() != null ? other.getFirstName() : "";
-                    String lastName = other.getLastName() != null ? other.getLastName() : "";
-                    ou.setFullName((firstName + " " + lastName).trim());
-                    ou.setAvatarUrl(other.getProfileImage()); 
-                    ou.setBarangay(other.getBarangay());
-                    ou.setCity(other.getCity());
-                    ou.setPhoneVerified(false); 
-                    ou.setRatingAverage(other.getRatingAverage() != null ? other.getRatingAverage() : 0.0);
-                    ou.setRatingCount(other.getRatingCount() != null ? other.getRatingCount() : 0);
-                    ou.setCompletedGigs(0);
-                    t.setOtherUser(ou);
-                    t.setLastMessage(last != null ? last.getBody() : null);
-                    t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
-                    t.setUnreadCount((int) msgRepo.countByThreadIdAndReadAtIsNullAndSenderIdNot(-r.getId(), u.getId()));
-                    t.setUpdatedAt(r.getReportedAt());
-                    t.setHasReportNotice(true);
-                    t.setHasConversation(true); // the report card holds the only Appeal button
-                    threads.add(t);
-                }
-            }
+
+        // Report/Appeal system threads (negative IDs); never auto-closed.
+        for (Report r : reportRepo.findByReporterIdOrTargetUserId(u.getId(), u.getId())) {
+            boolean exists = threads.stream().anyMatch(t -> t.getId() != null && t.getId().equals(-r.getId()));
+            if (!exists) addIfPresent(threads, reportThread(r, u));
         }
-        
+
         // Stay threads: a booking's own conversation, shown to the guest and the property owner
         // shortcut: only the 100 most recent stays get a thread (last message/unread are still per-thread queries);
         // add paging or a grouped query if a user legitimately has more.
@@ -147,67 +61,165 @@ public class ChatController {
         stays.addAll(stayRepo.findByPropertyOwnerIdOrderByCheckInDesc(u.getId(), recent));
         stays.sort(java.util.Comparator.comparing(StayBooking::getCheckIn).reversed());
         if (stays.size() > 100) stays = new ArrayList<>(stays.subList(0, 100));
-        for (StayBooking b : stays) {
-            long threadId = com.kanto_jobs.kanto_jobs.service.ChatNotificationService.stayThreadId(b.getId());
-            ChatMessage last = latestVisible(threadId);
-            ChatThreadDTO t = new ChatThreadDTO();
-            t.setId(threadId);
-            t.setJobTitle(b.getProperty().getName() + " \u00B7 " + b.getCheckIn() + "\u2013" + b.getCheckOut());
-            t.setPosterId(b.getProperty().getOwner().getId());
-            User other = b.getGuest().getId().equals(u.getId()) ? b.getProperty().getOwner() : b.getGuest();
-            UserSummaryDTO ou = new UserSummaryDTO();
-            ou.setId(other.getId());
-            String firstName = other.getFirstName() != null ? other.getFirstName() : "";
-            String lastName = other.getLastName() != null ? other.getLastName() : "";
-            ou.setFullName((firstName + " " + lastName).trim());
-            ou.setAvatarUrl(other.getProfileImage());
-            ou.setBarangay(other.getBarangay());
-            ou.setCity(other.getCity());
-            ou.setPhoneVerified(false);
-            ou.setRatingAverage(other.getRatingAverage() != null ? other.getRatingAverage() : 0.0);
-            ou.setRatingCount(other.getRatingCount() != null ? other.getRatingCount() : 0);
-            ou.setCompletedGigs(0);
-            t.setOtherUser(ou);
-            t.setLastMessage(last != null ? last.getBody() : null);
-            t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
-            t.setUnreadCount((int) msgRepo.countUnreadForUser(threadId, u.getId()));
-            t.setUpdatedAt(last != null ? last.getCreatedAt() : b.getCreatedAt());
-            t.setHasReportNotice(false);
-            t.setHasConversation(msgRepo.hasConversation(threadId));
-            threads.add(t);
-        }
+        for (StayBooking b : stays) addIfPresent(threads, stayThread(b, u, true));
 
         // Delivery order threads: the client and their rider
         for (com.kanto_jobs.kanto_jobs.service.OrderChatService.OrderThread ot : orderChat.forUser(u.getId())) {
-            User other = ot.other(u.getId());
-            if (other == null) continue;
-            ChatMessage last = latestVisible(ot.threadId());
-            ChatThreadDTO t = new ChatThreadDTO();
-            t.setId(ot.threadId());
-            t.setJobTitle(ot.title());
-            t.setPosterId(ot.client().getId());
-            UserSummaryDTO ou = new UserSummaryDTO();
-            ou.setId(other.getId());
-            ou.setFullName(((other.getFirstName() != null ? other.getFirstName() : "") + " "
-                + (other.getLastName() != null ? other.getLastName() : "")).trim());
-            ou.setAvatarUrl(other.getProfileImage());
-            ou.setBarangay(other.getBarangay());
-            ou.setCity(other.getCity());
-            ou.setPhoneVerified(false);
-            ou.setRatingAverage(other.getRatingAverage() != null ? other.getRatingAverage() : 0.0);
-            ou.setRatingCount(other.getRatingCount() != null ? other.getRatingCount() : 0);
-            ou.setCompletedGigs(0);
-            t.setOtherUser(ou);
-            t.setLastMessage(last != null ? last.getBody() : null);
-            t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
-            t.setUnreadCount((int) msgRepo.countUnreadForUser(ot.threadId(), u.getId()));
-            t.setUpdatedAt(last != null ? last.getCreatedAt() : ot.createdAt());
-            t.setHasReportNotice(false);
-            t.setHasConversation(msgRepo.hasConversation(ot.threadId()));
-            threads.add(t);
+            addIfPresent(threads, orderThread(ot, u, true));
         }
 
+        // Newest activity first.
+        threads.sort(java.util.Comparator.comparing(ChatThreadDTO::getUpdatedAt,
+            java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())));
         return threads;
+    }
+
+    /** One thread the caller may see, closed or not, so a chat opened from a gig/stay/order page still loads. */
+    @GetMapping("/threads/{threadId}")
+    public ChatThreadDTO thread(@PathVariable Long threadId) {
+        User u = currentUser.requireNonAdmin();
+        Application application = requireParticipant(threadId, u);
+        requireScreeningUnlockedForPoster(application, u);
+        ChatThreadDTO t = null;
+        if (application != null) {
+            t = appThread(application, u, false);
+        } else if (isOrderThread(threadId)) {
+            t = orderChat.find(threadId).map(ot -> orderThread(ot, u, false)).orElse(null);
+        } else if (com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isStayThread(threadId)) {
+            t = stayThread(stayRepo.findById(stayBookingId(threadId)).orElseThrow(), u, false);
+        } else if (!com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isGigThread(threadId)) {
+            t = reportThread(reportRepo.findById(-threadId).orElseThrow(), u);
+        }
+        if (t == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.NOT_FOUND, "Conversation not found");
+        }
+        return t;
+    }
+
+    private static void addIfPresent(List<ChatThreadDTO> out, ChatThreadDTO t) {
+        if (t != null) out.add(t);
+    }
+
+    private static long stayBookingId(long threadId) {
+        return -threadId - com.kanto_jobs.kanto_jobs.service.ChatNotificationService.STAY_THREAD_BASE;
+    }
+
+    private static LocalDateTime closedAt(LocalDateTime endedAt) {
+        return com.kanto_jobs.kanto_jobs.service.ChatClosure.closedAt(endedAt, ManilaTime.now());
+    }
+
+    private static UserSummaryDTO summary(User other) {
+        UserSummaryDTO ou = new UserSummaryDTO();
+        ou.setId(other.getId());
+        ou.setFullName(((other.getFirstName() != null ? other.getFirstName() : "") + " "
+            + (other.getLastName() != null ? other.getLastName() : "")).trim());
+        ou.setAvatarUrl(other.getProfileImage());
+        ou.setBarangay(other.getBarangay());
+        ou.setCity(other.getCity());
+        ou.setPhoneVerified(false);
+        ou.setRatingAverage(other.getRatingAverage() != null ? other.getRatingAverage() : 0.0);
+        ou.setRatingCount(other.getRatingCount() != null ? other.getRatingCount() : 0);
+        ou.setCompletedGigs(0);
+        return ou;
+    }
+
+    /** Null when unusable, or (skipClosed) when the thread already closed. */
+    private ChatThreadDTO appThread(Application a, User u, boolean skipClosed) {
+        JobPost j = a.getJob();
+        if (j == null || a.getApplicant() == null || j.getPoster() == null) return null;
+        User other = a.getApplicant().getId().equals(u.getId()) ? j.getPoster() : a.getApplicant();
+        if (other == null) return null;
+        LocalDateTime closedAt = closedAt(com.kanto_jobs.kanto_jobs.service.ChatClosure.endedAt(a));
+        if (skipClosed && closedAt != null) return null;
+        ChatMessage last = latestVisible(a.getId());
+        ChatThreadDTO t = new ChatThreadDTO();
+        t.setId(a.getId());
+        t.setJobId(j.getId());
+        t.setJobTitle(j.getTitle());
+        t.setJobStatus(j.getStatus());
+        t.setApplicationId(a.getId());
+        t.setApplicationStatus(a.getStatus());
+        t.setPosterId(j.getPoster().getId());
+        t.setOtherUser(summary(other));
+        t.setLastMessage(last != null ? last.getBody() : null);
+        t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
+        t.setUnreadCount((int) msgRepo.countByThreadIdAndReadAtIsNullAndSenderIdNot(a.getId(), u.getId()));
+        t.setUpdatedAt(last != null ? last.getCreatedAt() : a.getCreatedAt());
+        t.setHasReportNotice(a.getReportId() != null);
+        t.setHasConversation(msgRepo.hasConversation(a.getId()));
+        t.setClosedAt(closedAt);
+        return t;
+    }
+
+    /** Null for chat reports, which have no inbox thread. */
+    private ChatThreadDTO reportThread(Report r, User u) {
+        Application a = r.getApplication();
+        if (r.getType() == ReportType.CHAT_REPORT || a == null) return null;
+        if (a.getJob() == null || r.getReporter() == null || r.getTargetUser() == null || a.getJob().getPoster() == null) {
+            return null;
+        }
+        JobPost j = a.getJob();
+        User other = r.getReporter().getId().equals(u.getId()) ? r.getTargetUser() : r.getReporter();
+        ChatMessage last = latestVisible(-r.getId());
+        ChatThreadDTO t = new ChatThreadDTO();
+        t.setId(-r.getId()); // Negative ID for report threads
+        t.setJobId(j.getId());
+        t.setJobTitle(j.getTitle());
+        t.setJobStatus(j.getStatus());
+        t.setApplicationId(a.getId());
+        t.setApplicationStatus(a.getStatus());
+        t.setPosterId(j.getPoster().getId());
+        t.setOtherUser(summary(other));
+        t.setLastMessage(last != null ? last.getBody() : null);
+        t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
+        t.setUnreadCount((int) msgRepo.countByThreadIdAndReadAtIsNullAndSenderIdNot(-r.getId(), u.getId()));
+        t.setUpdatedAt(r.getReportedAt());
+        t.setHasReportNotice(true);
+        t.setHasConversation(true); // the report card holds the only Appeal button
+        return t;
+    }
+
+    private ChatThreadDTO stayThread(StayBooking b, User u, boolean skipClosed) {
+        LocalDateTime closedAt = closedAt(com.kanto_jobs.kanto_jobs.service.ChatClosure.endedAt(b));
+        if (skipClosed && closedAt != null) return null;
+        long threadId = com.kanto_jobs.kanto_jobs.service.ChatNotificationService.stayThreadId(b.getId());
+        ChatMessage last = latestVisible(threadId);
+        ChatThreadDTO t = new ChatThreadDTO();
+        t.setId(threadId);
+        t.setJobTitle(b.getProperty().getName() + " \u00B7 " + b.getCheckIn() + "\u2013" + b.getCheckOut());
+        t.setPosterId(b.getProperty().getOwner().getId());
+        t.setOtherUser(summary(b.getGuest().getId().equals(u.getId()) ? b.getProperty().getOwner() : b.getGuest()));
+        t.setLastMessage(last != null ? last.getBody() : null);
+        t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
+        t.setUnreadCount((int) msgRepo.countUnreadForUser(threadId, u.getId()));
+        t.setUpdatedAt(last != null ? last.getCreatedAt() : b.getCreatedAt());
+        t.setHasReportNotice(false);
+        t.setHasConversation(msgRepo.hasConversation(threadId));
+        t.setClosedAt(closedAt);
+        return t;
+    }
+
+    private ChatThreadDTO orderThread(com.kanto_jobs.kanto_jobs.service.OrderChatService.OrderThread ot, User u,
+                                      boolean skipClosed) {
+        User other = ot.other(u.getId());
+        if (other == null) return null;
+        LocalDateTime closedAt = closedAt(ot.endedAt());
+        if (skipClosed && closedAt != null) return null;
+        ChatMessage last = latestVisible(ot.threadId());
+        ChatThreadDTO t = new ChatThreadDTO();
+        t.setId(ot.threadId());
+        t.setJobTitle(ot.title());
+        t.setPosterId(ot.client().getId());
+        t.setOtherUser(summary(other));
+        t.setLastMessage(last != null ? last.getBody() : null);
+        t.setLastMessageAt(last != null ? last.getCreatedAt() : null);
+        t.setUnreadCount((int) msgRepo.countUnreadForUser(ot.threadId(), u.getId()));
+        t.setUpdatedAt(last != null ? last.getCreatedAt() : ot.createdAt());
+        t.setHasReportNotice(false);
+        t.setHasConversation(msgRepo.hasConversation(ot.threadId()));
+        t.setClosedAt(closedAt);
+        return t;
     }
 
     // Newest non-system row, so previews never show a legacy automated sentence.
@@ -286,6 +298,10 @@ public class ChatController {
         }
         Application application = requireParticipant(threadId, u);
         requireScreeningUnlockedForPoster(application, u);
+        if (closedAt(endedAtOf(threadId, application)) != null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, com.kanto_jobs.kanto_jobs.service.ChatClosure.CLOSED_MESSAGE);
+        }
         if (application != null && !accessService.canChat(application)) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "Chat opens once the client screens your application");
@@ -421,6 +437,18 @@ public class ChatController {
             other = r.getReporter().getId().equals(sender.getId()) ? r.getTargetUser() : r.getReporter();
         }
         return other == null || other.getId().equals(sender.getId()) ? null : other;
+    }
+
+    /** When this thread's work ended, or null if it is live or never closes (report threads). */
+    private LocalDateTime endedAtOf(Long threadId, Application application) {
+        if (application != null) return com.kanto_jobs.kanto_jobs.service.ChatClosure.endedAt(application);
+        if (isOrderThread(threadId)) return orderChat.find(threadId).map(
+            com.kanto_jobs.kanto_jobs.service.OrderChatService.OrderThread::endedAt).orElse(null);
+        if (com.kanto_jobs.kanto_jobs.service.ChatNotificationService.isStayThread(threadId)) {
+            return stayRepo.findById(stayBookingId(threadId))
+                .map(com.kanto_jobs.kanto_jobs.service.ChatClosure::endedAt).orElse(null);
+        }
+        return null;
     }
 
     private static boolean isOrderThread(Long threadId) {

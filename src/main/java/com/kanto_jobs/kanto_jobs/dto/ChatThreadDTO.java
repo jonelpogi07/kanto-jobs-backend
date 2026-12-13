@@ -23,4 +23,6 @@ public class ChatThreadDTO {
     private Boolean hasReportNotice;
     // False while the thread holds only legacy automated rows; the Inbox hides such threads.
     private Boolean hasConversation;
+    // Set (to when it closed) once the conversation is read-only, 6 h after its work ended; else null.
+    private LocalDateTime closedAt;
 }
