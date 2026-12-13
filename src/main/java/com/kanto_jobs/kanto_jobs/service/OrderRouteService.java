@@ -8,6 +8,7 @@ import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.OrderRouteDTO;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +28,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class OrderRouteService {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OrderRouteService.class);
+    /** OSRM servers tried in order (comma-separated), e.g. our own instance first, then the public demo server. */
+    @Value("${osrm.urls:https://router.project-osrm.org}")
+    String osrmUrls = "https://router.project-osrm.org";
     private static final Duration TIMEOUT = Duration.ofSeconds(5); // the free OSRM server is sometimes slow to connect from Render
     private static final long TTL_MS = 60 * 60_000L;
     private static final long RETRY_MS = 10_000L; // after a failed lookup, try OSRM again on a later poll
@@ -123,9 +127,18 @@ public class OrderRouteService {
     }
 
     private Leg fetch(double fromLat, double fromLng, double toLat, double toLng) {
+        for (String base : osrmUrls.split(",")) {
+            if (base.isBlank()) continue;
+            Leg leg = fetch(base.trim().replaceAll("/+$", ""), fromLat, fromLng, toLat, toLng);
+            if (leg != null) return leg;
+        }
+        return null;
+    }
+
+    private Leg fetch(String base, double fromLat, double fromLng, double toLat, double toLng) {
         try {
-            String url = String.format(Locale.ROOT,
-                "https://router.project-osrm.org/route/v1/driving/%f,%f;%f,%f?overview=full&geometries=geojson",
+            String url = base + String.format(Locale.ROOT,
+                "/route/v1/driving/%f,%f;%f,%f?overview=full&geometries=geojson",
                 fromLng, fromLat, toLng, toLat);
             HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(TIMEOUT)
                 .header("User-Agent", "KantoJobs/1.0 (delivery route)").GET().build();
@@ -140,11 +153,11 @@ public class OrderRouteService {
                     return new Leg(line, r.path("duration").asDouble());
                 }
             }
-            log.warn("OSRM route failed: HTTP {} {}", res.statusCode(), res.body().length() > 200 ? res.body().substring(0, 200) : res.body());
+            log.warn("OSRM route failed at {}: HTTP {} {}", base, res.statusCode(), res.body().length() > 200 ? res.body().substring(0, 200) : res.body());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            log.warn("OSRM route failed: {}", e.toString()); // IO, timeout, bad JSON
+            log.warn("OSRM route failed at {}: {}", base, e.toString()); // IO, timeout, bad JSON
         }
         return null;
     }

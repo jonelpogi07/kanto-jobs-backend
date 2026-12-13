@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kanto_jobs.kanto_jobs.common.GeoUtil;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
@@ -18,6 +19,9 @@ import java.util.Locale;
 public class RoadDistanceService {
     public record RoadDistance(double km, boolean estimated) {}
 
+    /** OSRM servers tried in order (comma-separated), e.g. our own instance first, then the public demo server. */
+    @Value("${osrm.urls:https://router.project-osrm.org}")
+    String osrmUrls = "https://router.project-osrm.org";
     private static final Duration TIMEOUT = Duration.ofSeconds(2);
 
     private final ObjectMapper mapper;
@@ -35,9 +39,18 @@ public class RoadDistanceService {
 
     public RoadDistance distance(double fromLat, double fromLng, double toLat, double toLng) {
         if (fromLat == toLat && fromLng == toLng) return new RoadDistance(0.0, false);
+        for (String base : osrmUrls.split(",")) {
+            if (base.isBlank()) continue;
+            Double km = roadKm(base.trim().replaceAll("/+$", ""), fromLat, fromLng, toLat, toLng);
+            if (km != null) return new RoadDistance(km, false);
+        }
+        return new RoadDistance(GeoUtil.haversineKm(fromLat, fromLng, toLat, toLng) * 1.3, true);
+    }
+
+    private Double roadKm(String base, double fromLat, double fromLng, double toLat, double toLng) {
         try {
-            String url = String.format(Locale.ROOT,
-                "https://router.project-osrm.org/route/v1/driving/%f,%f;%f,%f?overview=false",
+            String url = base + String.format(Locale.ROOT,
+                "/route/v1/driving/%f,%f;%f,%f?overview=false",
                 fromLng, fromLat, toLng, toLat);
             HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(TIMEOUT)
                 .header("User-Agent", "KantoJobs/1.0 (delivery fee quote)")
@@ -47,14 +60,14 @@ public class RoadDistanceService {
                 JsonNode root = mapper.readTree(res.body());
                 JsonNode meters = root.path("routes").path(0).path("distance");
                 if ("Ok".equals(root.path("code").asText()) && meters.isNumber()) {
-                    return new RoadDistance(meters.asDouble() / 1000.0, false);
+                    return meters.asDouble() / 1000.0;
                 }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            // IO, timeout, bad JSON: fall through to the estimate
+            // IO, timeout, bad JSON: try the next server
         }
-        return new RoadDistance(GeoUtil.haversineKm(fromLat, fromLng, toLat, toLng) * 1.3, true);
+        return null;
     }
 }
