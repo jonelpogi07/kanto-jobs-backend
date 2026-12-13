@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 class JobCompletionServiceTest {
@@ -56,6 +57,19 @@ class JobCompletionServiceTest {
         JobPost j = serviceGig(15, 333.0); // 49.95 -> 50
         svc.complete(j, null);
         verify(ledger).debitUser(eq(owner), eq(50), eq(TransactionType.COMPLETION_DEDUCTION_SERVICE), anyString(), eq(j), eq("system"));
+    }
+
+    @Test
+    void partialGigsterBookingFeeNotifiesTheGigsterThroughTheRealLedger() {
+        NotificationService notifications = mock(NotificationService.class);
+        JobCompletionService real = new JobCompletionService(jobs, users, merchants, providers,
+            new GigCoinLedgerService(users, mock(GigCoinTransactionRepository.class), notifications), settings);
+        JobPost j = booking(10); // fee is 25, balance 10
+
+        real.complete(j, null);
+
+        verify(notifications).notify(any(User.class), isNull(), eq(NotificationType.WALLET), eq("GigCoins deducted"),
+            eq("10 GigCoins: Booking fee for gig #72 (partial - insufficient balance). Balance: 0."), eq("/top-up"), isNull());
     }
 
     @Test

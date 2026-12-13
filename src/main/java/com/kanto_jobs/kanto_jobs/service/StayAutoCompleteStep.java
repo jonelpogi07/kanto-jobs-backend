@@ -89,7 +89,8 @@ public class StayAutoCompleteStep {
         }
         if (charge > 0) {
             gigCoinLedgerService.debitUser(owner, charge, TransactionType.COMPLETION_DEDUCTION_STAY,
-                    "Completion fee for stay #" + booking.getId() + " (" + booking.getProperty().getName() + ")",
+                    "Completion fee for stay #" + booking.getId() + " (" + booking.getProperty().getName() + ")"
+                            + (charge < fee ? " (partial - insufficient balance)" : ""),
                     null, "system");
         }
     }

@@ -12,6 +12,7 @@ import java.util.Optional;
 
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
     boolean existsByUserIdAndEventKey(Long userId, String eventKey);
+    boolean existsByUserIdAndEventKeyStartingWithAndCreatedAtAfter(Long userId, String prefix, LocalDateTime after);
     Page<Notification> findByUserIdOrderByCreatedAtDescIdDesc(Long userId, Pageable pageable);
     long countByUserIdAndReadAtIsNull(Long userId);
     Optional<Notification> findByIdAndUserId(Long id, Long userId);

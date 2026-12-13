@@ -64,6 +64,7 @@ public class JobController {
     private final GigsterServiceRepository gigsterServiceRepo;
     private final SystemSettingsService systemSettingsService;
     private final GigCoinLedgerService gigCoinLedgerService;
+    private final com.kanto_jobs.kanto_jobs.service.LowBalanceNotifier lowBalance;
     private final com.kanto_jobs.kanto_jobs.service.JobCompletionService jobCompletionService;
     private final org.springframework.context.ApplicationEventPublisher publisher;
     private final com.kanto_jobs.kanto_jobs.service.BlockService blockService;
@@ -234,6 +235,16 @@ public class JobController {
         if (serviceFee <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected service packages must have a positive rate");
         }
+        int feePercent = provider.getCompletionFeePercent() == null ? 10 : provider.getCompletionFeePercent();
+        long required = (long) Math.ceil(serviceFee * feePercent / 100.0);
+        for (Double open : jobRepo.findOpenServiceAmounts(provider.getId())) {
+            required += open == null ? 0 : (long) Math.ceil(open * feePercent / 100.0);
+        }
+        Integer providerBalance = provider.getOwner().getGigCoins();
+        if (required > (providerBalance == null ? 0 : providerBalance)) {
+            lowBalance.refused(provider.getOwner(), "bookings", "A customer tried to book " + provider.getName());
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This service provider can't take bookings right now");
+        }
         User poster = lockPosterForGig(TransactionType.SERVICE_GIG_POST, "Service gig post", postCost); // after availability checks so a broke user sees the real error
         JobCategory category = provider.getCategory() == ServiceCategory.CLEANING
             ? JobCategory.CLEANING : JobCategory.HOME_REPAIR;
@@ -326,6 +337,11 @@ public class JobController {
         if (alreadyBooked) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "You already have an open booking for this service with " + gigsterName);
+        }
+        long gigsterRequired = (long) systemSettingsService.getOrCreate().getGigsterBookingFee() * (1 + jobRepo.countOpenGigsterBookings(gigster.getId()));
+        if (gigsterRequired > (gigster.getGigCoins() == null ? 0 : gigster.getGigCoins())) {
+            lowBalance.refused(gigster, "bookings", "A customer tried to book you");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This gigster can't take bookings right now");
         }
         String serviceNames = selectedServices.stream().map(OrderItem::getProductName).collect(Collectors.joining(", "));
         PinDTO venue = resolveVenuePin(req.getLocationLat(), req.getLocationLng(), poster);

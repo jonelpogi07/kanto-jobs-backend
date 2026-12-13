@@ -39,6 +39,7 @@ public class MerchantOrderService {
     private final UserRepository userRepo;
     private final BlockService blockService;
     private final NotificationService notifications;
+    private final LowBalanceNotifier lowBalance;
     private final RiderDispatchNotifier dispatch;
 
     // ---- client ----
@@ -84,6 +85,7 @@ public class MerchantOrderService {
         int fee = (int) Math.ceil(itemSubtotal * percent / 100.0);
         int balance = merchant.getOwner().getGigCoins() == null ? 0 : merchant.getOwner().getGigCoins();
         if (fee + orderRepo.sumOpenFees(merchant.getId()) > balance) {
+            lowBalance.refused(merchant.getOwner(), "orders", "A customer tried to order from " + merchant.getName());
             throw conflict("This store can't take orders right now");
         }
         LocalDateTime now = ManilaTime.now();

@@ -46,6 +46,11 @@ public interface StayBookingRepository extends JpaRepository<StayBooking, Long> 
 
     boolean existsByPropertyId(Long propertyId);
 
+    /** {total price, property fee percent} of the owner's stays that will still be charged on completion. */
+    @Query("SELECT b.totalPrice, b.property.completionFeePercent FROM StayBooking b WHERE b.property.owner.id = :ownerId " +
+            "AND b.status IN (com.kanto_jobs.kanto_jobs.domain.StayStatus.PENDING, com.kanto_jobs.kanto_jobs.domain.StayStatus.CONFIRMED, com.kanto_jobs.kanto_jobs.domain.StayStatus.CHECKED_IN)")
+    List<Object[]> findOpenFeeBasesByOwner(@Param("ownerId") Long ownerId);
+
     boolean existsByRoomTypeId(Long roomTypeId);
 
     List<StayBooking> findByPropertyIdOrderByCheckInDesc(Long propertyId);

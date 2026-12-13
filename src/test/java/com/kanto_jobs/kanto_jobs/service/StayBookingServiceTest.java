@@ -31,7 +31,8 @@ class StayBookingServiceTest {
     private final SystemSettingsService settings = mock(SystemSettingsService.class);
     private final ChatNotificationService chatNotifications = mock(ChatNotificationService.class);
     private final BlockService blocks = mock(BlockService.class);
-    private final StayBookingService service = new StayBookingService(roomRepo, bookingRepo, availability, settings, chatNotifications, blocks);
+    private final LowBalanceNotifier lowBalance = mock(LowBalanceNotifier.class);
+    private final StayBookingService service = new StayBookingService(roomRepo, bookingRepo, availability, settings, chatNotifications, blocks, lowBalance);
 
     private static final LocalDate TODAY = ManilaTime.today();
     private final User owner = User.builder().id(7L).firstName("Olive").build();
@@ -45,6 +46,7 @@ class StayBookingServiceTest {
                 .city("C").barangay("B").isVerified(true).isActive(true).build();
         room = RoomType.builder().id(5L).property(property).name("Deluxe").pricePerNight(800.0)
                 .maxGuests(2).unitCount(4).isActive(true).build();
+        owner.setGigCoins(100000);
         when(settings.isPropertiesEnabled()).thenReturn(true);
         when(roomRepo.findByIdForUpdate(5L)).thenReturn(Optional.of(room));
         when(availability.freeUnits(eq(room), any(), any())).thenReturn(4);
@@ -68,6 +70,30 @@ class StayBookingServiceTest {
 
     private static CreateStayRequest validReq() {
         return req(TODAY.plusDays(2), TODAY.plusDays(5), 2, 3);
+    }
+
+    @Test
+    void ownerWhoCannotCoverThisAndOpenStaysIsRefusedAndNotified() {
+        owner.setGigCoins(500); // this stay 480 + open 100
+        when(bookingRepo.findOpenFeeBasesByOwner(7L)).thenReturn(java.util.List.<Object[]>of(new Object[]{1000.0, null}));
+        assertStatus(HttpStatus.CONFLICT, validReq(), guest);
+        verify(lowBalance).refused(owner, "bookings", "A guest tried to book Villa");
+    }
+
+    @Test
+    void ownerWhoCoversThisAndOpenStaysIsAllowed() {
+        owner.setGigCoins(580);
+        when(bookingRepo.findOpenFeeBasesByOwner(7L)).thenReturn(java.util.List.<Object[]>of(new Object[]{1000.0, null}));
+        service.book(guest, validReq());
+        verify(bookingRepo).save(any(StayBooking.class));
+        verifyNoInteractions(lowBalance);
+    }
+
+    @Test
+    void refusalMessageHidesTheBalance() {
+        owner.setGigCoins(0);
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.book(guest, validReq()));
+        assertEquals("This property can't take bookings right now", ex.getReason());
     }
 
     private void assertStatus(HttpStatus expected, CreateStayRequest r, User who) {

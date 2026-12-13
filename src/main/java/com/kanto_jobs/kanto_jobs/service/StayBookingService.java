@@ -28,6 +28,7 @@ public class StayBookingService {
     private final SystemSettingsService settings;
     private final ChatNotificationService chatNotifications;
     private final BlockService blockService;
+    private final LowBalanceNotifier lowBalance;
 
     @Transactional
     public StayBookingDTO book(User guest, CreateStayRequest req) {
@@ -61,6 +62,8 @@ public class StayBookingService {
         if (availability.freeUnits(room, req.getCheckIn(), req.getCheckOut()) < req.getQuantity()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Not enough rooms free for those dates");
         }
+        double total = room.getPricePerNight() * nights * req.getQuantity();
+        requireOwnerCanCover(property, total);
         StayBooking booking = bookingRepo.save(StayBooking.builder()
                 .guest(guest).property(property).roomType(room)
                 .quantity(req.getQuantity()).guests(req.getGuests())
@@ -75,6 +78,23 @@ public class StayBookingService {
                 + req.getQuantity() + ", " + req.getCheckIn() + "\u2013" + req.getCheckOut()
                 + ". Confirm or decline the request.", property.getOwner());
         return StayMapper.toDto(booking);
+    }
+
+    /** Same rule as store orders: this stay's fee plus the owner's other open stays must fit the owner's balance. */
+    private void requireOwnerCanCover(Property property, double total) {
+        long required = fee(total, property.getCompletionFeePercent());
+        for (Object[] open : bookingRepo.findOpenFeeBasesByOwner(property.getOwner().getId())) {
+            required += open[0] == null ? 0 : fee((Double) open[0], (Integer) open[1]);
+        }
+        Integer balance = property.getOwner().getGigCoins();
+        if (required > (balance == null ? 0 : balance)) {
+            lowBalance.refused(property.getOwner(), "bookings", "A guest tried to book " + property.getName());
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This property can't take bookings right now");
+        }
+    }
+
+    private static long fee(double total, Integer percent) {
+        return (long) Math.ceil(total * (percent == null ? 10 : percent) / 100.0);
     }
 
     private static String fullName(User user) {

@@ -31,8 +31,9 @@ class MerchantOrderServiceTest {
     private final BlockService blocks = mock(BlockService.class);
     private final NotificationService notifications = mock(NotificationService.class);
     private final RiderDispatchNotifier dispatch = mock(RiderDispatchNotifier.class);
+    private final LowBalanceNotifier lowBalance = mock(LowBalanceNotifier.class);
     private final MerchantOrderService service = new MerchantOrderService(orderRepo, merchantRepo, currentUser,
-        settings, calculator, riders, codPolicy, ledger, userRepo, blocks, notifications, dispatch);
+        settings, calculator, riders, codPolicy, ledger, userRepo, blocks, notifications, lowBalance, dispatch);
 
     private final User owner = User.builder().id(5L).role(Role.USER).build();
     private final User client = User.builder().id(9L).role(Role.USER).firstName("Cy").lastName("Client").build();
@@ -177,6 +178,7 @@ class MerchantOrderServiceTest {
         ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> service.place(placeReq(RiderPaymentMethod.ONLINE_PAYMENT)));
         assertEquals(409, e.getStatusCode().value());
         assertEquals("This store can't take orders right now", e.getReason());
+        verify(lowBalance).refused(owner, "orders", "A customer tried to order from Ana Store");
     }
 
     // ---- merchant ----

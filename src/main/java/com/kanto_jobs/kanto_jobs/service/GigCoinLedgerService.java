@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class GigCoinLedgerService {
     private final UserRepository userRepo;
     private final GigCoinTransactionRepository txRepo;
+    private final NotificationService notifications;
 
     @Transactional
     public int creditUser(User user, int amount, TransactionType type, String description, JobPost job, String actor) {
@@ -30,6 +31,12 @@ public class GigCoinLedgerService {
         user.setGigCoins(updated);
         userRepo.save(user);
         record(user, null, null, type, -amount, updated, description, job, actor);
+        // Same transaction as the debit; the push goes out after commit. The user is leaving on account deletion.
+        if (!"account-deletion".equals(actor)) {
+            notifications.notify(user, null, NotificationType.WALLET, "GigCoins deducted",
+                amount + " GigCoin" + (amount == 1 ? "" : "s") + ": " + description + ". Balance: " + updated + ".",
+                "/top-up", null);
+        }
         return updated;
     }
 

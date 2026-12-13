@@ -29,7 +29,7 @@ class OrderNotificationMatrixTest {
     private final RiderDispatchNotifier dispatch = mock(RiderDispatchNotifier.class);
     private final MerchantOrderService service = new MerchantOrderService(orderRepo, mock(MerchantRepository.class), currentUser,
         settings, mock(DeliveryFeeCalculator.class), riders, mock(CodPolicy.class), mock(GigCoinLedgerService.class), userRepo,
-        mock(BlockService.class), notifications, dispatch);
+        mock(BlockService.class), notifications, mock(LowBalanceNotifier.class), dispatch);
 
     private final User owner = User.builder().id(5L).role(Role.USER).build();
     private final User client = User.builder().id(9L).role(Role.USER).build();

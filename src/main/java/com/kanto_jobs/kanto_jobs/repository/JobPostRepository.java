@@ -32,6 +32,17 @@ public interface JobPostRepository extends JpaRepository<JobPost, Long> {
 
     long countByStatus(JobStatus status);
 
+    /** Amounts of a service provider's bookings that have not been completed, cancelled or charged yet. */
+    @Query("SELECT j.amount FROM JobPost j WHERE j.sourceType = com.kanto_jobs.kanto_jobs.domain.GigSourceType.SERVICE " +
+           "AND j.targetProviderId = :providerId AND j.gigCoinCompletionProcessed = false " +
+           "AND j.status IN (com.kanto_jobs.kanto_jobs.domain.JobStatus.OPEN, com.kanto_jobs.kanto_jobs.domain.JobStatus.IN_PROGRESS)")
+    List<Double> findOpenServiceAmounts(@Param("providerId") Long providerId);
+
+    /** Direct gigster bookings that have not been completed, cancelled or charged yet. */
+    @Query("SELECT COUNT(j) FROM JobPost j WHERE j.targetGigsterId = :gigsterId AND j.gigCoinCompletionProcessed = false " +
+           "AND j.status IN (com.kanto_jobs.kanto_jobs.domain.JobStatus.OPEN, com.kanto_jobs.kanto_jobs.domain.JobStatus.IN_PROGRESS)")
+    long countOpenGigsterBookings(@Param("gigsterId") Long gigsterId);
+
     boolean existsByPosterIdAndStatusIn(Long posterId, java.util.Collection<JobStatus> statuses);
     long countBySourceType(GigSourceType sourceType);
 
