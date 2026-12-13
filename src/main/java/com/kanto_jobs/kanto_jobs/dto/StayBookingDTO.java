@@ -25,6 +25,11 @@ public class StayBookingDTO {
     private LocalDate checkOut;
     private Integer nights;
     private Double totalPrice;
+    private Double counterTotal;
+    /** OWNER or GUEST: who sent the pending counter; null when none. */
+    private String counterParty;
+    private Integer counterRound;
+    private Double originalTotal;
     private PaymentMethod paymentMethod;
     private String cancelReason;
     private Boolean cancelledByOwner;

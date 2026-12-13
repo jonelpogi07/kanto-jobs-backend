@@ -330,7 +330,9 @@ public class ChatNotificationService {
         };
         String link = "/messages/" + stayThreadId(booking.getId());
         // Status in the key: each notice follows a status change, so one booking's events never collide.
-        String eventKey = "stay:" + booking.getId() + ":" + status;
+        // A counter keeps the stay PENDING, so its round keeps each counter notice from deduping against the last.
+        String eventKey = "stay:" + booking.getId() + ":" + status
+            + (booking.getCounterParty() == null ? "" : ":c" + booking.getCounterRound());
         if (recipient != null) {
             notifications.notify(recipient, null, NotificationType.STAY, title, body, link, eventKey);
             return;

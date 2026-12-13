@@ -50,6 +50,8 @@ public class StayAutoCompleteStep {
         booking.setStatus(StayStatus.CANCELLED);
         booking.setCancelledBy(null);
         booking.setCancelReason("Host did not respond in time");
+        booking.setCounterTotal(null);
+        booking.setCounterParty(null);
         booking.setCancelledAt(ManilaTime.now());
         booking.setUpdatedAt(ManilaTime.now());
         bookingRepo.save(booking);

@@ -7,6 +7,7 @@ import com.kanto_jobs.kanto_jobs.domain.StayStatus;
 import com.kanto_jobs.kanto_jobs.domain.User;
 import com.kanto_jobs.kanto_jobs.dto.CancelStayRequest;
 import com.kanto_jobs.kanto_jobs.dto.CreateStayRequest;
+import com.kanto_jobs.kanto_jobs.dto.StayCounterRequest;
 import com.kanto_jobs.kanto_jobs.dto.StayBookingDTO;
 import com.kanto_jobs.kanto_jobs.mapper.StayMapper;
 import com.kanto_jobs.kanto_jobs.repository.StayBookingRepository;
@@ -80,6 +81,21 @@ public class StayController {
     @PostMapping("/{id}/decline")
     public StayBookingDTO decline(@PathVariable Long id, @RequestBody CancelStayRequest request) {
         lifecycleService.decline(currentUser.requireNonAdmin(), id, request.getReason());
+        return StayMapper.toDto(bookingRepo.findById(id).orElseThrow());
+    }
+
+    /** Either side sends a new total for this booking. Body: {totalPrice, note?, counterRound?}. */
+    @PostMapping("/{id}/counter")
+    public StayBookingDTO counter(@PathVariable Long id, @RequestBody StayCounterRequest request) {
+        lifecycleService.counter(currentUser.requireNonAdmin(), id, request.getTotalPrice(), request.getNote(),
+                request.getCounterRound());
+        return StayMapper.toDto(bookingRepo.findById(id).orElseThrow());
+    }
+
+    /** The receiver of the pending counter accepts it; the stay is confirmed at that total. Body optional: {counterRound?}. */
+    @PostMapping("/{id}/accept-counter")
+    public StayBookingDTO acceptCounter(@PathVariable Long id, @RequestBody(required = false) StayCounterRequest request) {
+        lifecycleService.acceptCounter(currentUser.requireNonAdmin(), id, request == null ? null : request.getCounterRound());
         return StayMapper.toDto(bookingRepo.findById(id).orElseThrow());
     }
 

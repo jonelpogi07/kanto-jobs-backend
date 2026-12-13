@@ -122,10 +122,14 @@ public class ApplicationController {
     @Transactional
     @PostMapping("/{id}/accept-offer")
     public ApplicationDTO acceptOffer(@PathVariable Long id, @RequestBody OfferActionRequest body) {
-        Negotiation n = lockNegotiation(id, body, true);
+        Negotiation n = lockNegotiation(id, body, true, false);
         Application a = n.application();
         a.closeOffer(OfferEntry.Status.ACCEPTED);
-        if (n.role() == OfferEntry.Party.POSTER) {
+        if (n.role() == OfferEntry.Party.POSTER && isGigsterBooking(n.job())) {
+            // A direct booking has no applicant pool to choose from: the booker taking the gigster's price hires them.
+            hire(a, n.job(), a.getQuoteAmount());
+            chatNotificationService.postCounterOfferAcceptedNotice(a);
+        } else if (n.role() == OfferEntry.Party.POSTER) {
             // Remember the budget the agreed price replaces: restored if this offer dies before the gigster accepts.
             a.setAgreedFromAmount(n.job().getAmount());
             a.setStatus(ApplicationStatus.OFFERED);
@@ -142,7 +146,7 @@ public class ApplicationController {
     @Transactional
     @PostMapping("/{id}/counter-offer")
     public ApplicationDTO counterOffer(@PathVariable Long id, @RequestBody OfferActionRequest body) {
-        Negotiation n = lockNegotiation(id, body, true);
+        Negotiation n = lockNegotiation(id, body, true, true);
         Application a = n.application();
         int round = a.getOfferRound() != null ? a.getOfferRound() : 0;
         if (round >= ApplicationMapper.MAX_OFFER_ROUNDS) {
@@ -165,7 +169,7 @@ public class ApplicationController {
     @Transactional
     @PostMapping("/{id}/withdraw-offer")
     public ApplicationDTO withdrawOffer(@PathVariable Long id, @RequestBody OfferActionRequest body) {
-        Negotiation n = lockNegotiation(id, body, false);
+        Negotiation n = lockNegotiation(id, body, false, false);
         if (!n.application().withdrawOffer()) {
             throw conflict("There is no earlier price to go back to. Withdraw the application instead.");
         }
@@ -180,7 +184,7 @@ public class ApplicationController {
      * that the caller may act (myTurn: they are the receiver; otherwise: they sent the pending price)
      * and that the offer they saw is still the one on the table.
      */
-    private Negotiation lockNegotiation(Long id, OfferActionRequest body, boolean myTurn) {
+    private Negotiation lockNegotiation(Long id, OfferActionRequest body, boolean myTurn, boolean allowSeed) {
         Application a = appRepo.findByIdForUpdate(id).orElseThrow(() ->
             new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
         OfferEntry.Party role;
@@ -194,8 +198,15 @@ public class ApplicationController {
             throw conflict("This gig is no longer available");
         }
         if (role == OfferEntry.Party.POSTER) requireScreeningUnlocked(job);
-        if (a.getStatus() != ApplicationStatus.PENDING && a.getStatus() != ApplicationStatus.SCREENING) {
+        boolean bookingOpen = a.getStatus() == ApplicationStatus.INVITED && isGigsterBooking(job);
+        if (a.getStatus() != ApplicationStatus.PENDING && a.getStatus() != ApplicationStatus.SCREENING && !bookingOpen) {
             throw conflict("This application is no longer open for negotiation");
+        }
+        // The gigster's first counter on a booking: the booker's price is the opening offer.
+        if (allowSeed && bookingOpen && role == OfferEntry.Party.APPLICANT
+                && a.activeOfferId() == null && a.getOfferStatus() == null && job.getAmount() != null) {
+            a.propose(OfferEntry.Party.POSTER, job.getAmount(), null);
+            if (body != null && body.offerId() == null) body = new OfferActionRequest(0, body.amount(), body.note());
         }
         OfferStatus s = a.getOfferStatus();
         if (s != OfferStatus.PENDING_POSTER && s != OfferStatus.PENDING_APPLICANT) {
@@ -209,6 +220,11 @@ public class ApplicationController {
             throw conflict("This offer has changed. Refresh to see the latest price.");
         }
         return new Negotiation(a, job, role);
+    }
+
+    /** Direct booking of one gigster from their profile (not a provider package, not an invited applicant). */
+    private static boolean isGigsterBooking(JobPost job) {
+        return job.getTargetGigsterId() != null && job.getSourceType() != GigSourceType.SERVICE;
     }
 
     private static double validOfferAmount(Double raw) {

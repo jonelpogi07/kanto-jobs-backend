@@ -91,4 +91,30 @@ class StayControllerTest {
 
         verifyNoInteractions(bookingRepo);
     }
+
+    @Test
+    void counterAndAcceptCounterDelegateAndReturnTheBooking() {
+        StayBooking booking = stay(1L, owner, guest, StayStatus.PENDING);
+        booking.setCounterTotal(90.0);
+        booking.setCounterParty(com.kanto_jobs.kanto_jobs.domain.StayCounterParty.OWNER);
+        booking.setCounterRound(1);
+        booking.setOriginalTotal(100.0);
+        when(currentUser.requireNonAdmin()).thenReturn(owner);
+        when(bookingRepo.findById(1L)).thenReturn(Optional.of(booking));
+        var req = new com.kanto_jobs.kanto_jobs.dto.StayCounterRequest();
+        req.setTotalPrice(90.0);
+        req.setNote("Weekday");
+
+        StayBookingDTO dto = controller.counter(1L, req);
+
+        verify(lifecycle).counter(owner, 1L, 90.0, "Weekday", null);
+        assertEquals(90.0, dto.getCounterTotal());
+        assertEquals("OWNER", dto.getCounterParty());
+        assertEquals(1, dto.getCounterRound());
+        assertEquals(100.0, dto.getOriginalTotal());
+
+        when(currentUser.requireNonAdmin()).thenReturn(guest);
+        controller.acceptCounter(1L, null);
+        verify(lifecycle).acceptCounter(guest, 1L, null);
+    }
 }

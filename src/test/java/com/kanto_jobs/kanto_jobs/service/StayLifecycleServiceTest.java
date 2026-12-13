@@ -454,4 +454,147 @@ class StayLifecycleServiceTest {
         booking.setCancelledBy(owner);
         assertEquals("OWNER", com.kanto_jobs.kanto_jobs.mapper.StayMapper.cancelledBy(booking));
     }
+
+    // ---- counter offers ----
+
+    private void pending() {
+        booking.setStatus(StayStatus.PENDING);
+        booking.setTotalPrice(1000.0);
+        booking.setOriginalTotal(1000.0);
+    }
+
+    @Test
+    void ownerCountersGuestAcceptsAndStayConfirmsAtTheCounterTotal() {
+        pending();
+        service.counter(owner, 12L, 900.0, "Weekday rate", null);
+        assertEquals(StayStatus.PENDING, booking.getStatus());
+        assertEquals(900.0, booking.getCounterTotal());
+        assertEquals(StayCounterParty.OWNER, booking.getCounterParty());
+        assertEquals(1, booking.getCounterRound());
+        assertEquals(1000.0, booking.getOriginalTotal());
+        verify(chat).postStayNotice(eq(booking), contains("900"), eq(guest));
+
+        service.acceptCounter(guest, 12L, 1);
+
+        assertEquals(StayStatus.CONFIRMED, booking.getStatus());
+        assertEquals(900.0, booking.getTotalPrice());
+        assertNull(booking.getCounterTotal());
+        assertNull(booking.getCounterParty());
+        assertEquals(1000.0, booking.getOriginalTotal());
+    }
+
+    @Test
+    void guestCountersBackAndOwnerConfirmAcceptsIt() {
+        pending();
+        service.counter(owner, 12L, 900.0, null, null);
+        service.counter(guest, 12L, 950.0, null, 1);
+        assertEquals(StayCounterParty.GUEST, booking.getCounterParty());
+        assertEquals(2, booking.getCounterRound());
+
+        service.confirm(owner, 12L);
+
+        assertEquals(StayStatus.CONFIRMED, booking.getStatus());
+        assertEquals(950.0, booking.getTotalPrice());
+        assertNull(booking.getCounterParty());
+    }
+
+    @Test
+    void ownerCannotConfirmOrCounterWhileTheirOwnCounterIsPending() {
+        pending();
+        service.counter(owner, 12L, 900.0, null, null);
+        assertStatus(HttpStatus.CONFLICT, () -> service.confirm(owner, 12L));
+        assertStatus(HttpStatus.CONFLICT, () -> service.counter(owner, 12L, 800.0, null, null));
+        assertStatus(HttpStatus.CONFLICT, () -> service.acceptCounter(owner, 12L, null));
+    }
+
+    @Test
+    void guestCannotCounterOrAcceptWithoutAnOwnerCounter() {
+        pending();
+        assertStatus(HttpStatus.CONFLICT, () -> service.counter(guest, 12L, 900.0, null, null));
+        assertStatus(HttpStatus.CONFLICT, () -> service.acceptCounter(guest, 12L, null));
+    }
+
+    @Test
+    void nonParticipantIsForbidden() {
+        pending();
+        assertStatus(HttpStatus.FORBIDDEN, () -> service.counter(stranger, 12L, 900.0, null, null));
+        assertStatus(HttpStatus.FORBIDDEN, () -> service.acceptCounter(stranger, 12L, null));
+    }
+
+    @Test
+    void staleCounterRoundIsRejected() {
+        pending();
+        service.counter(owner, 12L, 900.0, null, null);
+        assertStatus(HttpStatus.CONFLICT, () -> service.acceptCounter(guest, 12L, 0));
+        assertStatus(HttpStatus.CONFLICT, () -> service.counter(guest, 12L, 950.0, null, 0));
+        assertEquals(StayStatus.PENDING, booking.getStatus());
+    }
+
+    @Test
+    void counterStopsAtTheRoundCap() {
+        pending();
+        booking.setCounterRound(com.kanto_jobs.kanto_jobs.mapper.ApplicationMapper.MAX_OFFER_ROUNDS);
+        booking.setCounterParty(StayCounterParty.GUEST);
+        booking.setCounterTotal(800.0);
+        assertStatus(HttpStatus.CONFLICT, () -> service.counter(owner, 12L, 900.0, null, null));
+    }
+
+    @Test
+    void counterOnNonPendingStayIsRejected() {
+        for (StayStatus s : List.of(StayStatus.CONFIRMED, StayStatus.CANCELLED, StayStatus.CHECKED_IN)) {
+            booking.setStatus(s);
+            assertStatus(HttpStatus.CONFLICT, () -> service.counter(owner, 12L, 900.0, null, null));
+        }
+    }
+
+    @Test
+    void counterAtThePriceOnTheTableOrOutOfRangeIsABadRequest() {
+        pending();
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.counter(owner, 12L, 1000.0, null, null));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.counter(owner, 12L, 0.0, null, null));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.counter(owner, 12L, 2_000_000.0, null, null));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.counter(owner, 12L, null, null, null));
+        service.counter(owner, 12L, 900.0, null, null);
+        // guest countering back at the owner's own price is the same as accepting
+        assertStatus(HttpStatus.BAD_REQUEST, () -> service.counter(guest, 12L, 900.0, null, 1));
+    }
+
+    @Test
+    void declineAndGuestCancelClearTheCounter() {
+        pending();
+        service.counter(owner, 12L, 900.0, null, null);
+        service.decline(owner, 12L, "Full");
+        assertEquals(StayStatus.CANCELLED, booking.getStatus());
+        assertNull(booking.getCounterTotal());
+        assertNull(booking.getCounterParty());
+
+        pending();
+        booking.setCancelledAt(null);
+        service.counter(owner, 12L, 900.0, null, null);
+        service.cancel(guest, 12L, null);
+        assertEquals(StayStatus.CANCELLED, booking.getStatus());
+        assertNull(booking.getCounterParty());
+    }
+
+    @Test
+    void aCounteredPendingStayStillExpiresAndClearsTheCounter() {
+        pending();
+        service.counter(owner, 12L, 900.0, null, null);
+
+        assertTrue(step.expirePending(12L));
+
+        assertEquals(StayStatus.CANCELLED, booking.getStatus());
+        assertNull(booking.getCounterTotal());
+        assertNull(booking.getCounterParty());
+    }
+
+    @Test
+    void counterNeverTouchesTheRoomListingPrice() {
+        pending();
+        RoomType room = RoomType.builder().id(1L).pricePerNight(500.0).build();
+        booking.setRoomType(room);
+        service.counter(owner, 12L, 900.0, null, null);
+        service.acceptCounter(guest, 12L, null);
+        assertEquals(500.0, room.getPricePerNight());
+    }
 }

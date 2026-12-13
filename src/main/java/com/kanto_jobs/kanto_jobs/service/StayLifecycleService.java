@@ -2,6 +2,7 @@ package com.kanto_jobs.kanto_jobs.service;
 
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.mapper.ApplicationMapper;
 import com.kanto_jobs.kanto_jobs.repository.StayBookingRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -71,10 +72,98 @@ public class StayLifecycleService {
         StayBooking booking = locked(bookingId);
         requireOwner(booking, owner);
         requirePending(booking, "Only a pending request can be confirmed");
+        if (booking.getCounterParty() == StayCounterParty.OWNER) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Waiting for the guest to reply to your price");
+        }
+        applyPendingCounter(booking);
         booking.setStatus(StayStatus.CONFIRMED);
         booking.setUpdatedAt(ManilaTime.now());
         bookingRepo.save(booking);
         chatNotifications.postStayNotice(booking, "The property confirmed your stay.", booking.getGuest());
+    }
+
+    /**
+     * The side that did not send the pending counter agrees to it: the stay is confirmed at the counter total.
+     * The price applies to this booking only; the room's listing price is never touched.
+     */
+    @Transactional
+    public void acceptCounter(User user, Long bookingId, Integer seenRound) {
+        StayBooking booking = locked(bookingId);
+        StayCounterParty role = roleOf(booking, user);
+        requirePending(booking, "This request is no longer open for negotiation");
+        if (booking.getCounterParty() == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "There is no price waiting for a reply");
+        }
+        if (booking.getCounterParty() == role) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Waiting for the other side to reply to your price");
+        }
+        requireCurrent(booking, seenRound);
+        applyPendingCounter(booking);
+        booking.setStatus(StayStatus.CONFIRMED);
+        booking.setUpdatedAt(ManilaTime.now());
+        bookingRepo.save(booking);
+        StayBooking b = booking;
+        chatNotifications.postStayNotice(b, "The price of " + b.getTotalPrice() + " was agreed and the stay is confirmed.",
+                role == StayCounterParty.OWNER ? b.getGuest() : b.getProperty().getOwner());
+    }
+
+    /**
+     * Sends a new total for this one booking. The owner opens (PENDING, no counter) or answers the guest's counter;
+     * the guest only answers the owner's counter. Capped at MAX_OFFER_ROUNDS counters.
+     */
+    @Transactional
+    public void counter(User user, Long bookingId, Double totalPrice, String note, Integer seenRound) {
+        StayBooking booking = locked(bookingId);
+        StayCounterParty role = roleOf(booking, user);
+        requirePending(booking, "This request is no longer open for negotiation");
+        StayCounterParty pendingFrom = booking.getCounterParty();
+        boolean myTurn = role == StayCounterParty.OWNER ? pendingFrom != StayCounterParty.OWNER : pendingFrom == StayCounterParty.OWNER;
+        if (!myTurn) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, pendingFrom == role
+                    ? "Waiting for the other side to reply to your price" : "Wait for the host to reply first");
+        }
+        requireCurrent(booking, seenRound);
+        if (booking.getCounterRound() >= ApplicationMapper.MAX_OFFER_ROUNDS) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Counteroffer limit reached. Accept or decline the current price.");
+        }
+        if (totalPrice == null || !Double.isFinite(totalPrice) || totalPrice < 1 || totalPrice > 1_000_000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Offer must be between 1 and 1,000,000");
+        }
+        double amount = Math.round(totalPrice * 100) / 100.0;
+        double onTable = booking.getCounterTotal() != null ? booking.getCounterTotal() : booking.getTotalPrice();
+        if (amount == onTable) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That is already the price on the table. Accept it instead.");
+        }
+        String trimmed = note == null || note.isBlank() ? null : note.trim();
+        if (trimmed != null && trimmed.length() > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Note must be 500 characters or fewer");
+        }
+        booking.setCounterTotal(amount);
+        booking.setCounterParty(role);
+        booking.setCounterRound(booking.getCounterRound() + 1);
+        booking.setUpdatedAt(ManilaTime.now());
+        bookingRepo.save(booking);
+        chatNotifications.postStayNotice(booking, "Counter offer: " + amount + " for the stay"
+                + (trimmed == null ? "." : ". " + trimmed),
+                role == StayCounterParty.OWNER ? booking.getGuest() : booking.getProperty().getOwner());
+    }
+
+    private void applyPendingCounter(StayBooking booking) {
+        if (booking.getCounterTotal() != null) booking.setTotalPrice(booking.getCounterTotal());
+        booking.setCounterTotal(null);
+        booking.setCounterParty(null);
+    }
+
+    private static StayCounterParty roleOf(StayBooking booking, User user) {
+        if (booking.getProperty().getOwner().getId().equals(user.getId())) return StayCounterParty.OWNER;
+        if (booking.getGuest().getId().equals(user.getId())) return StayCounterParty.GUEST;
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the guest or the property owner can negotiate");
+    }
+
+    private static void requireCurrent(StayBooking booking, Integer seenRound) {
+        if (seenRound != null && !seenRound.equals(booking.getCounterRound())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This offer has changed. Refresh to see the latest price.");
+        }
     }
 
     /** The owner turns down a pending request. A reason is required and the property is not penalised. */
@@ -182,6 +271,8 @@ public class StayLifecycleService {
         booking.setCancelledBy(cancelledBy);
         booking.setCancelledAt(ManilaTime.now());
         booking.setCancelReason(reason);
+        booking.setCounterTotal(null);
+        booking.setCounterParty(null);
         booking.setUpdatedAt(ManilaTime.now());
         bookingRepo.save(booking);
     }

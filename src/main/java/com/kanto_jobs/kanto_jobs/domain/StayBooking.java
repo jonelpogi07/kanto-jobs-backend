@@ -40,6 +40,16 @@ public class StayBooking {
     private PaymentMethod paymentMethod;
     @Column(nullable = false)
     private Double totalPrice;
+    /** Total the guest asked for before any counter; never changes. */
+    private Double originalTotal;
+    /** Pending counter total (null when none). Applies to this booking only, never to the room price. */
+    private Double counterTotal;
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private StayCounterParty counterParty;
+    @Column(nullable = false)
+    @Builder.Default
+    private Integer counterRound = 0;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private StayStatus status;

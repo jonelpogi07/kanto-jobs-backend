@@ -67,6 +67,7 @@ public class StayBookingService {
                 .checkIn(req.getCheckIn()).checkOut(req.getCheckOut())
                 .paymentMethod(req.getPaymentMethod())
                 .totalPrice(room.getPricePerNight() * nights * req.getQuantity())
+                .originalTotal(room.getPricePerNight() * nights * req.getQuantity())
                 .status(StayStatus.PENDING)
                 .build());
         chatNotifications.postStayNotice(booking, fullName(guest) + " requested " + room.getName() + " \u00D7"

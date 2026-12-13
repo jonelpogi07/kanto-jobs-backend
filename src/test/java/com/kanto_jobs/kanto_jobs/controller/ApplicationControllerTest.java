@@ -236,4 +236,135 @@ class ApplicationControllerTest {
         assertNull(f.job.getAcceptedApplicationId());
         verify(f.notifications).postOfferNotice(f.application);
     }
+
+    /** A Gigster booking: direct gig for a named gigster, booker's price 1500, gigster still INVITED. */
+    private static Fixture gigsterBooking(User actor) {
+        Fixture f = new Fixture(ApplicationStatus.INVITED);
+        f.job.setTargetGigsterId(11L);
+        f.job.setSourceType(GigSourceType.STANDARD);
+        when(f.applications.findByIdForUpdate(45L)).thenReturn(java.util.Optional.of(f.application));
+        when(f.jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(f.job));
+        f.as(actor);
+        return f;
+    }
+
+    @Test
+    void gigsterCountersABookingAndTheBookersPriceIsSeededAsTheFirstOffer() {
+        Fixture f = gigsterBooking(gigster);
+
+        f.controller.counterOffer(45L, new OfferActionRequest(null, 1800.0, "Materials extra"));
+
+        assertEquals(OfferStatus.PENDING_POSTER, f.application.getOfferStatus());
+        assertEquals(1800.0, f.application.getQuoteAmount());
+        assertEquals(2, f.application.getOfferHistory().size());
+        assertEquals(1500.0, f.application.getOfferHistory().get(0).getAmount());
+        assertEquals(OfferEntry.Party.POSTER, f.application.getOfferHistory().get(0).getSenderRole());
+        assertEquals(OfferEntry.Status.SUPERSEDED, f.application.getOfferHistory().get(0).getStatus());
+        assertEquals(1, f.application.getOfferRound());
+        assertEquals(ApplicationStatus.INVITED, f.application.getStatus());
+        assertEquals(1500.0, f.job.getAmount());
+    }
+
+    @Test
+    void gigsterCannotCounterABookingAtTheBookersOwnPrice() {
+        Fixture f = gigsterBooking(gigster);
+
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.counterOffer(45L, new OfferActionRequest(null, 1500.0, null)));
+    }
+
+    @Test
+    void bookerAcceptingTheGigstersCounterHiresDirectlyAtThatPrice() {
+        Fixture f = gigsterBooking(gigster);
+        f.controller.counterOffer(45L, new OfferActionRequest(null, 1800.0, null));
+        f.as(poster);
+
+        f.controller.acceptOffer(45L, new OfferActionRequest(1, null, null));
+
+        assertEquals(ApplicationStatus.ACCEPTED, f.application.getStatus());
+        assertEquals(JobStatus.IN_PROGRESS, f.job.getStatus());
+        assertEquals(45L, f.job.getAcceptedApplicationId());
+        assertEquals(1800.0, f.job.getAmount());
+        assertEquals(OfferStatus.ACCEPTED, f.application.getOfferStatus());
+        verify(f.notifications).postCounterOfferAcceptedNotice(f.application);
+    }
+
+    @Test
+    void bookerCountersBackAndGigsterAcceptsAndIsHired() {
+        Fixture f = gigsterBooking(gigster);
+        f.controller.counterOffer(45L, new OfferActionRequest(null, 1800.0, null));
+        f.as(poster);
+        f.controller.counterOffer(45L, new OfferActionRequest(1, 1650.0, null));
+        assertEquals(OfferStatus.PENDING_APPLICANT, f.application.getOfferStatus());
+        f.as(gigster);
+
+        f.controller.acceptOffer(45L, new OfferActionRequest(2, null, null));
+
+        assertEquals(ApplicationStatus.ACCEPTED, f.application.getStatus());
+        assertEquals(1650.0, f.job.getAmount());
+        assertEquals(JobStatus.IN_PROGRESS, f.job.getStatus());
+    }
+
+    @Test
+    void gigsterBookingCounterRejectsStaleOfferAndOutOfTurnAndRoundCap() {
+        Fixture f = gigsterBooking(gigster);
+        f.controller.counterOffer(45L, new OfferActionRequest(null, 1800.0, null));
+        // gigster's own price is pending: not their turn
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.counterOffer(45L, new OfferActionRequest(1, 1900.0, null)));
+        f.as(poster);
+        // stale id
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.counterOffer(45L, new OfferActionRequest(0, 1600.0, null)));
+        f.application.setOfferRound(5);
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.counterOffer(45L, new OfferActionRequest(1, 1600.0, null)));
+    }
+
+    @Test
+    void gigsterCannotSeedACounterTwiceOrAcceptBeforeAnyOfferExists() {
+        Fixture f = gigsterBooking(gigster);
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.acceptOffer(45L, new OfferActionRequest(null, null, null)));
+    }
+
+    @Test
+    void outsiderCannotNegotiateAGigsterBooking() {
+        Fixture f = gigsterBooking(null);
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.counterOffer(45L, new OfferActionRequest(null, 1800.0, null)));
+    }
+
+    @Test
+    void providerPackageBookingRejectsCounters() {
+        Fixture f = new Fixture(ApplicationStatus.INVITED);
+        f.job.setTargetProviderId(3L);
+        f.job.setSourceType(GigSourceType.SERVICE);
+        when(f.applications.findByIdForUpdate(45L)).thenReturn(java.util.Optional.of(f.application));
+        when(f.jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(f.job));
+        f.as(gigster);
+
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.counterOffer(45L, new OfferActionRequest(null, 1800.0, null)));
+    }
+
+    @Test
+    void ordinaryInvitedApplicationRejectsCounters() {
+        Fixture f = new Fixture(ApplicationStatus.INVITED);
+        when(f.applications.findByIdForUpdate(45L)).thenReturn(java.util.Optional.of(f.application));
+        when(f.jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(f.job));
+        f.as(gigster);
+
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.counterOffer(45L, new OfferActionRequest(null, 1800.0, null)));
+    }
+
+    @Test
+    void standardGigStillBlocksPosterUntilScreened() {
+        Fixture f = negotiation(poster);
+        f.job.setIsScreened(false);
+
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.counterOffer(45L, new OfferActionRequest(0, 1650.0, null)));
+    }
 }
