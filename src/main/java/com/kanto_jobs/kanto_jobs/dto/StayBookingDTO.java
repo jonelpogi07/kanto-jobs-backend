@@ -30,6 +30,7 @@ public class StayBookingDTO {
     private String counterParty;
     private Integer counterRound;
     private Double originalTotal;
+    private Boolean negotiable;
     private PaymentMethod paymentMethod;
     private String cancelReason;
     private Boolean cancelledByOwner;

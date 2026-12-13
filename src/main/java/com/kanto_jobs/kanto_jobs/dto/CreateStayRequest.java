@@ -17,4 +17,6 @@ public class CreateStayRequest {
     @NotNull private Integer quantity;
     @NotNull private Integer guests;
     @NotNull private PaymentMethod paymentMethod;
+    /** null = false. */
+    private Boolean negotiable;
 }

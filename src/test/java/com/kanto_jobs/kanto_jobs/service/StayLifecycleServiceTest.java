@@ -461,6 +461,14 @@ class StayLifecycleServiceTest {
         booking.setStatus(StayStatus.PENDING);
         booking.setTotalPrice(1000.0);
         booking.setOriginalTotal(1000.0);
+        booking.setNegotiable(true);
+    }
+
+    @Test
+    void counterOnFixedPriceBookingIsRejected() {
+        pending();
+        booking.setNegotiable(false);
+        assertStatus(HttpStatus.CONFLICT, () -> service.counter(owner, 12L, 900.0, null, null));
     }
 
     @Test

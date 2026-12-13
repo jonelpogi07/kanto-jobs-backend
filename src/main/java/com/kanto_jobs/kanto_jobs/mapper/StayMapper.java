@@ -45,6 +45,7 @@ public final class StayMapper {
                 .counterTotal(b.getCounterTotal())
                 .counterParty(b.getCounterParty() == null ? null : b.getCounterParty().name())
                 .counterRound(b.getCounterRound() == null ? 0 : b.getCounterRound())
+                .negotiable(b.isNegotiable())
                 .originalTotal(b.getOriginalTotal() != null ? b.getOriginalTotal() : b.getTotalPrice())
                 .paymentMethod(b.getPaymentMethod())
                 .cancelReason(b.getCancelReason())

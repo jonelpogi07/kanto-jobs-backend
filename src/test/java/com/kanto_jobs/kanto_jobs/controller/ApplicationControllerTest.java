@@ -242,10 +242,19 @@ class ApplicationControllerTest {
         Fixture f = new Fixture(ApplicationStatus.INVITED);
         f.job.setTargetGigsterId(11L);
         f.job.setSourceType(GigSourceType.STANDARD);
+        f.job.setIsNegotiable(true);
         when(f.applications.findByIdForUpdate(45L)).thenReturn(java.util.Optional.of(f.application));
         when(f.jobs.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(f.job));
         f.as(actor);
         return f;
+    }
+
+    @Test
+    void gigsterCannotCounterAFixedPriceBooking() {
+        Fixture f = gigsterBooking(gigster);
+        f.job.setIsNegotiable(false);
+        assertThrows(ResponseStatusException.class,
+            () -> f.controller.counterOffer(45L, new OfferActionRequest(null, 1800.0, null)));
     }
 
     @Test

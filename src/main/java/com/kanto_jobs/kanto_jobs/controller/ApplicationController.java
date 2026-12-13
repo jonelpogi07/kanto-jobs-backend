@@ -148,6 +148,9 @@ public class ApplicationController {
     public ApplicationDTO counterOffer(@PathVariable Long id, @RequestBody OfferActionRequest body) {
         Negotiation n = lockNegotiation(id, body, true, true);
         Application a = n.application();
+        if (isGigsterBooking(n.job()) && !Boolean.TRUE.equals(n.job().getIsNegotiable())) {
+            throw conflict("This booking is at a fixed price.");
+        }
         int round = a.getOfferRound() != null ? a.getOfferRound() : 0;
         if (round >= ApplicationMapper.MAX_OFFER_ROUNDS) {
             throw conflict("Counteroffer limit reached. Accept or decline the current price.");

@@ -66,6 +66,7 @@ public class StayBookingService {
                 .quantity(req.getQuantity()).guests(req.getGuests())
                 .checkIn(req.getCheckIn()).checkOut(req.getCheckOut())
                 .paymentMethod(req.getPaymentMethod())
+                .negotiable(Boolean.TRUE.equals(req.getNegotiable()))
                 .totalPrice(room.getPricePerNight() * nights * req.getQuantity())
                 .originalTotal(room.getPricePerNight() * nights * req.getQuantity())
                 .status(StayStatus.PENDING)

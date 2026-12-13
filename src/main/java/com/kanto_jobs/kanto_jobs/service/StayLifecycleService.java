@@ -116,6 +116,7 @@ public class StayLifecycleService {
         StayBooking booking = locked(bookingId);
         StayCounterParty role = roleOf(booking, user);
         requirePending(booking, "This request is no longer open for negotiation");
+        if (!booking.isNegotiable()) throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking is at a fixed price.");
         StayCounterParty pendingFrom = booking.getCounterParty();
         boolean myTurn = role == StayCounterParty.OWNER ? pendingFrom != StayCounterParty.OWNER : pendingFrom == StayCounterParty.OWNER;
         if (!myTurn) {

@@ -42,6 +42,10 @@ public class StayBooking {
     private Double totalPrice;
     /** Total the guest asked for before any counter; never changes. */
     private Double originalTotal;
+    /** Guest opted in to price negotiation; false means counters are rejected. */
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean negotiable = false;
     /** Pending counter total (null when none). Applies to this booking only, never to the room price. */
     private Double counterTotal;
     @Enumerated(EnumType.STRING)
