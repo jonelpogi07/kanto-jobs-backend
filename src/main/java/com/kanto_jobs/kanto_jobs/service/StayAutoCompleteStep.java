@@ -72,8 +72,8 @@ public class StayAutoCompleteStep {
     }
 
     private void chargeCompletion(StayBooking booking) {
-        int fee = booking.getProperty().getCompletionGigCoinsDeduction() == null
-                ? 0 : booking.getProperty().getCompletionGigCoinsDeduction();
+        int percent = booking.getProperty().getCompletionFeePercent() == null ? 10 : booking.getProperty().getCompletionFeePercent();
+        int fee = booking.getTotalPrice() == null ? 0 : (int) Math.ceil(booking.getTotalPrice() * percent / 100.0);
         if (fee <= 0) return;
         User owner = userRepo.findByIdForUpdate(booking.getProperty().getOwner().getId()).orElse(null);
         if (owner == null) return;

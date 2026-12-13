@@ -61,6 +61,9 @@ public class ServiceProvider {
     @Column(name = "completion_gig_coins_deduction", nullable = false, columnDefinition = "integer default 0")
     @Builder.Default
     private Integer completionGigCoinsDeduction = 0;
+    /** Percent commission on the job amount; null means the default 10. */
+    @Column(name = "completion_fee_percent")
+    private Integer completionFeePercent;
     @Column(name = "gig_post_cost", columnDefinition = "integer")
     private Integer gigPostCost;
     @Builder.Default

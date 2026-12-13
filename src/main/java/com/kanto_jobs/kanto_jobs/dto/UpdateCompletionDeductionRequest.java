@@ -9,7 +9,7 @@ import lombok.Setter;
 public class UpdateCompletionDeductionRequest {
     @Min(0) @Max(1000)
     private Integer completionGigCoinsDeduction;
-    /** Merchants only: percent of the item total charged on delivery. */
+    /** Percent commission: merchant item total, service job amount, or final stay total. */
     @Min(0) @Max(100)
     private Integer completionFeePercent;
 }

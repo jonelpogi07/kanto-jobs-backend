@@ -103,6 +103,7 @@ public class AdminController {
             if (request.getRiderConfirmMinutes() != null) settings.setRiderConfirmMinutes(request.getRiderConfirmMinutes());
             if (request.getRiderStaleHours() != null) settings.setRiderStaleHours(request.getRiderStaleHours());
             if (request.getRidersEnabled() != null) settings.setRidersEnabled(request.getRidersEnabled());
+            if (request.getGigsterBookingFee() != null) settings.setGigsterBookingFee(request.getGigsterBookingFee());
             if (request.getGcashQrUrl() != null) settings.setGcashQrUrl(request.getGcashQrUrl());
             if (request.getDisplayQrUrl() != null) settings.setDisplayQrUrl(request.getDisplayQrUrl());
             if (request.getGcashAccountName() != null) settings.setGcashAccountName(request.getGcashAccountName());
@@ -133,8 +134,11 @@ public class AdminController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateCompletionDeductionRequest request) {
         ServiceProvider provider = serviceProviderRepo.findById(id).orElseThrow();
-        provider.setCompletionGigCoinsDeduction(request.getCompletionGigCoinsDeduction());
+        if (request.getCompletionGigCoinsDeduction() != null) provider.setCompletionGigCoinsDeduction(request.getCompletionGigCoinsDeduction());
+        if (request.getCompletionFeePercent() != null) provider.setCompletionFeePercent(request.getCompletionFeePercent());
         provider.setUpdatedAt(ManilaTime.now());
+        adminAuditService.record("SET_PROVIDER_DEDUCTION", "SERVICE_PROVIDER", id,
+            "deduction=" + request.getCompletionGigCoinsDeduction() + " percent=" + request.getCompletionFeePercent());
         return toAdminServiceProviderDto(serviceProviderRepo.save(provider), false);
     }
 
@@ -332,6 +336,7 @@ public class AdminController {
             .riderConfirmMinutes(settings.getRiderConfirmMinutes())
             .riderStaleHours(settings.getRiderStaleHours())
             .ridersEnabled(Boolean.TRUE.equals(settings.getRidersEnabled()))
+            .gigsterBookingFee(settings.getGigsterBookingFee())
             .gcashQrUrl(settings.getGcashQrUrl())
             .displayQrUrl(settings.getDisplayQrUrl())
             .gcashAccountName(settings.getGcashAccountName())
@@ -407,6 +412,7 @@ public class AdminController {
             .createdAt(provider.getCreatedAt())
             .catalogItems(items)
             .completionGigCoinsDeduction(provider.getCompletionGigCoinsDeduction())
+            .completionFeePercent(provider.getCompletionFeePercent())
             .gigCoinsBalance(owner.getGigCoins() != null ? owner.getGigCoins() : 0)
             .gigPostCost(provider.getGigPostCost())
             .build();

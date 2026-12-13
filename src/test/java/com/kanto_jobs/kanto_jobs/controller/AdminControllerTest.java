@@ -109,6 +109,37 @@ class AdminControllerTest {
     }
 
     @Test
+    void providerPercentIsSavedWithoutClearingTheFlatField() {
+        ServiceProviderRepository providers = mock(ServiceProviderRepository.class);
+        ServiceProvider provider = ServiceProvider.builder().id(7L)
+            .owner(User.builder().id(13L).email("p@example.com").firstName("Sam").lastName("Lee").build())
+            .name("Sam's Cleaning").category(ServiceCategory.CLEANING).barangay("Bamban").city("Tarlac")
+            .completionGigCoinsDeduction(4).build();
+        when(providers.findById(7L)).thenReturn(Optional.of(provider));
+        when(providers.save(provider)).thenReturn(provider);
+        AdminController controller = controller(mock(MerchantRepository.class),
+            mock(MerchantProductRepository.class), providers, mock(ServicePackageRepository.class));
+        var request = new com.kanto_jobs.kanto_jobs.dto.UpdateCompletionDeductionRequest();
+        request.setCompletionFeePercent(12);
+
+        AdminCatalogPartnerDTO dto = controller.updateServiceProviderCompletionDeduction(7L, request);
+
+        assertEquals(12, dto.getCompletionFeePercent());
+        assertEquals(4, dto.getCompletionGigCoinsDeduction());
+    }
+
+    @Test
+    void settingsPatchSavesGigsterBookingFee() {
+        SystemSettingsService service = realSettingsService();
+        AdminController controller = controller(mock(MerchantRepository.class), mock(MerchantProductRepository.class),
+            mock(ServiceProviderRepository.class), mock(ServicePackageRepository.class), service);
+        assertEquals(25, service.getOrCreate().getGigsterBookingFee());
+        var request = new com.kanto_jobs.kanto_jobs.dto.UpdateSystemSettingsRequest();
+        request.setGigsterBookingFee(40);
+        assertEquals(40, controller.updateSettings(request).getGigsterBookingFee());
+    }
+
+    @Test
     void qrUrlsMustBeOurUploads() {
         SystemSettingsService service = realSettingsService();
         AdminController controller = controller(mock(MerchantRepository.class), mock(MerchantProductRepository.class),

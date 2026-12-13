@@ -19,9 +19,12 @@ public class JobCompletionService {
     private final MerchantRepository merchantRepo;
     private final ServiceProviderRepository serviceProviderRepo;
     private final GigCoinLedgerService gigCoinLedgerService;
+    private final SystemSettingsService settingsService;
 
     public JobCompletionService(JobPostRepository jobRepo, UserRepository userRepo, MerchantRepository merchantRepo,
-                                ServiceProviderRepository serviceProviderRepo, GigCoinLedgerService gigCoinLedgerService) {
+                                ServiceProviderRepository serviceProviderRepo, GigCoinLedgerService gigCoinLedgerService,
+                                SystemSettingsService settingsService) {
+        this.settingsService = settingsService;
         this.jobRepo = jobRepo;
         this.userRepo = userRepo;
         this.merchantRepo = merchantRepo;
@@ -108,8 +111,8 @@ public class JobCompletionService {
                 ? serviceProviderRepo.findByIdForUpdate(job.getTargetProviderId()).orElse(null)
                 : null;
             if (provider != null) {
-                int deduction = provider.getCompletionGigCoinsDeduction() == null
-                    ? 0 : provider.getCompletionGigCoinsDeduction();
+                int percent = provider.getCompletionFeePercent() == null ? 10 : provider.getCompletionFeePercent();
+                int deduction = job.getAmount() == null ? 0 : (int) Math.ceil(job.getAmount() * percent / 100.0);
                 if (deduction > 0) {
                     User owner = userRepo.findByIdForUpdate(provider.getOwner().getId()).orElse(null);
                     if (owner != null) {
@@ -130,6 +133,23 @@ public class JobCompletionService {
                                 owner.getId(), provider.getId(), available, deduction, job.getId());
                         }
                     }
+                }
+            }
+        } else if (job.getTargetGigsterId() != null) {
+            // Direct gigster booking: the hired gigster pays a flat fee, the booker pays nothing.
+            int fee = settingsService.getOrCreate().getGigsterBookingFee();
+            User gigster = fee > 0 ? userRepo.findByIdForUpdate(job.getTargetGigsterId()).orElse(null) : null;
+            if (gigster != null) {
+                int available = gigster.getGigCoins() == null ? 0 : gigster.getGigCoins();
+                int charge = Math.min(fee, available);
+                if (charge > 0) {
+                    gigCoinLedgerService.debitUser(gigster, charge, TransactionType.COMPLETION_DEDUCTION_GIGSTER_BOOKING,
+                        "Booking fee for gig #" + job.getId() + (charge < fee ? " (partial - insufficient balance)" : ""),
+                        job, "system");
+                }
+                if (charge < fee) {
+                    log.warn("Gigster {} had insufficient GigCoins ({}) for booking fee of {} on gig {}",
+                        gigster.getId(), available, fee, job.getId());
                 }
             }
         }

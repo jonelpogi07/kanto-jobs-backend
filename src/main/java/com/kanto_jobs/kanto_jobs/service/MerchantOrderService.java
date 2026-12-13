@@ -342,8 +342,9 @@ public class MerchantOrderService {
     public Page<MerchantOrderDTO> merchantOrders(int page, int size) {
         User owner = currentUser.requireNonAdmin();
         Merchant m = merchantRepo.findByOwnerId(owner.getId()).orElse(null);
-        if (m == null) return Page.empty();
-        return orderRepo.findByMerchantIdOrderByCreatedAtDesc(m.getId(), PageRequest.of(page, Math.min(size, 50)))
+        PageRequest paging = PageRequest.of(page, Math.min(size, 50));
+        if (m == null) return Page.empty(paging); // unpaged Page.empty() cannot be serialized (500)
+        return orderRepo.findByMerchantIdOrderByCreatedAtDesc(m.getId(), paging)
             .map(o -> toDto(o, owner));
     }
 

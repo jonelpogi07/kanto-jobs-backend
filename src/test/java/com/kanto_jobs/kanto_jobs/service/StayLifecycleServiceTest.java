@@ -38,7 +38,7 @@ class StayLifecycleServiceTest {
     void setUp() {
         property = Property.builder().id(3L).owner(owner).name("Villa").completionGigCoinsDeduction(10)
                 .ownerCancellationCount(0).build();
-        booking = StayBooking.builder().id(12L).guest(guest).property(property).status(StayStatus.CONFIRMED)
+        booking = StayBooking.builder().id(12L).guest(guest).property(property).status(StayStatus.CONFIRMED).totalPrice(100.0)
                 .checkIn(TODAY.plusDays(2)).checkOut(TODAY.plusDays(5)).build();
         when(bookingRepo.findByIdForUpdate(12L)).thenReturn(Optional.of(booking));
         when(userRepo.findByIdForUpdate(7L)).thenReturn(Optional.of(owner));
@@ -140,6 +140,21 @@ class StayLifecycleServiceTest {
     }
 
     @Test
+    void feeIsPercentOfTheFinalTotalRoundedUp() {
+        checkedInAndDue();
+        balance(500);
+        booking.setTotalPrice(900.0); // total after an accepted counter
+        service.complete(owner, 12L);
+        verify(ledger).debitUser(eq(owner), eq(90), eq(TransactionType.COMPLETION_DEDUCTION_STAY), anyString(), isNull(), eq("system"));
+
+        booking.setStatus(StayStatus.CHECKED_IN);
+        booking.setTotalPrice(905.0);
+        property.setCompletionFeePercent(15); // 135.75 -> 136
+        service.complete(owner, 12L);
+        verify(ledger).debitUser(eq(owner), eq(136), eq(TransactionType.COMPLETION_DEDUCTION_STAY), anyString(), isNull(), eq("system"));
+    }
+
+    @Test
     void enoughBalanceIsDebitedTheFeeOnce() {
         checkedInAndDue();
         balance(10);
@@ -176,7 +191,7 @@ class StayLifecycleServiceTest {
     @Test
     void zeroFeeMakesNoLedgerCall() {
         checkedInAndDue();
-        property.setCompletionGigCoinsDeduction(0);
+        property.setCompletionFeePercent(0);
         balance(50);
         service.complete(owner, 12L);
         assertEquals(StayStatus.COMPLETED, booking.getStatus());
@@ -285,7 +300,7 @@ class StayLifecycleServiceTest {
 
     @Test
     void zeroFeeAndNoShowChargeNothing() {
-        property.setCompletionGigCoinsDeduction(0);
+        property.setCompletionFeePercent(0);
         booking.setCheckIn(TODAY);
         service.noShow(owner, 12L);
 

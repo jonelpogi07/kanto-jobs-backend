@@ -88,10 +88,11 @@ public class AdminPropertyController {
             @Valid @RequestBody UpdateCompletionDeductionRequest request) {
         Property property = propertyRepo.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
-        property.setCompletionGigCoinsDeduction(request.getCompletionGigCoinsDeduction());
+        if (request.getCompletionGigCoinsDeduction() != null) property.setCompletionGigCoinsDeduction(request.getCompletionGigCoinsDeduction());
+        if (request.getCompletionFeePercent() != null) property.setCompletionFeePercent(request.getCompletionFeePercent());
         property.setUpdatedAt(ManilaTime.now());
         adminAuditService.record("SET_PROPERTY_DEDUCTION", "PROPERTY", id,
-                "deduction=" + request.getCompletionGigCoinsDeduction());
+                "deduction=" + request.getCompletionGigCoinsDeduction() + " percent=" + request.getCompletionFeePercent());
         return toAdminDto(propertyRepo.save(property), false);
     }
 
@@ -133,6 +134,7 @@ public class AdminPropertyController {
                 .createdAt(p.getCreatedAt())
                 .catalogItems(items)
                 .completionGigCoinsDeduction(p.getCompletionGigCoinsDeduction())
+                .completionFeePercent(p.getCompletionFeePercent())
                 .ownerCancellationCount(p.getOwnerCancellationCount())
                 .gigCoinsBalance(owner.getGigCoins() != null ? owner.getGigCoins() : 0)
                 .build();

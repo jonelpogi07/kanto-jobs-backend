@@ -100,6 +100,18 @@ class AdminPropertyControllerTest {
     }
 
     @Test
+    void percentIsSavedWithoutClearingTheFlatField() {
+        property(true, true);
+        UpdateCompletionDeductionRequest r = new UpdateCompletionDeductionRequest();
+        r.setCompletionFeePercent(15);
+
+        AdminCatalogPartnerDTO dto = controller.updateCompletionDeduction(3L, r);
+
+        assertEquals(15, dto.getCompletionFeePercent());
+        assertEquals(5, dto.getCompletionGigCoinsDeduction());
+    }
+
+    @Test
     void negativeCompletionDeductionIsRejectedByBeanValidation() throws Exception {
         Min min = UpdateCompletionDeductionRequest.class.getDeclaredField("completionGigCoinsDeduction")
                 .getAnnotation(Min.class);

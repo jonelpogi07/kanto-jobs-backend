@@ -92,6 +92,15 @@ class MerchantOrderServiceTest {
         assertEquals(1, service.merchantOrders(0, 20).getTotalElements());
     }
 
+    @Test
+    void merchantOrdersForAUserWithoutAStoreIsAPagedEmptyPage() {
+        when(currentUser.requireNonAdmin()).thenReturn(client);
+        when(merchantRepo.findByOwnerId(9L)).thenReturn(Optional.empty());
+        var page = service.merchantOrders(0, 20);
+        assertEquals(0, page.getTotalElements());
+        assertTrue(page.getPageable().isPaged()); // an unpaged page fails JSON serialization
+    }
+
 
     // ---- place ----
 

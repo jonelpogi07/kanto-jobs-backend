@@ -60,6 +60,9 @@ public class Property {
     @Column(name = "completion_gig_coins_deduction", nullable = false, columnDefinition = "integer default 0")
     @Builder.Default
     private Integer completionGigCoinsDeduction = 0;
+    /** Percent commission on the final stay total; null means the default 10. */
+    @Column(name = "completion_fee_percent")
+    private Integer completionFeePercent;
     @Column(name = "owner_cancellation_count", nullable = false, columnDefinition = "integer default 0")
     @Builder.Default
     private Integer ownerCancellationCount = 0;

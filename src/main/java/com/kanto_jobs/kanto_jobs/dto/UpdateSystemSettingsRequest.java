@@ -49,6 +49,8 @@ public class UpdateSystemSettingsRequest {
     @Min(1) @Max(168)
     private Integer riderStaleHours;
     private Boolean ridersEnabled;
+    @Min(0) @Max(1000)
+    private Integer gigsterBookingFee;
     @jakarta.validation.constraints.Size(max = 1000)
     private String gcashQrUrl;
     @jakarta.validation.constraints.Size(max = 1000)
