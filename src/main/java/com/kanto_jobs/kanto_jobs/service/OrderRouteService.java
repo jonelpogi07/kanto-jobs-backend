@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Road-following route legs for a live delivery order, from public OSRM, cached; straight lines when OSRM fails. */
 @Service
 public class OrderRouteService {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OrderRouteService.class);
     private static final Duration TIMEOUT = Duration.ofSeconds(2);
     private static final long TTL_MS = 60 * 60_000L;
     private static final long FALLBACK_TTL_MS = 30_000L; // retry OSRM soon instead of pinning a straight line
@@ -125,10 +126,11 @@ public class OrderRouteService {
                     return new Leg(line, r.path("duration").asDouble());
                 }
             }
+            log.warn("OSRM route failed: HTTP {} {}", res.statusCode(), res.body().length() > 200 ? res.body().substring(0, 200) : res.body());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            // IO, timeout, bad JSON: straight line below
+            log.warn("OSRM route failed: {}", e.toString()); // IO, timeout, bad JSON: straight line below
         }
         return new Leg(List.of(new double[]{fromLat, fromLng}, new double[]{toLat, toLng}), null);
     }
