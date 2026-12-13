@@ -27,7 +27,7 @@ public class GigCoinTransaction {
     private ServiceProvider serviceProvider;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
+    @Column(nullable = false, length = 40)
     private TransactionType type;
     @Column(nullable = false)
     private Integer amount;
