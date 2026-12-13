@@ -138,7 +138,7 @@ class RiderOrderTimeoutServiceTest {
         assertNotNull(m.getSearchStartedAt());
         assertNull(m.getRingWidenedAt());
         verify(dispatch, times(1)).dispatch(m);
-        verify(notifications, times(2)).notify(any(), any(), eq(NotificationType.ORDER), any(), any(), any(), any());
+        verify(notifications, times(3)).notify(any(), any(), eq(NotificationType.ORDER), any(), any(), any(), any());
         assertEquals("/orders/50", linkOf(client));
     }
 

@@ -2,6 +2,7 @@ package com.kanto_jobs.kanto_jobs.controller;
 
 import com.kanto_jobs.kanto_jobs.dto.*;
 import com.kanto_jobs.kanto_jobs.service.MerchantOrderService;
+import com.kanto_jobs.kanto_jobs.service.OrderRouteService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class MerchantOrderController {
     private final MerchantOrderService orderService;
+    private final OrderRouteService routeService;
 
     @PostMapping
     public MerchantOrderDTO place(@Valid @RequestBody CreateMerchantOrderRequest request) {
@@ -32,6 +34,9 @@ public class MerchantOrderController {
 
     @GetMapping("/{id}")
     public MerchantOrderDTO get(@PathVariable Long id) { return orderService.get(id); }
+
+    @GetMapping("/{id}/route")
+    public OrderRouteDTO route(@PathVariable Long id) { return routeService.route(id); }
 
     @PostMapping("/{id}/confirm")
     public MerchantOrderDTO confirm(@PathVariable Long id) { return orderService.confirm(id); }

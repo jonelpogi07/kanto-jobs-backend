@@ -57,6 +57,8 @@ public class RiderOrderTimeoutService {
             o.setStatusChangedAt(ManilaTime.now());
             merchantRepo.save(o);
             noRider(o.getClient(), "/orders/" + o.getId(), "order-expired:" + o.getId());
+            notifications.notify(o.getMerchant().getOwner(), null, NotificationType.ORDER, "Order expired",
+                    "Order #" + o.getId() + " expired: no rider was found in time.", "/merchant-orders", "order-expired:" + o.getId());
             n++;
         }
         return n;
@@ -76,7 +78,7 @@ public class RiderOrderTimeoutService {
             PartnerRider rider = o.getRider();
             RiderOrderReleaserImpl.returnToSearch(o);
             dispatch.dispatch(merchantRepo.save(o));
-            released(o.getClient(), rider, "order-released:merchant:" + o.getId() + ":" + o.getStatusChangedAt(), "/orders/" + o.getId());
+            released(o, rider, "order-released:merchant:" + o.getId() + ":" + o.getStatusChangedAt());
             n++;
         }
         return n;
@@ -121,9 +123,11 @@ public class RiderOrderTimeoutService {
                 merchantRepo.findTop100ByFlaggedAtIsNotNullOrderByFlaggedAtDesc().stream().map(o -> merchantOrders.toDto(o, admin)).toList());
     }
 
-    private void released(User client, PartnerRider rider, String key, String link) {
-        notifications.notify(client, null, NotificationType.ORDER, "Finding a new rider",
-                "Your payment window passed, so we're finding another rider.", link, key + ":client");
+    private void released(MerchantOrder o, PartnerRider rider, String key) {
+        notifications.notify(o.getClient(), null, NotificationType.ORDER, "Finding a new rider",
+                "Your payment window passed, so we're finding another rider.", "/orders/" + o.getId(), key + ":client");
+        notifications.notify(o.getMerchant().getOwner(), null, NotificationType.ORDER, "Finding a new rider",
+                "The customer didn't pay in time for order #" + o.getId() + ", so we're finding another rider.", "/merchant-orders", key + ":store");
         if (rider != null) {
             notifications.notify(rider.getUser(), null, NotificationType.ORDER, "Order released",
                     "The customer didn't pay in time, so the order went back to the pool.", "/rider", key + ":rider");

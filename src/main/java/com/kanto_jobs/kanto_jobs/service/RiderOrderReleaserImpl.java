@@ -3,6 +3,7 @@ package com.kanto_jobs.kanto_jobs.service;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.MerchantOrder;
 import com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus;
+import com.kanto_jobs.kanto_jobs.domain.NotificationType;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -14,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 class RiderOrderReleaserImpl implements RiderOrderReleaser {
     private final MerchantOrderRepository orderRepo;
     private final RiderDispatchNotifier dispatch;
+    private final NotificationService notifications;
 
     @Override
     @Transactional
@@ -23,6 +25,11 @@ class RiderOrderReleaserImpl implements RiderOrderReleaser {
                 riderId, MerchantOrderStatus.PENDING_PAYMENT)) {
             returnToSearch(o);
             dispatch.dispatch(orderRepo.save(o));
+            String key = "order-released:rider:" + o.getId() + ":" + o.getStatusChangedAt();
+            notifications.notify(o.getClient(), null, NotificationType.ORDER, "Finding a new rider",
+                    "Your rider is no longer available, so we're finding another one.", "/orders/" + o.getId(), key);
+            notifications.notify(o.getMerchant().getOwner(), null, NotificationType.ORDER, "Finding a new rider",
+                    "The rider left order #" + o.getId() + ", so we're finding another one.", "/merchant-orders", key);
         }
     }
 

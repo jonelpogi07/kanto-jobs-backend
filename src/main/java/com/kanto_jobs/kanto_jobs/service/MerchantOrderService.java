@@ -114,6 +114,7 @@ public class MerchantOrderService {
         }
         if (o.getPaymentSubmittedAt() != null) throw conflict("You've already paid. Report the order instead of cancelling");
         move(o, CANCELLED);
+        notifyMerchant(o, client, "Order cancelled", "The customer cancelled order #" + o.getId() + ".", "order-cancelled:" + o.getId());
         if (o.getRider() != null) {
             notifyRider(o, client, "Order cancelled", "Order #" + o.getId() + " was cancelled by the customer.", "order-cancelled:" + o.getId());
         }
@@ -177,6 +178,7 @@ public class MerchantOrderService {
         MerchantOrder o = lockOwned(id);
         move(o, READY_FOR_PICKUP);
         notifyRider(o, owner(o), "Order ready", "Order #" + o.getId() + " is ready for pickup.", "order-ready:" + o.getId());
+        notifyClient(o, owner(o), "Order ready", merchantName(o) + " finished your order. Your rider is picking it up.", "order-ready:" + o.getId());
         return toDto(orderRepo.save(o), currentUser.get());
     }
 
@@ -209,6 +211,9 @@ public class MerchantOrderService {
         if (cod) {
             notifyMerchant(claimed, user, "Start preparing", "A rider accepted order #" + id + ". Start preparing it.",
                     "order-prepare:" + id);
+        } else {
+            notifyMerchant(claimed, user, "Rider found", "A rider accepted order #" + id + ". Waiting for the customer's payment.",
+                    "order-rider-store:" + id + ":" + now);
         }
         return toDto(claimed, user);
     }
@@ -222,6 +227,8 @@ public class MerchantOrderService {
         }
         RiderOrderReleaserImpl.returnToSearch(o);
         notifyClient(o, user, "Finding a new rider", "Your rider dropped the order. We're finding another one.",
+                "order-dropped:" + id + ":" + o.getStatusChangedAt());
+        notifyMerchant(o, user, "Rider dropped", "The rider dropped order #" + id + ". We're finding another one.",
                 "order-dropped:" + id + ":" + o.getStatusChangedAt());
         dispatch.dispatch(o);
         return toDto(orderRepo.save(o), user);
@@ -262,6 +269,8 @@ public class MerchantOrderService {
             o.setFlagReason("PAYMENT_DISPUTE");
             notifyClient(o, user, "Order cancelled", "Payment couldn't be verified, so the order was cancelled. Admin was notified.",
                     "order-cancelled:" + id);
+            notifyMerchant(o, user, "Order cancelled", "Order #" + id + " was cancelled: the payment couldn't be verified.",
+                    "order-cancelled:" + id);
         }
         return toDto(orderRepo.save(o), user);
     }
@@ -272,6 +281,8 @@ public class MerchantOrderService {
         MerchantOrder o = lockRiderOrder(id, user);
         move(o, PICKED_UP);
         notifyClient(o, user, "Order on the way", "Your rider picked up your order from " + merchantName(o) + ".",
+                "order-picked-up:" + id);
+        notifyMerchant(o, user, "Order picked up", "Order #" + id + " picked up. The rider is on the way to the client.",
                 "order-picked-up:" + id);
         return toDto(orderRepo.save(o), user);
     }
@@ -285,6 +296,7 @@ public class MerchantOrderService {
         chargeMerchantFee(o);
         notifyClient(o, user, "Order delivered", "Your order from " + merchantName(o) + " was delivered.",
                 "order-delivered:" + id);
+        notifyMerchant(o, user, "Order delivered", "Order #" + id + " was delivered to the client.", "order-delivered:" + id);
         return toDto(orderRepo.save(o), user);
     }
 

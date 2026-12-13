@@ -1,0 +1,135 @@
+package com.kanto_jobs.kanto_jobs.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kanto_jobs.kanto_jobs.common.CurrentUser;
+import com.kanto_jobs.kanto_jobs.common.GeoUtil;
+import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.dto.OrderRouteDTO;
+import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Road-following route legs for a live delivery order, from public OSRM, cached; straight lines when OSRM fails. */
+@Service
+public class OrderRouteService {
+    private static final Duration TIMEOUT = Duration.ofSeconds(2);
+    private static final long TTL_MS = 60 * 60_000L;
+    private static final long FALLBACK_TTL_MS = 30_000L; // retry OSRM soon instead of pinning a straight line
+    private static final double MOVE_METERS = 150;
+    private static final int MAX_ENTRIES = 2000;
+
+    /** durationSec is null for a straight-line fallback. */
+    private record Leg(List<double[]> line, Double durationSec) {}
+    private record Cached(double fromLat, double fromLng, double toLat, double toLng, Leg leg, long expiresAt) {}
+
+    private final MerchantOrderRepository orderRepo;
+    private final CurrentUser currentUser;
+    private final ObjectMapper mapper;
+    private final HttpClient http;
+    private final ConcurrentHashMap<String, Cached> cache = new ConcurrentHashMap<>();
+
+    @Autowired
+    public OrderRouteService(MerchantOrderRepository orderRepo, CurrentUser currentUser, ObjectMapper mapper) {
+        this(orderRepo, currentUser, mapper, HttpClient.newBuilder().connectTimeout(TIMEOUT).build());
+    }
+
+    OrderRouteService(MerchantOrderRepository orderRepo, CurrentUser currentUser, ObjectMapper mapper, HttpClient http) {
+        this.orderRepo = orderRepo;
+        this.currentUser = currentUser;
+        this.mapper = mapper;
+        this.http = http;
+    }
+
+    @Transactional(readOnly = true)
+    public OrderRouteDTO route(Long id) {
+        User viewer = currentUser.get();
+        MerchantOrder o = orderRepo.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+        PartnerRider rider = o.getRider();
+        boolean allowed = viewer.getRole() == Role.ADMIN
+                || o.getClient().getId().equals(viewer.getId())
+                || o.getMerchant().getOwner().getId().equals(viewer.getId())
+                || (rider != null && rider.getUser().getId().equals(viewer.getId()));
+        if (!allowed) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not your order");
+
+        Merchant m = o.getMerchant();
+        boolean live = rider != null && MerchantOrderService.ACTIVE_WITH_RIDER.contains(o.getStatus());
+        if (!live || m.getLat() == null || m.getLng() == null || o.getDropoffLat() == null || o.getDropoffLng() == null) {
+            return OrderRouteDTO.none();
+        }
+        double dLat = o.getDropoffLat(), dLng = o.getDropoffLng();
+        boolean located = rider.getLastLat() != null && rider.getLastLng() != null;
+        boolean pickedUp = o.getStatus() == MerchantOrderStatus.PICKED_UP;
+
+        Leg toStore = null;
+        Leg toDropoff;
+        if (!located) {
+            toDropoff = leg(id + ":store-drop", m.getLat(), m.getLng(), dLat, dLng, false);
+        } else if (pickedUp) {
+            toDropoff = leg(id + ":rider-drop:" + rider.getId(), rider.getLastLat(), rider.getLastLng(), dLat, dLng, true);
+        } else {
+            toStore = leg(id + ":rider-store:" + rider.getId(), rider.getLastLat(), rider.getLastLng(), m.getLat(), m.getLng(), true);
+            toDropoff = leg(id + ":store-drop", m.getLat(), m.getLng(), dLat, dLng, false);
+        }
+        boolean estimated = toDropoff.durationSec() == null || (toStore != null && toStore.durationSec() == null);
+        Integer eta = null;
+        if (located && !estimated) {
+            double sec = toDropoff.durationSec() + (toStore == null ? 0 : toStore.durationSec());
+            eta = (int) Math.ceil(sec / 60.0);
+        }
+        return new OrderRouteDTO(toStore == null ? null : toStore.line(), toDropoff.line(), estimated, eta);
+    }
+
+    /** A fixed leg (movesStart=false) is reused as-is; a rider leg is reused while its start stays within 150 m. */
+    private Leg leg(String key, double fromLat, double fromLng, double toLat, double toLng, boolean movesStart) {
+        long now = System.currentTimeMillis();
+        Cached c = cache.get(key);
+        if (c != null && c.expiresAt() > now && c.toLat() == toLat && c.toLng() == toLng
+                && GeoUtil.haversineKm(c.fromLat(), c.fromLng(), fromLat, fromLng) * 1000 <= (movesStart ? MOVE_METERS : 0.5)) {
+            return c.leg();
+        }
+        Leg leg = fetch(fromLat, fromLng, toLat, toLng);
+        if (cache.size() >= MAX_ENTRIES) cache.values().removeIf(e -> e.expiresAt() <= now);
+        cache.put(key, new Cached(fromLat, fromLng, toLat, toLng, leg, now + (leg.durationSec() == null ? FALLBACK_TTL_MS : TTL_MS)));
+        return leg;
+    }
+
+    private Leg fetch(double fromLat, double fromLng, double toLat, double toLng) {
+        try {
+            String url = String.format(Locale.ROOT,
+                "https://router.project-osrm.org/route/v1/driving/%f,%f;%f,%f?overview=full&geometries=geojson",
+                fromLng, fromLat, toLng, toLat);
+            HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(TIMEOUT)
+                .header("User-Agent", "KantoJobs/1.0 (delivery route)").GET().build();
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() == 200) {
+                JsonNode root = mapper.readTree(res.body());
+                JsonNode r = root.path("routes").path(0);
+                JsonNode coords = r.path("geometry").path("coordinates");
+                if ("Ok".equals(root.path("code").asText()) && r.path("duration").isNumber() && coords.isArray() && coords.size() >= 2) {
+                    List<double[]> line = new ArrayList<>(coords.size());
+                    for (JsonNode p : coords) line.add(new double[]{p.get(1).asDouble(), p.get(0).asDouble()});
+                    return new Leg(line, r.path("duration").asDouble());
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            // IO, timeout, bad JSON: straight line below
+        }
+        return new Leg(List.of(new double[]{fromLat, fromLng}, new double[]{toLat, toLng}), null);
+    }
+}
