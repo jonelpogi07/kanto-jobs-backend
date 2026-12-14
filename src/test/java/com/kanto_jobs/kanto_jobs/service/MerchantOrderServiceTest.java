@@ -40,7 +40,9 @@ class MerchantOrderServiceTest {
     private final User owner = User.builder().id(5L).role(Role.USER).build();
     private final User client = User.builder().id(9L).role(Role.USER).firstName("Cy").lastName("Client").build();
     private final User stranger = User.builder().id(77L).role(Role.USER).build();
-    private final Merchant merchant = Merchant.builder().id(1L).owner(owner).name("Ana Store").build();
+    private final Merchant merchant = Merchant.builder().id(1L).owner(owner).name("Ana Store")
+        .gcashAccountName("Ana Store").gcashNumber("0918").gcashQrUrl("https://res.cloudinary.com/c/qr.jpg")
+        .openTime(java.time.LocalTime.MIDNIGHT).closeTime(java.time.LocalTime.of(23, 59)).build();
     private final User riderUser = User.builder().id(31L).role(Role.USER).firstName("Rey").build();
     private final PartnerRider rider = PartnerRider.builder().id(3L).user(riderUser).vehicleType(RiderVehicleType.MOTORCYCLE)
         .plateNumber("ABC123").gcashAccountName("Rey R").gcashNumber("0917").gcashQrUrl("qr").build();
@@ -314,23 +316,26 @@ class MerchantOrderServiceTest {
         MerchantOrderDTO dto = service.submitPayment(50L, pay());
         assertEquals("123456", dto.getReferenceNumber());
         assertNotNull(dto.getPaymentSubmittedAt());
-        assertEquals("0917", dto.getRider().gcashNumber()); // the client pays to this account
+        assertEquals("0918", dto.getMerchantGcashNumber()); // the client pays the store
     }
 
     @Test
-    void gcashDetailsAreHiddenFromOthers() {
+    void storeGcashIsOnlyForTheClientWhilePaying() {
         stored(MerchantOrderStatus.PENDING_PAYMENT);
         order.setRider(rider);
-        assertNull(service.toDto(order, owner).getRider().gcashNumber());
-        assertEquals("ABC123", service.toDto(order, owner).getRider().plateNumber());
+        assertEquals("0918", service.toDto(order, client).getMerchantGcashNumber());
+        assertNull(service.toDto(order, owner).getMerchantGcashNumber());
+        assertNull(service.toDto(order, riderUser).getMerchantGcashNumber());
+        assertEquals("ABC123", service.toDto(order, client).getRider().plateNumber());
         order.setStatus(MerchantOrderStatus.PREPARING);
-        assertNull(service.toDto(order, client).getRider().gcashNumber());
+        assertNull(service.toDto(order, client).getMerchantGcashNumber());
     }
 
     @Test
     void notReceivedOnceResetsThePaymentThenSecondCancelsAndFlags() {
         stored(MerchantOrderStatus.PENDING_PAYMENT);
         withRider(rider);
+        as(owner);
         order.setPaymentSubmittedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
         order.setReferenceNumber("111");
         MerchantOrderDTO first = service.notReceived(50L);
@@ -350,6 +355,7 @@ class MerchantOrderServiceTest {
     void confirmPaymentMovesToPreparing() {
         stored(MerchantOrderStatus.PENDING_PAYMENT);
         withRider(rider);
+        as(owner);
         order.setPaymentSubmittedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
         MerchantOrderDTO dto = service.confirmPayment(50L);
         assertEquals(MerchantOrderStatus.PREPARING, dto.getStatus());
@@ -357,12 +363,40 @@ class MerchantOrderServiceTest {
     }
 
     @Test
-    void anotherRidersOrderIs403() {
+    void anotherStoresOrderIs403() {
         stored(MerchantOrderStatus.PENDING_PAYMENT);
         order.setRider(otherRider);
-        when(riders.requireActiveRider(riderUser)).thenReturn(rider);
-        as(riderUser);
+        as(stranger);
         assertEquals(403, assertThrows(ResponseStatusException.class, () -> service.confirmPayment(50L)).getStatusCode().value());
+    }
+
+    @Test
+    void pickedUpNeedsTheDeliveryFeeHandedOver() {
+        stored(MerchantOrderStatus.READY_FOR_PICKUP);
+        order.setPaymentMethod(RiderPaymentMethod.ONLINE_PAYMENT);
+        withRider(rider);
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.pickedUp(50L)).getStatusCode().value());
+        order.setRiderFeeReportedAt(com.kanto_jobs.kanto_jobs.common.ManilaTime.now());
+        assertEquals(MerchantOrderStatus.PICKED_UP, service.pickedUp(50L).getStatus());
+    }
+
+    @Test
+    void storeMarksTheDeliveryFeeHandedOver() {
+        stored(MerchantOrderStatus.READY_FOR_PICKUP);
+        order.setPaymentMethod(RiderPaymentMethod.ONLINE_PAYMENT);
+        order.setRider(rider);
+        as(owner);
+        MerchantOrderDTO dto = service.riderFeePaid(50L);
+        assertNotNull(dto.getRiderFeePaidAt());
+    }
+
+    @Test
+    void codNeverOwesAStoreDeliveryFee() {
+        stored(MerchantOrderStatus.READY_FOR_PICKUP);
+        order.setPaymentMethod(RiderPaymentMethod.COD);
+        order.setRider(rider);
+        as(owner);
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.riderFeePaid(50L)).getStatusCode().value());
     }
 
     // ---- cancel / drop ----

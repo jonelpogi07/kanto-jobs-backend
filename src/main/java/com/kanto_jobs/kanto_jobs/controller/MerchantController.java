@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import com.kanto_jobs.kanto_jobs.service.SystemSettingsService;
 
+import java.time.LocalTime;
 import java.util.LinkedHashSet;
 import java.util.List;
 
@@ -65,7 +66,7 @@ public class MerchantController {
         Long ownerId = currentUser.requireNonAdmin().getId();
         return merchantRepo.findWithProductsById(merchantRepo.findByOwnerId(ownerId)
                 .map(Merchant::getId).orElse(-1L))
-            .map(merchant -> MerchantMapper.toDto(merchant, true))
+            .map(merchant -> MerchantMapper.toDto(merchant, true, true))
             .orElse(null);
     }
 
@@ -89,8 +90,11 @@ public class MerchantController {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have a merchant profile");
         }
         requirePrepTimeOrder(request.getPrepTimeMin(), request.getPrepTimeMax());
+        requireOpenBeforeClose(parseTime(request.getOpenTime(), LocalTime.of(8, 0)),
+                parseTime(request.getCloseTime(), LocalTime.of(21, 0)));
         GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
         UploadUrl.requireUploadUrl(request.getBannerImage(), false);
+        UploadUrl.requireUploadUrl(request.getGcashQrUrl(), false);
         List<MerchantCategory> categories = request.getCategories();
         Merchant merchant = Merchant.builder()
                 .owner(owner)
@@ -105,9 +109,14 @@ public class MerchantController {
                 .prepTimeMax(request.getPrepTimeMax() != null ? request.getPrepTimeMax() : 20)
                 .lat(request.getLat())
                 .lng(request.getLng())
+                .openTime(parseTime(request.getOpenTime(), LocalTime.of(8, 0)))
+                .closeTime(parseTime(request.getCloseTime(), LocalTime.of(21, 0)))
+                .gcashAccountName(blankToNull(request.getGcashAccountName()))
+                .gcashNumber(blankToNull(request.getGcashNumber()))
+                .gcashQrUrl(blankToNull(request.getGcashQrUrl()))
                 .build();
         merchantRepo.save(merchant);
-        return MerchantMapper.toDto(merchant, true);
+        return MerchantMapper.toDto(merchant, true, true);
     }
 
     @PutMapping("/{id}")
@@ -118,8 +127,15 @@ public class MerchantController {
         requirePrepTimeOrder(
             request.getPrepTimeMin() != null ? request.getPrepTimeMin() : merchant.getPrepTimeMin(),
             request.getPrepTimeMax() != null ? request.getPrepTimeMax() : merchant.getPrepTimeMax());
+        // A side omitted from the request keeps the stored time.
+        LocalTime openTime = request.getOpenTime() != null
+                ? parseTime(request.getOpenTime(), merchant.openTimeOrDefault()) : merchant.openTimeOrDefault();
+        LocalTime closeTime = request.getCloseTime() != null
+                ? parseTime(request.getCloseTime(), merchant.closeTimeOrDefault()) : merchant.closeTimeOrDefault();
+        requireOpenBeforeClose(openTime, closeTime);
         GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
         UploadUrl.requireUploadUrl(request.getBannerImage(), false);
+        UploadUrl.requireUploadUrl(request.getGcashQrUrl(), false);
         if (request.getLat() != null) { // omitted pin keeps the existing one
             merchant.setLat(request.getLat());
             merchant.setLng(request.getLng());
@@ -134,8 +150,13 @@ public class MerchantController {
         merchant.setIsOpen(request.getIsOpen());
         if (request.getPrepTimeMin() != null) merchant.setPrepTimeMin(request.getPrepTimeMin());
         if (request.getPrepTimeMax() != null) merchant.setPrepTimeMax(request.getPrepTimeMax());
+        merchant.setOpenTime(openTime);
+        merchant.setCloseTime(closeTime);
+        if (request.getGcashAccountName() != null) merchant.setGcashAccountName(blankToNull(request.getGcashAccountName()));
+        if (request.getGcashNumber() != null) merchant.setGcashNumber(blankToNull(request.getGcashNumber()));
+        if (request.getGcashQrUrl() != null) merchant.setGcashQrUrl(blankToNull(request.getGcashQrUrl()));
         merchant.setUpdatedAt(ManilaTime.now());
-        return MerchantMapper.toDto(merchantRepo.save(merchant), true);
+        return MerchantMapper.toDto(merchantRepo.save(merchant), true, true);
     }
 
     @DeleteMapping("/{id}")
@@ -191,6 +212,16 @@ public class MerchantController {
         product.setInStock(inStock);
         product.setUpdatedAt(ManilaTime.now());
         return MerchantMapper.toProductDto(productRepo.save(product));
+    }
+
+    private static LocalTime parseTime(String value, LocalTime fallback) {
+        return value == null || value.isBlank() ? fallback : LocalTime.parse(value);
+    }
+
+    private static void requireOpenBeforeClose(LocalTime openTime, LocalTime closeTime) {
+        if (!closeTime.isAfter(openTime)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Closing time must be after opening time");
+        }
     }
 
     private static void requirePrepTimeOrder(Integer min, Integer max) {

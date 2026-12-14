@@ -97,36 +97,36 @@ class OrderNotificationMatrixTest {
         assertEquals("CS", recipients(riderUser));
     }
 
-    @Test void paymentSubmittedNotifiesRider() {
+    @Test void paymentSubmittedNotifiesStore() {
         setUp(MerchantOrderStatus.PENDING_PAYMENT, client, true);
         var req = new com.kanto_jobs.kanto_jobs.dto.SubmitPaymentRequest();
         req.setReferenceNumber("REF");
         req.setProofUrl("https://res.cloudinary.com/c/image/upload/x.jpg");
         com.kanto_jobs.kanto_jobs.common.UploadUrl.configure("cloudinary://k:s@c");
         service.submitPayment(50L, req);
-        assertEquals("R", recipients(client));
+        assertEquals("S", recipients(client));
     }
 
-    @Test void paymentConfirmedNotifiesClientAndStore() {
-        setUp(MerchantOrderStatus.PENDING_PAYMENT, riderUser, true);
+    @Test void paymentConfirmedNotifiesClient() {
+        setUp(MerchantOrderStatus.PENDING_PAYMENT, owner, true);
         order.setPaymentSubmittedAt(ManilaTime.now());
         service.confirmPayment(50L);
-        assertEquals("CS", recipients(riderUser));
+        assertEquals("C", recipients(owner));
     }
 
     @Test void notReceivedFirstTimeNotifiesClient() {
-        setUp(MerchantOrderStatus.PENDING_PAYMENT, riderUser, true);
+        setUp(MerchantOrderStatus.PENDING_PAYMENT, owner, true);
         order.setPaymentSubmittedAt(ManilaTime.now());
         service.notReceived(50L);
-        assertEquals("C", recipients(riderUser));
+        assertEquals("C", recipients(owner));
     }
 
-    @Test void notReceivedSecondTimeCancelsAndNotifiesClientAndStore() {
-        setUp(MerchantOrderStatus.PENDING_PAYMENT, riderUser, true);
+    @Test void notReceivedSecondTimeNotifiesClient() {
+        setUp(MerchantOrderStatus.PENDING_PAYMENT, owner, true);
         order.setPaymentSubmittedAt(ManilaTime.now());
         order.setNotReceivedCount(1);
         service.notReceived(50L);
-        assertEquals("CS", recipients(riderUser));
+        assertEquals("C", recipients(owner));
     }
 
     @Test void readyNotifiesRiderAndClient() {
@@ -137,6 +137,7 @@ class OrderNotificationMatrixTest {
 
     @Test void pickedUpNotifiesClientAndStore() {
         setUp(MerchantOrderStatus.READY_FOR_PICKUP, riderUser, true);
+        order.setRiderFeePaidAt(ManilaTime.now());
         service.pickedUp(50L);
         assertEquals("CS", recipients(riderUser));
     }
@@ -168,7 +169,7 @@ class OrderNotificationMatrixTest {
     // ---- timeouts / system actor ----
 
     private final RiderOrderTimeoutService timeouts = new RiderOrderTimeoutService(orderRepo, settings, dispatch,
-        notifications, service, currentUser);
+        notifications, service, currentUser, userRepo);
 
     @Test void merchantSilentExpiryNotifiesClientAndStore() {
         order.setStatus(MerchantOrderStatus.PENDING_MERCHANT);

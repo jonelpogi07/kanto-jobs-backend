@@ -28,8 +28,10 @@ class RiderOrderTimeoutServiceTest {
     private final NotificationService notifications = mock(NotificationService.class);
     private final MerchantOrderService merchantOrders = mock(MerchantOrderService.class);
     private final CurrentUser currentUser = mock(CurrentUser.class);
+    private final com.kanto_jobs.kanto_jobs.repository.UserRepository userRepo =
+        mock(com.kanto_jobs.kanto_jobs.repository.UserRepository.class);
     private final RiderOrderTimeoutService service = new RiderOrderTimeoutService(merchantRepo, settings,
-        dispatch, notifications, merchantOrders, currentUser);
+        dispatch, notifications, merchantOrders, currentUser, userRepo);
 
     private final User client = User.builder().id(9L).build();
     private final PartnerRider rider = PartnerRider.builder().id(3L).user(User.builder().id(31L).build()).build();

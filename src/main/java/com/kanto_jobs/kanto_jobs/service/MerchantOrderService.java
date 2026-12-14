@@ -19,6 +19,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -141,7 +143,8 @@ public class MerchantOrderService {
         o.setReferenceNumber(req.getReferenceNumber().trim());
         o.setProofUrl(req.getProofUrl());
         o.setPaymentSubmittedAt(ManilaTime.now());
-        notifyRider(o, client, "Payment submitted", "Check your GCash and confirm payment for order #" + o.getId() + ".",
+        notifyMerchant(o, client, "Payment sent",
+                "The customer says they paid order #" + o.getId() + ". Check your GCash and confirm it.",
                 "order-paid:" + o.getId() + ":" + o.getNotReceivedCount());
         return toDto(orderRepo.save(o), client);
     }
@@ -237,12 +240,13 @@ public class MerchantOrderService {
         return toDto(orderRepo.save(o), user);
     }
 
+    /** The store confirms the client's money arrived. That is what starts cooking. */
     @Transactional
     public MerchantOrderDTO confirmPayment(Long id) {
-        User user = currentUser.requireNonAdmin();
-        MerchantOrder o = lockRiderOrder(id, user);
+        MerchantOrder o = lockOwned(id);
         requirePaymentSubmitted(o);
         move(o, PREPARING);
+        User user = currentUser.get();
         o.setPaymentConfirmedAt(o.getStatusChangedAt());
         o.setPaymentDeadline(null);
         notifyMerchant(o, user, "Start preparing", "Payment confirmed for order #" + id + ". Start preparing it.",
@@ -251,11 +255,12 @@ public class MerchantOrderService {
         return toDto(orderRepo.save(o), user);
     }
 
+    /** The store says the client's money did not arrive. Same rules as before, new actor. */
     @Transactional
     public MerchantOrderDTO notReceived(Long id) {
-        User user = currentUser.requireNonAdmin();
-        MerchantOrder o = lockRiderOrder(id, user);
+        MerchantOrder o = lockOwned(id);
         requirePaymentSubmitted(o);
+        User user = currentUser.get();
         int count = (o.getNotReceivedCount() == null ? 0 : o.getNotReceivedCount()) + 1;
         o.setNotReceivedCount(count);
         if (count == 1) {
@@ -282,6 +287,11 @@ public class MerchantOrderService {
     public MerchantOrderDTO pickedUp(Long id) {
         User user = currentUser.requireNonAdmin();
         MerchantOrder o = lockRiderOrder(id, user);
+        // Cash on delivery already settles at the door; an online order needs the fee handed over first.
+        if (o.getPaymentMethod() != RiderPaymentMethod.COD
+                && o.getRiderFeePaidAt() == null && o.getRiderFeeReportedAt() == null) {
+            throw conflict("The store must hand you the delivery fee first");
+        }
         move(o, PICKED_UP);
         notifyClient(o, user, "Order on the way", "Your rider picked up your order from " + merchantName(o) + ".",
                 "order-picked-up:" + id);
@@ -317,6 +327,65 @@ public class MerchantOrderService {
                 ledger.debitUser(owner, available, TransactionType.COMPLETION_DEDUCTION_MERCHANT,
                         why + " (partial - insufficient balance)", null, "system");
             }
+        }
+    }
+
+    // ---- the store pays the rider at pickup ----
+
+    /** The store confirms it handed the delivery fee to the rider in cash. */
+    @Transactional
+    public MerchantOrderDTO riderFeePaid(Long id) {
+        MerchantOrder o = lockOwned(id);
+        if (o.getPaymentMethod() == RiderPaymentMethod.COD) throw conflict("The rider collects cash on delivery for this order");
+        if (o.getStatus() != READY_FOR_PICKUP) throw conflict("Hand the fee over when the rider collects the order");
+        if (o.getRiderFeePaidAt() == null) {
+            o.setRiderFeePaidAt(ManilaTime.now());
+            notifyRider(o, owner(o), "Delivery fee handed over",
+                    "The store handed you the delivery fee for order #" + o.getId() + ".", "order-fee-paid:" + o.getId());
+        }
+        return toDto(orderRepo.save(o), currentUser.get());
+    }
+
+    /** The rider says the store did not hand the fee over. The food still moves; admin is told. */
+    @Transactional
+    public MerchantOrderDTO riderFeeReport(Long id) {
+        User user = currentUser.requireNonAdmin();
+        MerchantOrder o = lockRiderOrder(id, user);
+        if (o.getStatus() != READY_FOR_PICKUP) throw conflict("Report this while the order is ready for pickup");
+        if (o.getRiderFeePaidAt() == null && o.getRiderFeeReportedAt() == null) {
+            o.setRiderFeeReportedAt(ManilaTime.now());
+            notifyMerchant(o, user, "Delivery fee not handed over",
+                    "The rider says they did not get the delivery fee for order #" + o.getId() + ". Admin was told.",
+                    "order-fee-reported:" + o.getId());
+            notifyAdmins(NotificationType.ORDER, "Delivery fee not paid to rider",
+                    "Order #" + o.getId() + " at " + merchantName(o) + ": the rider says the store did not hand over the fee.",
+                    "order-fee-reported:" + o.getId());
+        }
+        return toDto(orderRepo.save(o), user);
+    }
+
+    /** Admin queue: online orders where the store has not handed the fee over. */
+    @Transactional(readOnly = true)
+    public List<MerchantOrderDTO> unpaidRiderFees() {
+        User admin = currentUser.get();
+        return orderRepo.findUnpaidRiderFees().stream().map(o -> toDto(o, admin)).toList();
+    }
+
+    /** Admin records that the store says it already paid the rider. */
+    @Transactional
+    public MerchantOrderDTO markRiderFeePaid(Long id) {
+        User admin = currentUser.get();
+        if (admin.getRole() != Role.ADMIN) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only admin can do this");
+        }
+        MerchantOrder o = lock(id);
+        if (o.getRiderFeePaidAt() == null) o.setRiderFeePaidAt(ManilaTime.now());
+        return toDto(orderRepo.save(o), admin);
+    }
+
+    private void notifyAdmins(NotificationType type, String title, String body, String key) {
+        for (User admin : userRepo.findByRole(Role.ADMIN)) {
+            notifications.notify(admin, null, type, title, body, "/admin", key + ":" + admin.getId());
         }
     }
 
@@ -378,6 +447,10 @@ public class MerchantOrderService {
                 .paymentSubmittedAt(o.getPaymentSubmittedAt()).paymentConfirmedAt(o.getPaymentConfirmedAt())
                 .statusChangedAt(o.getStatusChangedAt()).deliveredAt(o.getDeliveredAt())
                 .flaggedAt(o.getFlaggedAt()).flagReason(o.getFlagReason()).notReceivedCount(o.getNotReceivedCount())
+                .merchantGcashAccountName(paysStore(o, viewer) ? m.getGcashAccountName() : null)
+                .merchantGcashNumber(paysStore(o, viewer) ? m.getGcashNumber() : null)
+                .merchantGcashQrUrl(paysStore(o, viewer) ? m.getGcashQrUrl() : null)
+                .riderFeePaidAt(o.getRiderFeePaidAt()).riderFeeReportedAt(o.getRiderFeeReportedAt())
                 .canReportRider(o.getPaymentSubmittedAt() != null || o.getPaymentMethod() == RiderPaymentMethod.COD)
                 .riderRated(o.getStatus() == MerchantOrderStatus.DELIVERED && viewer != null && c.getId().equals(viewer.getId())
                         && reviewRepo.existsByReviewerIdAndWorkTypeAndWorkId(viewer.getId(), Review.WorkType.MERCHANT_DELIVERY, o.getId()))
@@ -398,10 +471,13 @@ public class MerchantOrderService {
     private static MerchantOrderDTO.RiderView riderView(MerchantOrder o, User viewer) {
         PartnerRider r = o.getRider();
         if (r == null) return null;
-        boolean payTo = viewer != null && o.getStatus() == PENDING_PAYMENT && o.getClient().getId().equals(viewer.getId());
         return new MerchantOrderDTO.RiderView(r.getId(), fullName(r.getUser()), r.getUser().getProfileImage(),
-                r.getVehicleType(), r.getPlateNumber(),
-                payTo ? r.getGcashAccountName() : null, payTo ? r.getGcashNumber() : null, payTo ? r.getGcashQrUrl() : null);
+                r.getVehicleType(), r.getPlateNumber());
+    }
+
+    /** The store's GCash goes to the order's own client, while the order waits for payment. */
+    private static boolean paysStore(MerchantOrder o, User viewer) {
+        return viewer != null && o.getStatus() == PENDING_PAYMENT && o.getClient().getId().equals(viewer.getId());
     }
 
     // ---- helpers ----
@@ -455,6 +531,10 @@ public class MerchantOrderService {
             throw conflict("This merchant is not currently approved for orders");
         }
         if (!Boolean.TRUE.equals(merchant.getIsOpen())) throw conflict("This merchant is currently closed");
+        if (!merchant.acceptsOrdersAt(ManilaTime.now().toLocalTime())) {
+            throw conflict("This store is closed. It opens at " + openLabel(merchant));
+        }
+        if (!merchant.hasPaymentDetails()) throw conflict("This store can't take orders right now");
         if (merchant.getLat() == null || merchant.getLng() == null) {
             throw conflict("This store hasn't set its location yet");
         }
@@ -474,6 +554,11 @@ public class MerchantOrderService {
     }
 
     private static User owner(MerchantOrder o) { return o.getMerchant().getOwner(); }
+
+    /** "8:00 AM" for the store's opening time. */
+    private static String openLabel(Merchant m) {
+        return m.openTimeOrDefault().format(DateTimeFormatter.ofPattern("h:mm a", Locale.US));
+    }
 
     private static String merchantName(MerchantOrder o) {
         String n = o.getMerchant().getName();

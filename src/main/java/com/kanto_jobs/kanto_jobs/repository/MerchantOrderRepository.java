@@ -108,6 +108,26 @@ public interface MerchantOrderRepository extends JpaRepository<MerchantOrder, Lo
 
     List<MerchantOrder> findTop100ByFlaggedAtIsNotNullOrderByFlaggedAtDesc();
 
+    /**
+     * Delivered-fee queue: a GCash order the rider has or had in hand, with the fee still unpaid.
+     * Reported rows first, then the oldest.
+     */
+    @Query("SELECT o FROM MerchantOrder o JOIN FETCH o.merchant JOIN FETCH o.rider r JOIN FETCH r.user "
+            + "WHERE o.paymentMethod = com.kanto_jobs.kanto_jobs.domain.RiderPaymentMethod.ONLINE_PAYMENT "
+            + "AND o.riderFeePaidAt IS NULL "
+            + "AND o.status IN (com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.READY_FOR_PICKUP, "
+            + "com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.PICKED_UP, "
+            + "com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.DELIVERED) "
+            + "ORDER BY CASE WHEN o.riderFeeReportedAt IS NULL THEN 1 ELSE 0 END, o.statusChangedAt ASC")
+    List<MerchantOrder> findUnpaidRiderFees();
+
+    /** READY_FOR_PICKUP for too long with the fee unpaid and not yet queued. Row-locked, so a store tap wins. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM MerchantOrder o WHERE o.status = com.kanto_jobs.kanto_jobs.domain.MerchantOrderStatus.READY_FOR_PICKUP "
+            + "AND o.paymentMethod = com.kanto_jobs.kanto_jobs.domain.RiderPaymentMethod.ONLINE_PAYMENT "
+            + "AND o.riderFeePaidAt IS NULL AND o.riderFeeUnpaidFlaggedAt IS NULL AND o.statusChangedAt <= :cutoff")
+    List<MerchantOrder> findRiderFeeDueForUpdate(@Param("cutoff") LocalDateTime cutoff);
+
     String HISTORY_WHERE = "WHERE o.rider.id = :riderId AND o.status IN :statuses "
             + "AND (:anyPayment = true OR o.paymentMethod = :payment) "
             + "AND COALESCE(o.deliveredAt, o.statusChangedAt) >= :from AND COALESCE(o.deliveredAt, o.statusChangedAt) < :toExclusive "

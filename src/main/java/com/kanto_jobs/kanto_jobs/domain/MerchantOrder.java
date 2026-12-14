@@ -82,6 +82,12 @@ public class MerchantOrder {
     private LocalDateTime flaggedAt;
     @Column(length = 300)
     private String flagReason;
+    /** The store says it handed the delivery fee to the rider in cash at pickup. */
+    private LocalDateTime riderFeePaidAt;
+    /** The rider says the store did not hand the fee over. */
+    private LocalDateTime riderFeeReportedAt;
+    /** The sweep added this unpaid fee to the admin queue. */
+    private LocalDateTime riderFeeUnpaidFlaggedAt;
     @Builder.Default
     private Integer notReceivedCount = 0;
 

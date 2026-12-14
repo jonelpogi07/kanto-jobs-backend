@@ -58,10 +58,17 @@ public class MerchantOrderDTO {
     private Long chatThreadId;
     /** Only for the order's client and the merchant owner while a rider is attached and the order is active. */
     private RiderLocationDTO riderLocation;
+    /** The store's GCash, filled only for the order's client while the order waits for payment. */
+    private String merchantGcashAccountName;
+    private String merchantGcashNumber;
+    private String merchantGcashQrUrl;
+    /** The store handed the delivery fee to the rider at pickup. */
+    private LocalDateTime riderFeePaidAt;
+    /** The rider says the store did not hand the fee over. */
+    private LocalDateTime riderFeeReportedAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
-    /** Narrow rider view for order screens: no location, no ID image. GCash only goes to the client while paying. */
-    public record RiderView(Long id, String name, String avatarUrl, RiderVehicleType vehicleType, String plateNumber,
-                            String gcashAccountName, String gcashNumber, String gcashQrUrl) {}
+    /** Narrow rider view for order screens: no location, no ID image, no payment details. */
+    public record RiderView(Long id, String name, String avatarUrl, RiderVehicleType vehicleType, String plateNumber) {}
 }

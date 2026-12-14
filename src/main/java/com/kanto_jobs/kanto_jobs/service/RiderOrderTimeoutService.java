@@ -19,6 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class RiderOrderTimeoutService {
     public static final String RIDER_NOT_CONFIRMING = "RIDER_NOT_CONFIRMING";
     public static final String RIDER_STALE = "RIDER_STALE";
+    public static final String RIDER_FEE_UNPAID = "RIDER_FEE_UNPAID";
+    /** Hours a READY_FOR_PICKUP online order may wait for the store to hand over the fee before admin hears of it. */
+    static final int RIDER_FEE_GRACE_HOURS = 2;
 
     private final MerchantOrderRepository merchantRepo;
     private final SystemSettingsService settings;
@@ -26,6 +29,7 @@ public class RiderOrderTimeoutService {
     private final NotificationService notifications;
     private final MerchantOrderService merchantOrders;
     private final CurrentUser currentUser;
+    private final com.kanto_jobs.kanto_jobs.repository.UserRepository userRepo;
 
     /** PENDING_MERCHANT past the store's deadline -> EXPIRED; tells the client and the store. */
     @Transactional
@@ -114,6 +118,35 @@ public class RiderOrderTimeoutService {
         var now = ManilaTime.now();
         var cutoff = now.minusHours(settings.getOrCreate().getRiderStaleHours());
         return merchantRepo.flagStale(cutoff, now, RIDER_STALE);
+    }
+
+    /**
+     * Store kept the client's money but did not hand the rider the delivery fee. One reminder to the store,
+     * then the order joins the admin queue. Never blocks the delivery.
+     */
+    @Transactional
+    public int flagUnpaidRiderFees() {
+        var now = ManilaTime.now();
+        var cutoff = now.minusHours(RIDER_FEE_GRACE_HOURS);
+        int n = 0;
+        for (MerchantOrder o : merchantRepo.findRiderFeeDueForUpdate(cutoff)) {
+            o.setRiderFeeUnpaidFlaggedAt(now);
+            o.setFlaggedAt(now);
+            o.setFlagReason(RIDER_FEE_UNPAID);
+            merchantRepo.save(o);
+            String key = "order-fee-owed:" + o.getId();
+            notifications.notify(o.getMerchant().getOwner(), null, NotificationType.ORDER,
+                    "Hand the delivery fee to the rider",
+                    "Order #" + o.getId() + " is waiting for its delivery fee. The rider needs the cash at pickup.",
+                    "/merchant-orders", key);
+            for (User admin : userRepo.findByRole(Role.ADMIN)) {
+                notifications.notify(admin, null, NotificationType.ORDER, "Delivery fee not handed over",
+                        "Order #" + o.getId() + ": the store has not paid the rider's delivery fee.",
+                        "/admin", key + ":" + admin.getId());
+            }
+            n++;
+        }
+        return n;
     }
 
     @Transactional(readOnly = true)

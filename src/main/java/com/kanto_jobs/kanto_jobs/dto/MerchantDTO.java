@@ -18,6 +18,7 @@ public class MerchantDTO {
     private List<MerchantCategory> categories;
     private String barangay;
     private String city;
+    /** The owner's manual switch, as stored. */
     private Boolean isOpen;
     private Boolean isVerified;
     private Boolean isActive;
@@ -30,6 +31,16 @@ public class MerchantDTO {
     private Double lat;
     private Double lng;
     private Integer screeningUnlockCost;
+    /** "HH:mm", Manila time. */
+    private String openTime;
+    /** "HH:mm", Manila time. */
+    private String closeTime;
+    /** The switch is on and the current Manila time is inside the open window. */
+    private Boolean acceptingOrders;
+    /** Owner-only: the store's GCash, never sent to other viewers or on the public store page. */
+    private String gcashAccountName;
+    private String gcashNumber;
+    private String gcashQrUrl;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private List<MerchantProductDTO> products;

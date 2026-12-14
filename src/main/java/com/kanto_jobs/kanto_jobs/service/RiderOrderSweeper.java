@@ -20,6 +20,7 @@ public class RiderOrderSweeper {
         run("widenRing", rules::widenRing);
         run("flagUnconfirmed", rules::flagUnconfirmed);
         run("flagStale", rules::flagStale);
+        run("flagUnpaidRiderFees", rules::flagUnpaidRiderFees);
     }
 
     private static void run(String name, java.util.function.IntSupplier rule) {

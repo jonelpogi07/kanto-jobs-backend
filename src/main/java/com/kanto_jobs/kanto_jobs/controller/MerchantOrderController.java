@@ -66,6 +66,14 @@ public class MerchantOrderController {
     @PostMapping("/{id}/not-received")
     public MerchantOrderDTO notReceived(@PathVariable Long id) { return orderService.notReceived(id); }
 
+    /** Merchant: the delivery fee was handed to the rider in cash. */
+    @PostMapping("/{id}/rider-fee-paid")
+    public MerchantOrderDTO riderFeePaid(@PathVariable Long id) { return orderService.riderFeePaid(id); }
+
+    /** Rider: the store did not hand the delivery fee over. */
+    @PostMapping("/{id}/rider-fee-report")
+    public MerchantOrderDTO riderFeeReport(@PathVariable Long id) { return orderService.riderFeeReport(id); }
+
     @PostMapping("/{id}/ready")
     public MerchantOrderDTO ready(@PathVariable Long id) { return orderService.ready(id); }
 

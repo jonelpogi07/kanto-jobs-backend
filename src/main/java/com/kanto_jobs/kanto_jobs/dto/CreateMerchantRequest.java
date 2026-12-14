@@ -21,4 +21,13 @@ public class CreateMerchantRequest {
     @Min(1) @Max(1440) private Integer prepTimeMax;
     private Double lat;
     private Double lng;
+    /** "HH:mm". Defaults to 08:00. */
+    @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$", message = "Opening time must be HH:mm")
+    private String openTime;
+    /** "HH:mm". Defaults to 21:00. */
+    @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$", message = "Closing time must be HH:mm")
+    private String closeTime;
+    @Size(max = 100) private String gcashAccountName;
+    @Size(max = 20) private String gcashNumber;
+    @Size(max = 1000) private String gcashQrUrl;
 }

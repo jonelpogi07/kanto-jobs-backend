@@ -23,6 +23,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByPhoneAndIdNot(String phone, Long id);
     boolean existsByEmail(String email);
 
+    List<User> findByRole(Role role);
+
     long countByEnabledTrue();
     long countByEnabledFalse();
     long countByGigCoinsGreaterThan(Integer gigCoins);

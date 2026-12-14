@@ -1,18 +1,28 @@
 package com.kanto_jobs.kanto_jobs.mapper;
 
+import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.Merchant;
 import com.kanto_jobs.kanto_jobs.domain.MerchantCategory;
 import com.kanto_jobs.kanto_jobs.domain.MerchantProduct;
 import com.kanto_jobs.kanto_jobs.dto.MerchantDTO;
 import com.kanto_jobs.kanto_jobs.dto.MerchantProductDTO;
 
+import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
 
 public final class MerchantMapper {
     private MerchantMapper() {}
 
+    private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
+
+    /** Public view: no GCash. */
     public static MerchantDTO toDto(Merchant merchant, boolean includeProducts) {
+        return toDto(merchant, includeProducts, false);
+    }
+
+    /** includePayment is true only for the owner's own view (/merchants/me, create, update). */
+    public static MerchantDTO toDto(Merchant merchant, boolean includeProducts, boolean includePayment) {
         List<MerchantProductDTO> products = includeProducts
                 ? merchant.getProducts().stream()
                     .sorted(Comparator.comparing(MerchantProduct::getSortOrder, Comparator.nullsLast(Integer::compareTo))
@@ -44,6 +54,12 @@ public final class MerchantMapper {
                 .lat(merchant.getLat())
                 .lng(merchant.getLng())
                 .screeningUnlockCost(merchant.getScreeningUnlockCost())
+                .openTime(merchant.openTimeOrDefault().format(HH_MM))
+                .closeTime(merchant.closeTimeOrDefault().format(HH_MM))
+                .acceptingOrders(merchant.acceptsOrdersAt(ManilaTime.now().toLocalTime()))
+                .gcashAccountName(includePayment ? merchant.getGcashAccountName() : null)
+                .gcashNumber(includePayment ? merchant.getGcashNumber() : null)
+                .gcashQrUrl(includePayment ? merchant.getGcashQrUrl() : null)
                 .createdAt(merchant.getCreatedAt())
                 .updatedAt(merchant.getUpdatedAt())
                 .products(products)
