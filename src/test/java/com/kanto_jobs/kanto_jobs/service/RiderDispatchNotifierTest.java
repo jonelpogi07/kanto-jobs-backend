@@ -20,15 +20,20 @@ class RiderDispatchNotifierTest {
     }
 
     @Test
-    void pushesOnlyToRidersInsideTwoKmAndNeverToTheClient() {
-        PartnerRider near = riderAt(1, 14.5 + 1.0 / 111.195), far = riderAt(2, 14.5 + 3.0 / 111.195), client = riderAt(9, 14.5);
-        when(riders.findAvailableInBox(anyDouble(), anyDouble(), anyDouble(), anyDouble())).thenReturn(List.of(near, far, client));
+    void tellsEveryAvailableRiderButNeverTheClientOrTheStore() {
+        PartnerRider near = riderAt(1, 14.5), far = riderAt(2, 14.9), client = riderAt(9, 14.5), owner = riderAt(8, 14.5);
+        when(riders.findByStatusAndIsAvailableTrue(PartnerRiderStatus.APPROVED)).thenReturn(List.of(near, far, client, owner));
         Merchant m = Merchant.builder().id(1L).name("Store").lat(14.5).lng(121.0).owner(User.builder().id(8L).build()).build();
         MerchantOrder o = MerchantOrder.builder().id(60L).merchant(m).client(User.builder().id(9L).build())
             .deliveryFee(39).searchStartedAt(ManilaTime.now()).build();
         notifier.dispatch(o);
-        verify(notifications, times(1)).notify(any(), isNull(), eq(NotificationType.RIDER_JOB), anyString(), anyString(),
+        verify(notifications).notify(eq(near.getUser()), isNull(), eq(NotificationType.RIDER_JOB), anyString(), anyString(),
             eq("/rider"), startsWith("rider-job:DELIVERY:60:"));
-        verify(notifications).notify(eq(near.getUser()), any(), any(), any(), any(), any(), any());
+        verify(notifications).notify(eq(far.getUser()), isNull(), eq(NotificationType.RIDER_JOB), anyString(), anyString(),
+            eq("/rider"), startsWith("rider-job:DELIVERY:60:"));
+        verify(notifications, never()).notify(eq(client.getUser()), any(), any(), any(), any(), any(), any());
+        verify(notifications, never()).notify(eq(owner.getUser()), any(), any(), any(), any(), any(), any());
+        verify(notifications, times(2)).notify(any(), isNull(), eq(NotificationType.RIDER_JOB), anyString(), anyString(),
+            eq("/rider"), startsWith("rider-job:DELIVERY:60:"));
     }
 }

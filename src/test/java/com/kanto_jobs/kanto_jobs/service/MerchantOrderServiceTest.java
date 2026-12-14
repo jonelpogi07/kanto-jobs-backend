@@ -83,13 +83,13 @@ class MerchantOrderServiceTest {
     }
 
     @Test
-    void merchantOwnerDoesNotSeeTheClientsPaymentProof() {
+    void merchantOwnerSeesTheClientsPaymentProofToCheckItsGcash() {
         order.setReferenceNumber("REF123");
         order.setProofUrl("proof");
         assertEquals("REF123", service.toDto(order, client).getReferenceNumber());
         MerchantOrderDTO forOwner = service.toDto(order, owner);
-        assertNull(forOwner.getReferenceNumber());
-        assertNull(forOwner.getProofUrl());
+        assertEquals("REF123", forOwner.getReferenceNumber());
+        assertEquals("proof", forOwner.getProofUrl());
     }
 
     @Test

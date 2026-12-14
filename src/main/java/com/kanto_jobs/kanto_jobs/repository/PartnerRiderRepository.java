@@ -20,6 +20,9 @@ public interface PartnerRiderRepository extends JpaRepository<PartnerRider, Long
     List<PartnerRider> findAvailableInBox(@Param("minLat") double minLat, @Param("maxLat") double maxLat,
                                           @Param("minLng") double minLng, @Param("maxLng") double maxLng);
 
+    /** Approved riders who switched availability on, wherever they are. */
+    List<PartnerRider> findByStatusAndIsAvailableTrue(PartnerRiderStatus status);
+
     /** Riders with a known location; the service filters by distance. */
     List<PartnerRider> findByStatusAndLastLatIsNotNullAndLastLngIsNotNull(PartnerRiderStatus status);
 }

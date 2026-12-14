@@ -270,7 +270,7 @@ public class MerchantOrderService {
             o.setProofUrl(null);
             o.setPaymentDeadline(ManilaTime.now().plusMinutes(settings.getOrCreate().getPaymentWindowMinutes()));
             notifyClient(o, user, "Payment not received",
-                    "Your rider didn't receive the payment. Check your reference and resubmit.", "order-notreceived:" + id);
+                    "The store didn't receive your payment. Check your reference and resubmit.", "order-notreceived:" + id);
         } else {
             move(o, CANCELLED);
             o.setFlaggedAt(o.getStatusChangedAt());
@@ -425,8 +425,7 @@ public class MerchantOrderService {
         User c = o.getClient();
         String clientName = fullName(c);
         double fee = o.getDeliveryFee() == null ? 0 : o.getDeliveryFee();
-        // The client's GCash reference and proof are for the client and rider, not the store.
-        boolean hideProof = viewer != null && owner(o).getId().equals(viewer.getId()) && !c.getId().equals(viewer.getId());
+        // The client pays the store, so the store needs the reference and the screenshot to check its GCash.
         return MerchantOrderDTO.builder()
                 .id(o.getId()).merchantId(m.getId()).merchantName(m.getName())
                 .merchantLat(m.getLat()).merchantLng(m.getLng())
@@ -440,7 +439,7 @@ public class MerchantOrderService {
                 .rider(riderView(o, viewer))
                 .dropoffLat(o.getDropoffLat()).dropoffLng(o.getDropoffLng())
                 .dropoffLabel(o.getDropoffLabel()).barangay(o.getBarangay()).city(o.getCity()).landmark(o.getLandmark())
-                .referenceNumber(hideProof ? null : o.getReferenceNumber()).proofUrl(hideProof ? null : o.getProofUrl())
+                .referenceNumber(o.getReferenceNumber()).proofUrl(o.getProofUrl())
                 .status(o.getStatus()).declineReason(o.getDeclineReason())
                 .merchantDeadline(o.getMerchantDeadline()).searchStartedAt(o.getSearchStartedAt())
                 .riderAcceptedAt(o.getRiderAcceptedAt()).paymentDeadline(o.getPaymentDeadline())
