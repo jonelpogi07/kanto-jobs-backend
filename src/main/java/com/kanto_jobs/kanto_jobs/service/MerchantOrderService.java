@@ -41,6 +41,7 @@ public class MerchantOrderService {
     private final NotificationService notifications;
     private final LowBalanceNotifier lowBalance;
     private final RiderDispatchNotifier dispatch;
+    private final ReviewRepository reviewRepo;
 
     // ---- client ----
 
@@ -378,6 +379,8 @@ public class MerchantOrderService {
                 .statusChangedAt(o.getStatusChangedAt()).deliveredAt(o.getDeliveredAt())
                 .flaggedAt(o.getFlaggedAt()).flagReason(o.getFlagReason()).notReceivedCount(o.getNotReceivedCount())
                 .canReportRider(o.getPaymentSubmittedAt() != null || o.getPaymentMethod() == RiderPaymentMethod.COD)
+                .riderRated(o.getStatus() == MerchantOrderStatus.DELIVERED && viewer != null && c.getId().equals(viewer.getId())
+                        && reviewRepo.existsByReviewerIdAndWorkTypeAndWorkId(viewer.getId(), Review.WorkType.MERCHANT_DELIVERY, o.getId()))
                 .riderLocation(riderLocation(o, viewer))
                 .chatThreadId(o.getRider() == null ? null : ChatNotificationService.deliveryThreadId(o.getId()))
                 .createdAt(o.getCreatedAt()).updatedAt(o.getUpdatedAt())

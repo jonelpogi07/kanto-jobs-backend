@@ -3,6 +3,7 @@ package com.kanto_jobs.kanto_jobs.service;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.domain.*;
 import com.kanto_jobs.kanto_jobs.dto.*;
+import com.kanto_jobs.kanto_jobs.repository.ReviewRepository;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
 import com.kanto_jobs.kanto_jobs.repository.MerchantRepository;
@@ -32,8 +33,9 @@ class MerchantOrderServiceTest {
     private final NotificationService notifications = mock(NotificationService.class);
     private final RiderDispatchNotifier dispatch = mock(RiderDispatchNotifier.class);
     private final LowBalanceNotifier lowBalance = mock(LowBalanceNotifier.class);
+    private final ReviewRepository reviews = mock(ReviewRepository.class);
     private final MerchantOrderService service = new MerchantOrderService(orderRepo, merchantRepo, currentUser,
-        settings, calculator, riders, codPolicy, ledger, userRepo, blocks, notifications, lowBalance, dispatch);
+        settings, calculator, riders, codPolicy, ledger, userRepo, blocks, notifications, lowBalance, dispatch, reviews);
 
     private final User owner = User.builder().id(5L).role(Role.USER).build();
     private final User client = User.builder().id(9L).role(Role.USER).firstName("Cy").lastName("Client").build();
@@ -46,6 +48,16 @@ class MerchantOrderServiceTest {
     private final MerchantOrder order = MerchantOrder.builder().id(50L).merchant(merchant).client(client)
         .itemSubtotal(455.5).feePercent(10).feeGigCoins(46).deliveryFee(39).distanceKm(1.2)
         .distanceEstimated(true).paymentMethod(RiderPaymentMethod.COD).build();
+
+    @Test
+    void riderRatedOnlyForTheClientWhoReviewedADeliveredOrder() {
+        order.setStatus(MerchantOrderStatus.DELIVERED);
+        when(reviews.existsByReviewerIdAndWorkTypeAndWorkId(9L, Review.WorkType.MERCHANT_DELIVERY, 50L)).thenReturn(true);
+        assertTrue(service.toDto(order, client).getRiderRated());
+        assertFalse(service.toDto(order, owner).getRiderRated());
+        order.setStatus(MerchantOrderStatus.PICKED_UP);
+        assertFalse(service.toDto(order, client).getRiderRated());
+    }
 
     @Test
     void newOrderStartsPendingMerchantWithNoReports() {

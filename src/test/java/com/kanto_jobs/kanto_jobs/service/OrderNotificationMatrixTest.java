@@ -3,6 +3,7 @@ package com.kanto_jobs.kanto_jobs.service;
 import com.kanto_jobs.kanto_jobs.common.CurrentUser;
 import com.kanto_jobs.kanto_jobs.common.ManilaTime;
 import com.kanto_jobs.kanto_jobs.domain.*;
+import com.kanto_jobs.kanto_jobs.repository.ReviewRepository;
 import com.kanto_jobs.kanto_jobs.repository.MerchantOrderRepository;
 import com.kanto_jobs.kanto_jobs.repository.MerchantRepository;
 import com.kanto_jobs.kanto_jobs.repository.UserRepository;
@@ -29,7 +30,7 @@ class OrderNotificationMatrixTest {
     private final RiderDispatchNotifier dispatch = mock(RiderDispatchNotifier.class);
     private final MerchantOrderService service = new MerchantOrderService(orderRepo, mock(MerchantRepository.class), currentUser,
         settings, mock(DeliveryFeeCalculator.class), riders, mock(CodPolicy.class), mock(GigCoinLedgerService.class), userRepo,
-        mock(BlockService.class), notifications, mock(LowBalanceNotifier.class), dispatch);
+        mock(BlockService.class), notifications, mock(LowBalanceNotifier.class), dispatch, mock(ReviewRepository.class));
 
     private final User owner = User.builder().id(5L).role(Role.USER).build();
     private final User client = User.builder().id(9L).role(Role.USER).build();
