@@ -20,8 +20,8 @@ public class RoadDistanceService {
     public record RoadDistance(double km, boolean estimated) {}
 
     /** OSRM servers tried in order (comma-separated), e.g. our own instance first, then the public demo server. */
-    @Value("${osrm.urls:https://router.project-osrm.org}")
-    String osrmUrls = "https://router.project-osrm.org";
+    @Value("${osrm.urls:https://router.project-osrm.org,https://routing.openstreetmap.de/routed-car}")
+    String osrmUrls = "https://router.project-osrm.org,https://routing.openstreetmap.de/routed-car"; // FOSSGIS mirror: the demo server often refuses Render
     private static final Duration TIMEOUT = Duration.ofSeconds(2);
 
     private final ObjectMapper mapper;

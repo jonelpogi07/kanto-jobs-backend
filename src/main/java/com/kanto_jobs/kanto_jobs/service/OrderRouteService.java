@@ -29,8 +29,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class OrderRouteService {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OrderRouteService.class);
     /** OSRM servers tried in order (comma-separated), e.g. our own instance first, then the public demo server. */
-    @Value("${osrm.urls:https://router.project-osrm.org}")
-    String osrmUrls = "https://router.project-osrm.org";
+    @Value("${osrm.urls:https://router.project-osrm.org,https://routing.openstreetmap.de/routed-car}")
+    String osrmUrls = "https://router.project-osrm.org,https://routing.openstreetmap.de/routed-car"; // FOSSGIS mirror: the demo server often refuses Render
     private static final Duration TIMEOUT = Duration.ofSeconds(5); // the free OSRM server is sometimes slow to connect from Render
     private static final long TTL_MS = 60 * 60_000L;
     private static final long RETRY_MS = 10_000L; // after a failed lookup, try OSRM again on a later poll
