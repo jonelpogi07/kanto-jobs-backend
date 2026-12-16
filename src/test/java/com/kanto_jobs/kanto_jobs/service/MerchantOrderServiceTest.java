@@ -544,18 +544,19 @@ class MerchantOrderServiceTest {
         for (MerchantOrderStatus st : List.of(MerchantOrderStatus.PENDING_PAYMENT, MerchantOrderStatus.PREPARING,
                 MerchantOrderStatus.READY_FOR_PICKUP, MerchantOrderStatus.PICKED_UP)) {
             order.setStatus(st);
-            for (User ok : List.of(client, owner)) {
+            for (User ok : List.of(client, owner, riderUser)) {
                 RiderLocationDTO loc = service.toDto(order, ok).getRiderLocation();
                 assertNotNull(loc, st + " for " + ok.getId());
                 assertEquals(14.51, loc.lat());
             }
-            for (User no : List.of(stranger, riderUser)) assertNull(service.toDto(order, no).getRiderLocation());
+            assertNull(service.toDto(order, stranger).getRiderLocation());
         }
         for (MerchantOrderStatus st : List.of(MerchantOrderStatus.DELIVERED, MerchantOrderStatus.CANCELLED,
                 MerchantOrderStatus.EXPIRED, MerchantOrderStatus.REJECTED_BY_MERCHANT, MerchantOrderStatus.SEARCHING_RIDER)) {
             order.setStatus(st);
             assertNull(service.toDto(order, client).getRiderLocation(), st.name());
             assertNull(service.toDto(order, owner).getRiderLocation(), st.name());
+            assertNull(service.toDto(order, riderUser).getRiderLocation(), st.name());
         }
     }
 

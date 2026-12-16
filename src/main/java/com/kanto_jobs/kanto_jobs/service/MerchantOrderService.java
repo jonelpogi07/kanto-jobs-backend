@@ -468,7 +468,8 @@ public class MerchantOrderService {
         PartnerRider r = o.getRider();
         if (r == null || viewer == null || r.getLastLat() == null || r.getLastLng() == null) return null;
         if (!ACTIVE_WITH_RIDER.contains(o.getStatus())) return null;
-        boolean allowed = o.getClient().getId().equals(viewer.getId()) || owner(o).getId().equals(viewer.getId());
+        boolean allowed = o.getClient().getId().equals(viewer.getId()) || owner(o).getId().equals(viewer.getId())
+                || r.getUser().getId().equals(viewer.getId());
         return allowed ? new RiderLocationDTO(r.getLastLat(), r.getLastLng(), r.getLocationUpdatedAt()) : null;
     }
 
