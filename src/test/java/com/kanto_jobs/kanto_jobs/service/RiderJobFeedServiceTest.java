@@ -99,12 +99,28 @@ class RiderJobFeedServiceTest {
 
     @Test
     void feedListsOnlyDeliveryJobs() {
-        List<RiderJobDTO> jobs = feed(deliveryAt(1.5, 5));
+        MerchantOrder order = deliveryAt(1.5, 5);
+        order.setServiceFee(20.0);
+        order.setFeePercent(10);
+        List<RiderJobDTO> jobs = feed(order);
         assertEquals(List.of("DELIVERY"), jobs.stream().map(RiderJobDTO::kind).toList());
         RiderJobDTO delivery = jobs.get(0);
         assertEquals("Ana Store", delivery.pickupLabel());
-        assertEquals(249.0, delivery.orderTotal());
+        assertEquals(269.0, delivery.orderTotal());
+        assertEquals(200.0, delivery.itemSubtotal());
+        assertEquals(20.0, delivery.serviceFee());
+        assertEquals(10, delivery.feePercent());
+        assertEquals(49, delivery.deliveryFee());
         assertEquals(2.0, delivery.tripKm());
+    }
+
+    @Test
+    void legacyOrderWithoutServiceFeeStillShowsTheClientTotal() {
+        RiderJobDTO delivery = feed(deliveryAt(1.5, 5)).get(0);
+        assertEquals(249.0, delivery.orderTotal());
+        assertEquals(200.0, delivery.itemSubtotal());
+        assertEquals(0.0, delivery.serviceFee());
+        assertNull(delivery.feePercent());
     }
 
     @Test

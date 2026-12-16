@@ -143,7 +143,7 @@ public class RiderJobFeedService {
         double serviceFee = o.getServiceFee() == null ? 0 : o.getServiceFee();
         return new RiderJobDTO("DELIVERY", o.getId(), m.getName(), m.getLat() == null ? 0 : m.getLat(),
                 m.getLng() == null ? 0 : m.getLng(), o.getDropoffLabel(), o.getBarangay(), o.getCity(), distanceToPickupKm,
-                o.getDistanceKm() == null ? 0 : o.getDistanceKm(), fee, items + fee + serviceFee, o.getPaymentMethod(), o.getSearchStartedAt(),
-                List.copyOf(o.getItems()));
+                o.getDistanceKm() == null ? 0 : o.getDistanceKm(), fee, items + fee + serviceFee, items, serviceFee, o.getFeePercent(),
+                o.getPaymentMethod(), o.getSearchStartedAt(), List.copyOf(o.getItems()));
     }
 }
