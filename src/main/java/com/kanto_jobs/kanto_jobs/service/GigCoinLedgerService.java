@@ -25,6 +25,11 @@ public class GigCoinLedgerService {
 
     @Transactional
     public int debitUser(User user, int amount, TransactionType type, String description, JobPost job, String actor) {
+        return debitUser(user, amount, type, description, job, actor, "/top-up");
+    }
+
+    @Transactional
+    public int debitUser(User user, int amount, TransactionType type, String description, JobPost job, String actor, String link) {
         int current = user.getGigCoins() == null ? 0 : user.getGigCoins();
         if (current < amount) throw new InsufficientGigCoinsException(current, amount);
         int updated = current - amount;
@@ -35,7 +40,7 @@ public class GigCoinLedgerService {
         if (!"account-deletion".equals(actor)) {
             notifications.notify(user, null, NotificationType.WALLET, "GigCoins deducted",
                 amount + " GigCoin" + (amount == 1 ? "" : "s") + ": " + description + ". Balance: " + updated + ".",
-                "/top-up", null);
+                link, null);
         }
         return updated;
     }

@@ -320,14 +320,15 @@ public class MerchantOrderService {
         if (fee <= 0) return;
         User owner = userRepo.findByIdForUpdate(owner(o).getId()).orElse(owner(o));
         String why = "Service fee for order #" + o.getId() + " (" + merchantName(o) + ")";
+        String orderLink = "/orders/" + o.getId();
         try {
-            ledger.debitUser(owner, fee, TransactionType.COMPLETION_DEDUCTION_MERCHANT, why, null, "system");
+            ledger.debitUser(owner, fee, TransactionType.COMPLETION_DEDUCTION_MERCHANT, why, null, "system", orderLink);
         } catch (InsufficientGigCoinsException e) {
             // The order is already delivered: take what's left rather than blocking the rider.
             int available = owner.getGigCoins() == null ? 0 : owner.getGigCoins();
             if (available > 0) {
                 ledger.debitUser(owner, available, TransactionType.COMPLETION_DEDUCTION_MERCHANT,
-                        why + " (partial - insufficient balance)", null, "system");
+                        why + " (partial - insufficient balance)", null, "system", orderLink);
             }
         }
     }

@@ -454,9 +454,9 @@ class MerchantOrderServiceTest {
         assertEquals(MerchantOrderStatus.DELIVERED, dto.getStatus());
         assertNotNull(dto.getDeliveredAt());
         verify(ledger, times(1)).debitUser(eq(owner), eq(46), eq(TransactionType.COMPLETION_DEDUCTION_MERCHANT),
-            anyString(), isNull(), eq("system"));
+            anyString(), isNull(), eq("system"), eq("/orders/50"));
         assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.delivered(50L)).getStatusCode().value());
-        verify(ledger, times(1)).debitUser(any(), anyInt(), any(), any(), any(), any());
+        verify(ledger, times(1)).debitUser(any(), anyInt(), any(), any(), any(), any(), any());
     }
 
     @Test
