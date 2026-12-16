@@ -117,6 +117,10 @@ class StayBookingServiceTest {
         assertEquals(99L, dto.getId());
         assertEquals(3, dto.getNights());
         assertEquals(4800.0, dto.getTotalPrice());
+        assertEquals(10, b.getServiceFeePercent());
+        assertEquals(480.0, b.getServiceFee());
+        assertEquals(480.0, dto.getServiceFee());
+        assertEquals(5280.0, dto.getClientTotal());
         assertEquals(7L, dto.getOwnerId());
         assertEquals("Gina G", dto.getGuest().getFullName());
         assertEquals("Deluxe", dto.getRoomType().getName());

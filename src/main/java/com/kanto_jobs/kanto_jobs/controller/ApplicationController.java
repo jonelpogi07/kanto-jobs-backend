@@ -248,13 +248,25 @@ public class ApplicationController {
     /** Hires the gigster: one accepted application per gig, enforced by the caller holding the gig lock. */
     private void hire(Application a, JobPost job, Double agreedPrice) {
         a.setStatus(ApplicationStatus.ACCEPTED);
-        if (agreedPrice != null) job.setAmount(agreedPrice);
+        if (agreedPrice != null) {
+            job.setAmount(agreedPrice);
+            syncServiceFee(job);
+        }
         a.setAgreedFromAmount(null);
         appRepo.save(a);
         job.setAcceptedApplicationId(a.getId());
         job.setStatus(JobStatus.IN_PROGRESS);
         job.setUpdatedAt(ManilaTime.now());
         jobRepo.save(job);
+    }
+
+    /** Provider service jobs keep a saved service fee that must match the agreed rate. */
+    private static void syncServiceFee(JobPost job) {
+        if (job.getSourceType() != GigSourceType.SERVICE || job.getTargetProviderId() == null) return;
+        int percent = com.kanto_jobs.kanto_jobs.service.ServiceFee.percent(job.getPlatformFeePercent());
+        double amount = job.getAmount() == null ? 0 : job.getAmount();
+        job.setPlatformFeePercent(percent);
+        job.setPlatformFee((double) com.kanto_jobs.kanto_jobs.service.ServiceFee.amount(amount, percent));
     }
 
     /** Reverts the gig budget to the pre-quotation amount when a quotation offer dies while the gig is still open. */
@@ -265,6 +277,7 @@ public class ApplicationController {
             return false;
         }
         job.setAmount(app.getAgreedFromAmount());
+        syncServiceFee(job);
         job.setUpdatedAt(ManilaTime.now());
         jobRepo.save(job);
         app.setAgreedFromAmount(null);

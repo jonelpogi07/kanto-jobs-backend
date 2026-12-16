@@ -73,6 +73,15 @@ class JobCompletionServiceTest {
     }
 
     @Test
+    void serviceGigUsesTheSavedServiceFee() {
+        JobPost j = serviceGig(10, 400.0);
+        j.setPlatformFeePercent(10);
+        j.setPlatformFee(46.0);
+        svc.complete(j, null);
+        verify(ledger).debitUser(eq(owner), eq(46), eq(TransactionType.COMPLETION_DEDUCTION_SERVICE), anyString(), eq(j), eq("system"));
+    }
+
+    @Test
     void serviceGigDefaultsToTenPercent() {
         JobPost j = serviceGig(null, 500.0);
         svc.complete(j, null);

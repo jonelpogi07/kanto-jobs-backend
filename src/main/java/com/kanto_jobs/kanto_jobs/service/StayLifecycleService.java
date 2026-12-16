@@ -150,7 +150,13 @@ public class StayLifecycleService {
     }
 
     private void applyPendingCounter(StayBooking booking) {
-        if (booking.getCounterTotal() != null) booking.setTotalPrice(booking.getCounterTotal());
+        if (booking.getCounterTotal() != null) {
+            booking.setTotalPrice(booking.getCounterTotal());
+            Integer pct = booking.getServiceFeePercent() != null
+                ? booking.getServiceFeePercent() : booking.getProperty().getCompletionFeePercent();
+            booking.setServiceFeePercent(ServiceFee.percent(pct));
+            booking.setServiceFee((double) ServiceFee.amount(booking.getTotalPrice(), pct));
+        }
         booking.setCounterTotal(null);
         booking.setCounterParty(null);
     }

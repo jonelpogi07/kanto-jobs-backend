@@ -81,11 +81,11 @@ public class MerchantOrderService {
         if (!riders.hasCoverage(merchant.getLat(), merchant.getLng())) throw conflict("No riders serve this area yet");
         DeliveryQuoteDTO quote = feeCalculator.quote(merchant.getLat(), merchant.getLng(),
                 req.getDropoff().getLat(), req.getDropoff().getLng());
+        int percent = ServiceFee.percent(merchant.getCompletionFeePercent());
+        int fee = ServiceFee.amount(itemSubtotal, percent);
         if (req.getPaymentMethod() == RiderPaymentMethod.COD) {
-            codPolicy.requireAllowed(client, itemSubtotal + quote.getDeliveryFee());
+            codPolicy.requireAllowed(client, itemSubtotal + fee + quote.getDeliveryFee());
         }
-        int percent = merchant.getCompletionFeePercent() == null ? 10 : merchant.getCompletionFeePercent();
-        int fee = (int) Math.ceil(itemSubtotal * percent / 100.0);
         int balance = merchant.getOwner().getGigCoins() == null ? 0 : merchant.getOwner().getGigCoins();
         if (fee + orderRepo.sumOpenFees(merchant.getId()) > balance) {
             lowBalance.refused(merchant.getOwner(), "orders", "A customer tried to order from " + merchant.getName());
@@ -94,7 +94,7 @@ public class MerchantOrderService {
         LocalDateTime now = ManilaTime.now();
         MerchantOrder order = orderRepo.save(MerchantOrder.builder()
                 .merchant(merchant).client(client).items(items)
-                .itemSubtotal(itemSubtotal).feePercent(percent).feeGigCoins(fee)
+                .itemSubtotal(itemSubtotal).feePercent(percent).feeGigCoins(fee).serviceFee((double) fee)
                 .barangay(req.getBarangay().trim()).city(req.getCity().trim()).landmark(req.getLandmark())
                 .dropoffLat(req.getDropoff().getLat()).dropoffLng(req.getDropoff().getLng())
                 .dropoffLabel(req.getDropoff().getLabel())
@@ -314,10 +314,12 @@ public class MerchantOrderService {
     }
 
     private void chargeMerchantFee(MerchantOrder o) {
-        int fee = o.getFeeGigCoins() == null ? 0 : o.getFeeGigCoins();
+        int fee = o.getFeeGigCoins() == null
+                ? ServiceFee.amount(o.getItemSubtotal() == null ? 0 : o.getItemSubtotal(), o.getFeePercent())
+                : o.getFeeGigCoins();
         if (fee <= 0) return;
         User owner = userRepo.findByIdForUpdate(owner(o).getId()).orElse(owner(o));
-        String why = "Completion fee for order #" + o.getId() + " (" + merchantName(o) + ")";
+        String why = "Service fee for order #" + o.getId() + " (" + merchantName(o) + ")";
         try {
             ledger.debitUser(owner, fee, TransactionType.COMPLETION_DEDUCTION_MERCHANT, why, null, "system");
         } catch (InsufficientGigCoinsException e) {
@@ -433,9 +435,11 @@ public class MerchantOrderService {
                 .clientId(c.getId()).clientName(clientName)
                 .items(o.getItems() == null ? List.of() : new ArrayList<>(o.getItems()))
                 .itemSubtotal(o.getItemSubtotal()).feePercent(o.getFeePercent()).feeGigCoins(o.getFeeGigCoins())
+                .serviceFee(o.getServiceFee() == null ? 0.0 : o.getServiceFee())
                 .paymentMethod(o.getPaymentMethod()).distanceKm(o.getDistanceKm())
                 .distanceEstimated(o.getDistanceEstimated()).deliveryFee(o.getDeliveryFee())
-                .totalPayable((o.getItemSubtotal() == null ? 0 : o.getItemSubtotal()) + fee)
+                .totalPayable((o.getItemSubtotal() == null ? 0 : o.getItemSubtotal())
+                        + (o.getServiceFee() == null ? 0 : o.getServiceFee()) + fee)
                 .rider(riderView(o, viewer))
                 .dropoffLat(o.getDropoffLat()).dropoffLng(o.getDropoffLng())
                 .dropoffLabel(o.getDropoffLabel()).barangay(o.getBarangay()).city(o.getCity()).landmark(o.getLandmark())

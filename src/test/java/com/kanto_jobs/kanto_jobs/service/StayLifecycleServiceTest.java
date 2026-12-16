@@ -612,6 +612,28 @@ class StayLifecycleServiceTest {
     }
 
     @Test
+    void acceptingACounterRecomputesTheSavedServiceFee() {
+        pending();
+        booking.setServiceFeePercent(10);
+        booking.setServiceFee(100.0);
+        service.counter(owner, 12L, 900.0, null, null);
+        service.acceptCounter(guest, 12L, 1);
+        assertEquals(10, booking.getServiceFeePercent());
+        assertEquals(90.0, booking.getServiceFee());
+    }
+
+    @Test
+    void completionChargesTheSavedServiceFee() {
+        booking.setStatus(StayStatus.CHECKED_IN);
+        booking.setCheckOut(TODAY.minusDays(4));
+        booking.setServiceFeePercent(10);
+        booking.setServiceFee(15.0);
+        balance(50);
+        assertTrue(step.autoComplete(12L, 3));
+        verify(ledger).debitUser(eq(owner), eq(15), eq(TransactionType.COMPLETION_DEDUCTION_STAY), anyString(), isNull(), eq("system"));
+    }
+
+    @Test
     void counterNeverTouchesTheRoomListingPrice() {
         pending();
         RoomType room = RoomType.builder().id(1L).pricePerNight(500.0).build();

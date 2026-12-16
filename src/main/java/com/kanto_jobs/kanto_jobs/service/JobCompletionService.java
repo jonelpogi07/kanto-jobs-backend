@@ -90,14 +90,14 @@ public class JobCompletionService {
                         try {
                             gigCoinLedgerService.debitUser(owner, deduction,
                                 TransactionType.COMPLETION_DEDUCTION_MERCHANT,
-                                "Completion fee for gig #" + job.getId() + " (" + merchant.getName() + ")",
+                                "Service fee for gig #" + job.getId() + " (" + merchant.getName() + ")",
                                 job, "system");
                         } catch (InsufficientGigCoinsException e) {
                             int available = owner.getGigCoins() == null ? 0 : owner.getGigCoins();
                             if (available > 0) {
                                 gigCoinLedgerService.debitUser(owner, available,
                                     TransactionType.COMPLETION_DEDUCTION_MERCHANT,
-                                    "Completion fee (partial - insufficient balance) for gig #" + job.getId(),
+                                    "Service fee (partial - insufficient balance) for gig #" + job.getId(),
                                     job, "system");
                             }
                             log.warn("Owner {} of merchant {} had insufficient GigCoins ({}) for completion deduction of {} on gig {}",
@@ -111,22 +111,25 @@ public class JobCompletionService {
                 ? serviceProviderRepo.findByIdForUpdate(job.getTargetProviderId()).orElse(null)
                 : null;
             if (provider != null) {
-                int percent = provider.getCompletionFeePercent() == null ? 10 : provider.getCompletionFeePercent();
-                int deduction = job.getAmount() == null ? 0 : (int) Math.ceil(job.getAmount() * percent / 100.0);
+                int percent = ServiceFee.percent(provider.getCompletionFeePercent());
+                double savedFee = job.getPlatformFee() == null ? 0 : job.getPlatformFee();
+                int deduction = savedFee > 0
+                    ? (int) savedFee
+                    : (job.getAmount() == null ? 0 : ServiceFee.amount(job.getAmount(), percent));
                 if (deduction > 0) {
                     User owner = userRepo.findByIdForUpdate(provider.getOwner().getId()).orElse(null);
                     if (owner != null) {
                         try {
                             gigCoinLedgerService.debitUser(owner, deduction,
                                 TransactionType.COMPLETION_DEDUCTION_SERVICE,
-                                "Completion fee for gig #" + job.getId() + " (" + provider.getName() + ")",
+                                "Service fee for gig #" + job.getId() + " (" + provider.getName() + ")",
                                 job, "system");
                         } catch (InsufficientGigCoinsException e) {
                             int available = owner.getGigCoins() == null ? 0 : owner.getGigCoins();
                             if (available > 0) {
                                 gigCoinLedgerService.debitUser(owner, available,
                                     TransactionType.COMPLETION_DEDUCTION_SERVICE,
-                                    "Completion fee (partial - insufficient balance) for gig #" + job.getId(),
+                                    "Service fee (partial - insufficient balance) for gig #" + job.getId(),
                                     job, "system");
                             }
                             log.warn("Owner {} of service provider {} had insufficient GigCoins ({}) for completion deduction of {} on gig {}",

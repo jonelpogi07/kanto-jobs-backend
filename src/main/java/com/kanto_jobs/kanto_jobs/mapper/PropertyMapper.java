@@ -34,6 +34,7 @@ public final class PropertyMapper {
                 .ratingCount(p.getRatingCount())
                 .fromPrice(rooms.stream().filter(r -> Boolean.TRUE.equals(r.getIsActive()))
                         .map(RoomType::getPricePerNight).min(Comparator.naturalOrder()).orElse(null))
+                .completionFeePercent(p.getCompletionFeePercent())
                 .rooms(rooms.stream().map(r -> toRoomDto(r, null)).toList())
                 .build();
     }

@@ -62,6 +62,13 @@ class MerchantOrderServiceTest {
     }
 
     @Test
+    void legacyOrderWithoutASavedServiceFeeKeepsTheOldTotal() {
+        MerchantOrderDTO dto = service.toDto(order, client);
+        assertEquals(0.0, dto.getServiceFee());
+        assertEquals(455.5 + 39, dto.getTotalPayable());
+    }
+
+    @Test
     void newOrderStartsPendingMerchantWithNoReports() {
         assertEquals(MerchantOrderStatus.PENDING_MERCHANT, order.getStatus());
         assertEquals(0, order.getNotReceivedCount());
@@ -161,8 +168,9 @@ class MerchantOrderServiceTest {
         assertEquals(39, dto.getDeliveryFee());
         assertEquals(1.2, dto.getDistanceKm());
         assertTrue(dto.getDistanceEstimated());
-        assertEquals(239.0, dto.getTotalPayable());
+        assertEquals(259.0, dto.getTotalPayable());
         assertEquals(20, dto.getFeeGigCoins());
+        assertEquals(20.0, dto.getServiceFee());
         long mins = java.time.Duration.between(dto.getStatusChangedAt(), dto.getMerchantDeadline()).toMinutes();
         assertEquals(10, mins);
     }
@@ -180,7 +188,7 @@ class MerchantOrderServiceTest {
     void placeCodWhenLockedIs400() {
         placeSetup();
         doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Complete 3 more paid orders to unlock COD"))
-            .when(codPolicy).requireAllowed(client, 239.0);
+            .when(codPolicy).requireAllowed(client, 259.0);
         ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> service.place(placeReq(RiderPaymentMethod.COD)));
         assertEquals(400, e.getStatusCode().value());
     }

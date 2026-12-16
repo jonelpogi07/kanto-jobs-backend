@@ -42,6 +42,9 @@ public class MerchantOrder {
     private Double itemSubtotal;
     private Integer feePercent;
     private Integer feeGigCoins;
+    /** Service fee in pesos the client pays to the store; same whole number as feeGigCoins. 0 on old orders. */
+    @Builder.Default
+    private Double serviceFee = 0.0;
 
     private String barangay;
     private String city;

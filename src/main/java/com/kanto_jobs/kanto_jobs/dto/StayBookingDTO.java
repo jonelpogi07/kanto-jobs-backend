@@ -25,6 +25,10 @@ public class StayBookingDTO {
     private LocalDate checkOut;
     private Integer nights;
     private Double totalPrice;
+    private Integer serviceFeePercent;
+    private Double serviceFee;
+    /** totalPrice + serviceFee: what the guest pays the host. */
+    private Double clientTotal;
     private Double counterTotal;
     /** OWNER or GUEST: who sent the pending counter; null when none. */
     private String counterParty;

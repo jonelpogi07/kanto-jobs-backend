@@ -18,6 +18,7 @@ import com.kanto_jobs.kanto_jobs.repository.MerchantRepository;
 import com.kanto_jobs.kanto_jobs.repository.MerchantProductRepository;
 import com.kanto_jobs.kanto_jobs.repository.ServiceProviderRepository;
 import com.kanto_jobs.kanto_jobs.repository.ServicePackageRepository;
+import com.kanto_jobs.kanto_jobs.service.ServiceFee;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.*;
@@ -235,10 +236,10 @@ public class JobController {
         if (serviceFee <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected service packages must have a positive rate");
         }
-        int feePercent = provider.getCompletionFeePercent() == null ? 10 : provider.getCompletionFeePercent();
-        long required = (long) Math.ceil(serviceFee * feePercent / 100.0);
+        int feePercent = ServiceFee.percent(provider.getCompletionFeePercent());
+        long required = ServiceFee.amount(serviceFee, feePercent);
         for (Double open : jobRepo.findOpenServiceAmounts(provider.getId())) {
-            required += open == null ? 0 : (long) Math.ceil(open * feePercent / 100.0);
+            required += open == null ? 0 : ServiceFee.amount(open, feePercent);
         }
         Integer providerBalance = provider.getOwner().getGigCoins();
         if (required > (providerBalance == null ? 0 : providerBalance)) {
@@ -279,6 +280,8 @@ public class JobController {
             .orderItems(selectedPackages)
             .itemSubtotal(0.0)
             .serviceFee(serviceFee)
+            .platformFeePercent(feePercent)
+            .platformFee((double) ServiceFee.amount(serviceFee, feePercent))
             .applicantCount(1)
             .build();
         jobRepo.save(job);
@@ -895,12 +898,23 @@ public class JobController {
             .orderItems(j.getOrderItems() != null ? j.getOrderItems() : List.of())
             .itemSubtotal(j.getItemSubtotal() != null ? j.getItemSubtotal() : 0.0)
             .serviceFee(j.getServiceFee() != null ? j.getServiceFee() : 0.0)
+            .platformFeePercent(j.getPlatformFeePercent())
+            .platformFee(j.getPlatformFee() != null ? j.getPlatformFee() : 0.0)
+            .clientTotal(clientTotal(j))
             .isScreened(Boolean.TRUE.equals(j.getIsScreened()))
             .screeningUnlockCost(j.getSourceType() == GigSourceType.SERVICE ? 0 : resolveScreeningUnlockCost(j))
             .screeningFeePaid(j.getScreeningFeePaid())
             .screeningUnlockedAt(j.getScreeningUnlockedAt())
             .location(seesVenue ? new PinDTO(j.getLocationLat(), j.getLocationLng(), null) : null)
             .build();
+    }
+
+    /** Provider service jobs: service rate + saved service fee; null otherwise. */
+    private static Double clientTotal(JobPost j) {
+        double platformFee = j.getPlatformFee() == null ? 0 : j.getPlatformFee();
+        if (j.getSourceType() != GigSourceType.SERVICE || j.getTargetProviderId() == null || platformFee <= 0
+                || j.getAmount() == null) return null;
+        return j.getAmount() + platformFee;
     }
 
     /**

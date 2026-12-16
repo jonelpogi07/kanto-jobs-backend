@@ -30,5 +30,7 @@ public class PropertyDTO {
     private Integer ratingCount;
     /** Cheapest active room price per night; null when no active room. */
     private Double fromPrice;
+    /** Service fee percent the guest pays on top of the stay total (default 10). */
+    private Integer completionFeePercent;
     private List<RoomTypeDTO> rooms;
 }

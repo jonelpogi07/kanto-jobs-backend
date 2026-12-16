@@ -21,6 +21,8 @@ public class MerchantOrderDTO {
     private Double itemSubtotal;
     private Integer feePercent;
     private Integer feeGigCoins;
+    /** Service fee in pesos included in totalPayable; 0 on old orders. */
+    private Double serviceFee;
     private RiderPaymentMethod paymentMethod;
     private Double distanceKm;
     private Boolean distanceEstimated;

@@ -37,6 +37,10 @@ public class JobPostDTO {
     private List<OrderItem> orderItems;
     private Double itemSubtotal;
     private Double serviceFee;
+    /** Provider service jobs: saved service fee percent, peso amount, and amount + fee for the client. */
+    private Integer platformFeePercent;
+    private Double platformFee;
+    private Double clientTotal;
     private Boolean isScreened;
     private Integer screeningUnlockCost;
     private Integer screeningFeePaid;

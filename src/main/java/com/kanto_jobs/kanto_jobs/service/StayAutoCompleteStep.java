@@ -72,8 +72,11 @@ public class StayAutoCompleteStep {
     }
 
     private void chargeCompletion(StayBooking booking) {
-        int percent = booking.getProperty().getCompletionFeePercent() == null ? 10 : booking.getProperty().getCompletionFeePercent();
-        int fee = booking.getTotalPrice() == null ? 0 : (int) Math.ceil(booking.getTotalPrice() * percent / 100.0);
+        int percent = ServiceFee.percent(booking.getProperty().getCompletionFeePercent());
+        double savedFee = booking.getServiceFee() == null ? 0 : booking.getServiceFee();
+        int fee = savedFee > 0
+            ? (int) savedFee
+            : (booking.getTotalPrice() == null ? 0 : ServiceFee.amount(booking.getTotalPrice(), percent));
         if (fee <= 0) return;
         User owner = userRepo.findByIdForUpdate(booking.getProperty().getOwner().getId()).orElse(null);
         if (owner == null) return;
@@ -89,7 +92,7 @@ public class StayAutoCompleteStep {
         }
         if (charge > 0) {
             gigCoinLedgerService.debitUser(owner, charge, TransactionType.COMPLETION_DEDUCTION_STAY,
-                    "Completion fee for stay #" + booking.getId() + " (" + booking.getProperty().getName() + ")"
+                    "Service fee for stay #" + booking.getId() + " (" + booking.getProperty().getName() + ")"
                             + (charge < fee ? " (partial - insufficient balance)" : ""),
                     null, "system");
         }

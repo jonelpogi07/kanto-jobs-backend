@@ -40,6 +40,10 @@ public class StayBooking {
     private PaymentMethod paymentMethod;
     @Column(nullable = false)
     private Double totalPrice;
+    /** Saved service fee percent and peso amount for this stay; 0 on old bookings. */
+    private Integer serviceFeePercent;
+    @Builder.Default
+    private Double serviceFee = 0.0;
     /** Total the guest asked for before any counter; never changes. */
     private Double originalTotal;
     /** Guest opted in to price negotiation; false means counters are rejected. */

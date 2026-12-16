@@ -72,6 +72,10 @@ public class JobPost {
     private Double itemSubtotal = 0.0;
     @Builder.Default
     private Double serviceFee = 0.0;
+    /** Provider service jobs only: saved service fee percent and peso amount. */
+    private Integer platformFeePercent;
+    @Builder.Default
+    private Double platformFee = 0.0;
     private Long reportId;
     private LocalDateTime reportedAt;
     private LocalDateTime appealDeadline;

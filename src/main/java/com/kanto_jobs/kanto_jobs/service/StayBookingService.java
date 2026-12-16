@@ -64,6 +64,8 @@ public class StayBookingService {
         }
         double total = room.getPricePerNight() * nights * req.getQuantity();
         requireOwnerCanCover(property, total);
+        int serviceFeePercent = ServiceFee.percent(property.getCompletionFeePercent());
+        double serviceFee = ServiceFee.amount(total, serviceFeePercent);
         StayBooking booking = bookingRepo.save(StayBooking.builder()
                 .guest(guest).property(property).roomType(room)
                 .quantity(req.getQuantity()).guests(req.getGuests())
@@ -71,6 +73,8 @@ public class StayBookingService {
                 .paymentMethod(req.getPaymentMethod())
                 .negotiable(Boolean.TRUE.equals(req.getNegotiable()))
                 .totalPrice(room.getPricePerNight() * nights * req.getQuantity())
+                .serviceFeePercent(serviceFeePercent)
+                .serviceFee(serviceFee)
                 .originalTotal(room.getPricePerNight() * nights * req.getQuantity())
                 .status(StayStatus.PENDING)
                 .build());
@@ -82,19 +86,15 @@ public class StayBookingService {
 
     /** Same rule as store orders: this stay's fee plus the owner's other open stays must fit the owner's balance. */
     private void requireOwnerCanCover(Property property, double total) {
-        long required = fee(total, property.getCompletionFeePercent());
+        long required = ServiceFee.amount(total, property.getCompletionFeePercent());
         for (Object[] open : bookingRepo.findOpenFeeBasesByOwner(property.getOwner().getId())) {
-            required += open[0] == null ? 0 : fee((Double) open[0], (Integer) open[1]);
+            required += open[0] == null ? 0 : ServiceFee.amount((Double) open[0], (Integer) open[1]);
         }
         Integer balance = property.getOwner().getGigCoins();
         if (required > (balance == null ? 0 : balance)) {
             lowBalance.refused(property.getOwner(), "bookings", "A guest tried to book " + property.getName());
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This property can't take bookings right now");
         }
-    }
-
-    private static long fee(double total, Integer percent) {
-        return (long) Math.ceil(total * (percent == null ? 10 : percent) / 100.0);
     }
 
     private static String fullName(User user) {
