@@ -111,6 +111,7 @@ public class MerchantController {
                 .lng(request.getLng())
                 .openTime(parseTime(request.getOpenTime(), LocalTime.of(8, 0)))
                 .closeTime(parseTime(request.getCloseTime(), LocalTime.of(21, 0)))
+                .open24Hours(Boolean.TRUE.equals(request.getOpen24Hours()))
                 .gcashAccountName(blankToNull(request.getGcashAccountName()))
                 .gcashNumber(blankToNull(request.getGcashNumber()))
                 .gcashQrUrl(blankToNull(request.getGcashQrUrl()))
@@ -132,7 +133,9 @@ public class MerchantController {
                 ? parseTime(request.getOpenTime(), merchant.openTimeOrDefault()) : merchant.openTimeOrDefault();
         LocalTime closeTime = request.getCloseTime() != null
                 ? parseTime(request.getCloseTime(), merchant.closeTimeOrDefault()) : merchant.closeTimeOrDefault();
-        requireOpenBeforeClose(openTime, closeTime);
+        boolean open24Hours = request.getOpen24Hours() != null
+                ? request.getOpen24Hours() : merchant.open24HoursOrDefault();
+        if (!open24Hours) requireOpenBeforeClose(openTime, closeTime);
         GeoUtil.requireValidPin(request.getLat(), request.getLng(), false);
         UploadUrl.requireUploadUrl(request.getBannerImage(), false);
         UploadUrl.requireUploadUrl(request.getGcashQrUrl(), false);
@@ -152,6 +155,7 @@ public class MerchantController {
         if (request.getPrepTimeMax() != null) merchant.setPrepTimeMax(request.getPrepTimeMax());
         merchant.setOpenTime(openTime);
         merchant.setCloseTime(closeTime);
+        merchant.setOpen24Hours(open24Hours);
         if (request.getGcashAccountName() != null) merchant.setGcashAccountName(blankToNull(request.getGcashAccountName()));
         if (request.getGcashNumber() != null) merchant.setGcashNumber(blankToNull(request.getGcashNumber()));
         if (request.getGcashQrUrl() != null) merchant.setGcashQrUrl(blankToNull(request.getGcashQrUrl()));

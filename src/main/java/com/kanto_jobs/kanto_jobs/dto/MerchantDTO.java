@@ -35,6 +35,8 @@ public class MerchantDTO {
     private String openTime;
     /** "HH:mm", Manila time. */
     private String closeTime;
+    /** True when the store accepts orders any time its open switch is on. */
+    private Boolean open24Hours;
     /** The switch is on and the current Manila time is inside the open window. */
     private Boolean acceptingOrders;
     /** Owner-only: the store's GCash, never sent to other viewers or on the public store page. */

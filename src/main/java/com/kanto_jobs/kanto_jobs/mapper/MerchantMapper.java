@@ -56,6 +56,7 @@ public final class MerchantMapper {
                 .screeningUnlockCost(merchant.getScreeningUnlockCost())
                 .openTime(merchant.openTimeOrDefault().format(HH_MM))
                 .closeTime(merchant.closeTimeOrDefault().format(HH_MM))
+                .open24Hours(merchant.open24HoursOrDefault())
                 .acceptingOrders(merchant.acceptsOrdersAt(ManilaTime.now().toLocalTime()))
                 .gcashAccountName(includePayment ? merchant.getGcashAccountName() : null)
                 .gcashNumber(includePayment ? merchant.getGcashNumber() : null)

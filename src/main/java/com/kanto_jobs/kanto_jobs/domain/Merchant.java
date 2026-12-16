@@ -91,6 +91,10 @@ public class Merchant {
     @Column(name = "close_time", columnDefinition = "time default '21:00:00'")
     @Builder.Default
     private LocalTime closeTime = LocalTime.of(21, 0);
+    /** When true, the open window is ignored and the store only follows the isOpen switch. */
+    @Column(name = "open_24_hours", columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean open24Hours = false;
     @Builder.Default
     private LocalDateTime createdAt = ManilaTime.now();
     @Builder.Default
@@ -108,11 +112,13 @@ public class Merchant {
 
     public LocalTime closeTimeOrDefault() { return closeTime == null ? LocalTime.of(21, 0) : closeTime; }
 
-    /** Open switch is on and the given Manila time is inside the store's window. */
+    public boolean open24HoursOrDefault() { return Boolean.TRUE.equals(open24Hours); }
+
+    /** Open switch is on and the given Manila time is inside the store's window (or the store is open 24 hours). */
     public boolean acceptsOrdersAt(LocalTime time) {
-        return Boolean.TRUE.equals(isOpen)
-                && !time.isBefore(openTimeOrDefault())
-                && time.isBefore(closeTimeOrDefault());
+        if (!Boolean.TRUE.equals(isOpen)) return false;
+        if (open24HoursOrDefault()) return true;
+        return !time.isBefore(openTimeOrDefault()) && time.isBefore(closeTimeOrDefault());
     }
 
     /** True when the store has somewhere to receive the order money. */
