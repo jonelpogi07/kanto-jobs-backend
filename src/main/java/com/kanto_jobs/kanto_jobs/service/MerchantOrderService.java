@@ -183,7 +183,7 @@ public class MerchantOrderService {
     public MerchantOrderDTO ready(Long id) {
         MerchantOrder o = lockOwned(id);
         move(o, READY_FOR_PICKUP);
-        notifyRider(o, owner(o), "Order ready", "Order #" + o.getId() + " is ready for pickup.", "order-ready:" + o.getId());
+        notifyRider(o, owner(o), "Order ready", "Order #" + o.getId() + " is ready for rider pickup.", "order-ready:" + o.getId());
         notifyClient(o, owner(o), "Order ready", merchantName(o) + " finished your order. Your rider is picking it up.", "order-ready:" + o.getId());
         return toDto(orderRepo.save(o), currentUser.get());
     }
