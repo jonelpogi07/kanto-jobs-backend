@@ -14,7 +14,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Locale;
 
-/** Road distance via public OSRM; any failure falls back to haversine x 1.3, flagged estimated. */
+/** Road distance via public OSRM; any failure falls back to haversine x 1.5, flagged estimated. */
 @Service
 public class RoadDistanceService {
     public record RoadDistance(double km, boolean estimated) {}
@@ -44,7 +44,7 @@ public class RoadDistanceService {
             Double km = roadKm(base.trim().replaceAll("/+$", ""), fromLat, fromLng, toLat, toLng);
             if (km != null) return new RoadDistance(km, false);
         }
-        return new RoadDistance(GeoUtil.haversineKm(fromLat, fromLng, toLat, toLng) * 1.3, true);
+        return new RoadDistance(GeoUtil.haversineKm(fromLat, fromLng, toLat, toLng) * 1.5, true);
     }
 
     private Double roadKm(String base, double fromLat, double fromLng, double toLat, double toLng) {

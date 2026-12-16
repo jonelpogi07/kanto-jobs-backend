@@ -86,7 +86,7 @@ class RoadDistanceServiceTest {
 
     private void assertFallback() {
         var d = service.distance(10.0, 120.0, 10.02, 120.02);
-        assertEquals(GeoUtil.haversineKm(10.0, 120.0, 10.02, 120.02) * 1.3, d.km(), 1e-9);
+        assertEquals(GeoUtil.haversineKm(10.0, 120.0, 10.02, 120.02) * 1.5, d.km(), 1e-9);
         assertTrue(d.estimated());
     }
 }
