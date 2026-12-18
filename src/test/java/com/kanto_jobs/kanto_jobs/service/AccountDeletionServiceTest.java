@@ -22,6 +22,8 @@ class AccountDeletionServiceTest {
     private final ReportRepository reports = mock(ReportRepository.class);
     private final AppealRepository appeals = mock(AppealRepository.class);
     private final PushSubscriptionRepository pushes = mock(PushSubscriptionRepository.class);
+    private final DevicePushTokenRepository deviceTokens = mock(DevicePushTokenRepository.class);
+    private final NotificationMuteRepository mutes = mock(NotificationMuteRepository.class);
     private final PasswordEncoder encoder = mock(PasswordEncoder.class);
     private final AdminAuditService audit = mock(AdminAuditService.class);
     private final GigCoinLedgerService ledger = mock(GigCoinLedgerService.class);
@@ -30,7 +32,8 @@ class AccountDeletionServiceTest {
     private final PropertyRepository properties = mock(PropertyRepository.class);
     private final GigsterServiceRepository gigsterServices = mock(GigsterServiceRepository.class);
     private final AccountDeletionService service = new AccountDeletionService(users, jobs, applications, orders,
-        stays, reports, appeals, pushes, encoder, audit, ledger, merchants, providers, properties, gigsterServices);
+        stays, reports, appeals, pushes, deviceTokens, mutes, encoder, audit, ledger, merchants, providers,
+        properties, gigsterServices);
 
     private User user(Long id) {
         return User.builder().id(id).email("u" + id + "@example.com").password("hash")
@@ -133,6 +136,17 @@ class AccountDeletionServiceTest {
         service.delete(u, "pw", true);
         verify(ledger).debitUser(eq(u), eq(2), eq(TransactionType.ADMIN_ADJUSTMENT), anyString(), isNull(), anyString());
         assertEquals(false, u.getEnabled());
+    }
+
+    @Test
+    void deletesDeviceTokensAndMutes() {
+        when(encoder.matches("pw", "hash")).thenReturn(true);
+        when(encoder.encode(anyString())).thenReturn("new-hash");
+
+        service.delete(user(1L), "pw", false);
+
+        verify(deviceTokens).deleteByUserId(1L);
+        verify(mutes).deleteByUserId(1L);
     }
 
     @Test

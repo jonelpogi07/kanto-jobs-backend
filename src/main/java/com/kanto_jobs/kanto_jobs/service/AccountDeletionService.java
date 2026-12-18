@@ -41,6 +41,8 @@ public class AccountDeletionService {
     private final ReportRepository reportRepo;
     private final AppealRepository appealRepo;
     private final PushSubscriptionRepository pushRepo;
+    private final DevicePushTokenRepository deviceTokenRepo;
+    private final NotificationMuteRepository notificationMuteRepo;
     private final PasswordEncoder passwordEncoder;
     private final AdminAuditService adminAuditService;
     private final GigCoinLedgerService ledgerService;
@@ -111,6 +113,8 @@ public class AccountDeletionService {
         for (PushSubscription s : pushRepo.findByUserId(userId)) {
             pushRepo.delete(s);
         }
+        deviceTokenRepo.deleteByUserId(userId);
+        notificationMuteRepo.deleteByUserId(userId);
         adminAuditService.record("DELETE_ACCOUNT", "USER", userId, "account anonymized and disabled by the owner");
     }
 
