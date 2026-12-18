@@ -148,7 +148,8 @@ public class PushService {
             List<ExpoPushClient.ExpoMessage> messages = new ArrayList<>();
             for (DevicePushToken t : tokens) {
                 messages.add(new ExpoPushClient.ExpoMessage(
-                        t.getToken(), title, body, category.id(), data, badge, priority));
+                        t.getToken(), title, body, category.id(), data, badge, priority,
+                        category == PushCategory.CHAT ? "chat" : null));
             }
             // shortcut: Expo push tickets only, no receipt polling; add receipts if delivery errors need tracking.
             List<String> results = expo.send(messages);

@@ -145,6 +145,7 @@ class PushServiceTest {
         assertEquals(Map.of("link", "/x"), m.data());
         assertEquals(3, m.badge());
         assertEquals("high", m.priority());
+        assertNull(m.categoryId());
     }
 
     @Test
@@ -215,5 +216,6 @@ class PushServiceTest {
         assertEquals(Map.of("link", "/messages/40", "tag", "chat-40"), m.data());
         assertEquals("high", m.priority());
         assertEquals(2, m.badge());
+        assertEquals("chat", m.categoryId());
     }
 }

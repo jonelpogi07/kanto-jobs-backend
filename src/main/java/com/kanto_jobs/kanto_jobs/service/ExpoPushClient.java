@@ -1,5 +1,6 @@
 package com.kanto_jobs.kanto_jobs.service;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -20,8 +21,10 @@ import java.util.Map;
 public class ExpoPushClient {
     static final String SEND_URL = "https://exp.host/--/api/v2/push/send";
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ExpoMessage(String to, String title, String body, String channelId,
-                              Map<String, String> data, Integer badge, String priority) {}
+                              Map<String, String> data, Integer badge, String priority,
+                              String categoryId) {}
 
     private final ObjectMapper mapper;
     private final String accessToken;
