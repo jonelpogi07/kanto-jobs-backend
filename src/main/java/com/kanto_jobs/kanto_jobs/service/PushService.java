@@ -1,9 +1,14 @@
 package com.kanto_jobs.kanto_jobs.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kanto_jobs.kanto_jobs.domain.DevicePushToken;
 import com.kanto_jobs.kanto_jobs.domain.Notification;
+import com.kanto_jobs.kanto_jobs.domain.PushCategory;
 import com.kanto_jobs.kanto_jobs.domain.PushSubscription;
 import com.kanto_jobs.kanto_jobs.domain.User;
+import com.kanto_jobs.kanto_jobs.repository.DevicePushTokenRepository;
+import com.kanto_jobs.kanto_jobs.repository.NotificationMuteRepository;
+import com.kanto_jobs.kanto_jobs.repository.NotificationRepository;
 import com.kanto_jobs.kanto_jobs.repository.PushSubscriptionRepository;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
@@ -12,24 +17,39 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.security.Security;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Service
 public class PushService {
+    private static final Pattern TOP_UP_SENTENCE = Pattern.compile("\\s*Top up to keep receiving [^.]+\\.");
+
     private final PushSubscriptionRepository repository;
     private final ObjectMapper mapper;
+    private final DevicePushTokenRepository deviceTokens;
+    private final NotificationMuteRepository mutes;
+    private final NotificationRepository notifications;
+    private final ExpoPushClient expo;
     private final String publicKey;
     private final String privateKey;
     private final String subject;
     private nl.martijndwars.webpush.PushService client;
 
     public PushService(PushSubscriptionRepository repository, ObjectMapper mapper,
+                       DevicePushTokenRepository deviceTokens, NotificationMuteRepository mutes,
+                       NotificationRepository notifications, ExpoPushClient expo,
                        @Value("${push.vapid.public:}") String publicKey,
                        @Value("${push.vapid.private:}") String privateKey,
                        @Value("${push.vapid.subject:}") String subject) {
         this.repository = repository;
         this.mapper = mapper;
+        this.deviceTokens = deviceTokens;
+        this.mutes = mutes;
+        this.notifications = notifications;
+        this.expo = expo;
         this.publicKey = publicKey;
         this.privateKey = privateKey;
         this.subject = subject;
@@ -61,26 +81,41 @@ public class PushService {
         return isEnabled() ? publicKey : "";
     }
 
-    /** Pushes to every subscription of the notification's user; never throws. */
+    /** Pushes to every subscription and device of the notification's user; never throws. */
     public void sendTo(Notification n) {
-        push(n.getUser(), Map.of(
+        User user = n.getUser();
+        PushCategory category = PushCategory.forType(n.getType());
+        if (isMuted(user, category)) return;
+        push(user, Map.of(
                 "title", nz(n.getTitle()),
                 "body", nz(n.getBody()),
                 "link", nz(n.getLink())), "notification " + n.getId());
+        boolean lowBalance = n.getEventKey() != null && n.getEventKey().startsWith("low-balance:");
+        String title = lowBalance ? "Low GigCoin balance" : nz(n.getTitle());
+        String body = lowBalance ? neutralBody(n.getBody()) : nz(n.getBody());
+        sendNative(user, category, title, body, Map.of("link", nz(n.getLink())), "notification " + n.getId());
     }
 
-    /** Pushes a chat message to every subscription of the recipient; no notifications row. Never throws. */
+    /** Pushes a chat message to every subscription and device of the recipient; no notifications row. Never throws. */
     public void sendChat(User recipient, String title, String body, String link, String tag) {
+        if (isMuted(recipient, PushCategory.CHAT)) return;
         push(recipient, Map.of(
                 "title", nz(title),
                 "body", nz(body),
                 "link", nz(link),
                 "tag", nz(tag),
                 "kind", "chat"), "chat " + tag);
+        sendNative(recipient, PushCategory.CHAT, nz(title), nz(body),
+                Map.of("link", nz(link), "tag", nz(tag)), "chat " + tag);
+    }
+
+    private boolean isMuted(User user, PushCategory category) {
+        return user != null && user.getId() != null
+                && mutes.existsByUserIdAndCategory(user.getId(), category.id());
     }
 
     private void push(User user, Map<String, String> fields, String what) {
-        if (!hasKeys()) return; // callers gate on isEnabled(); send() itself no-ops without a client
+        if (!hasKeys()) return; // web push no-ops without a VAPID client; native push still goes out below
         try {
             String payload = mapper.writeValueAsString(fields);
             for (PushSubscription s : repository.findByUserId(user.getId())) {
@@ -101,8 +136,41 @@ public class PushService {
         }
     }
 
+    private void sendNative(User user, PushCategory category, String title, String body,
+                            Map<String, String> data, String what) {
+        try {
+            if (user == null || user.getId() == null) return;
+            List<DevicePushToken> tokens = deviceTokens.findByUserId(user.getId());
+            if (tokens == null || tokens.isEmpty()) return;
+            int badge = (int) notifications.countByUserIdAndReadAtIsNull(user.getId());
+            String priority = (category == PushCategory.NEARBY_GIGS || category == PushCategory.ACCOUNT)
+                    ? "default" : "high";
+            List<ExpoPushClient.ExpoMessage> messages = new ArrayList<>();
+            for (DevicePushToken t : tokens) {
+                messages.add(new ExpoPushClient.ExpoMessage(
+                        t.getToken(), title, body, category.id(), data, badge, priority));
+            }
+            // shortcut: Expo push tickets only, no receipt polling; add receipts if delivery errors need tracking.
+            List<String> results = expo.send(messages);
+            if (results == null) return;
+            for (int i = 0; i < messages.size() && i < results.size(); i++) {
+                if ("DeviceNotRegistered".equals(results.get(i))) {
+                    deviceTokens.deleteByToken(messages.get(i).to());
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Native push for {} failed: {}", what, e.toString());
+        }
+    }
+
     private static String nz(String v) {
         return v == null ? "" : v;
+    }
+
+    /** Drops the top-up sentence for the neutral low-balance wording used by the app. */
+    static String neutralBody(String body) {
+        if (body == null) return "";
+        return TOP_UP_SENTENCE.matcher(body).replaceAll("").strip();
     }
 
     /** Performs the HTTP call; returns the push service's status code. */

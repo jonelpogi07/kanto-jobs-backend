@@ -17,7 +17,6 @@ public class NotificationPushListener {
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onCreated(NotificationCreatedEvent e) {
-        if (!pushService.isEnabled()) return;
         notifications.findById(e.notificationId()).ifPresent(pushService::sendTo);
     }
 }

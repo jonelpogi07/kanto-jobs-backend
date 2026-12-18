@@ -62,11 +62,10 @@ class ChatPushListenerTest {
     }
 
     @Test
-    void pushDisabledIsANoOp() {
+    void pushDisabledStillForwardsForNativePush() {
         when(push.isEnabled()).thenReturn(false);
         listener.onSent(event("Ali", "hi", null));
-        verify(push, never()).sendChat(any(), any(), any(), any(), any());
-        verifyNoInteractions(users);
+        verify(push).sendChat(recipient, "Ali", "hi", "/messages/40", "chat-40");
     }
 
     @Test
