@@ -391,7 +391,8 @@ class JobControllerTest {
             .visibility(GigVisibility.PUBLIC).status(JobStatus.OPEN).build();
         when(jobRepository.findById(9L)).thenReturn(Optional.of(job));
         when(applicationRepository.countByJobId(9L)).thenReturn(2L);
-        when(applicationRepository.countByJobIdAndStatusNot(9L, ApplicationStatus.CANCELLED)).thenReturn(1L);
+        when(applicationRepository.countByJobIdAndStatusNotIn(9L,
+            java.util.List.of(ApplicationStatus.CANCELLED, ApplicationStatus.REJECTED))).thenReturn(1L);
 
         assertEquals(1, controller.get(9L).getApplicantCount());
     }

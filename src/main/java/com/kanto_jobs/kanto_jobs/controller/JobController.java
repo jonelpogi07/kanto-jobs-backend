@@ -888,7 +888,7 @@ public class JobController {
             .paymentMethods(j.getPaymentMethods()).barangay(j.getBarangay()).city(j.getCity()).landmark(j.getLandmark())
             .timing(j.getTiming())
             .scheduledAt(j.getScheduledAt()).estimatedDuration(j.getEstimatedDuration()).status(j.getStatus())
-            .poster(poster).applicantCount((int) applicationRepo.countByJobIdAndStatusNot(j.getId(), ApplicationStatus.CANCELLED)).acceptedApplicationId(j.getAcceptedApplicationId())
+            .poster(poster).applicantCount((int) applicationRepo.countByJobIdAndStatusNotIn(j.getId(), java.util.List.of(ApplicationStatus.CANCELLED, ApplicationStatus.REJECTED))).acceptedApplicationId(j.getAcceptedApplicationId())
             .images(j.getImages()).createdAt(j.getCreatedAt()).updatedAt(j.getUpdatedAt())
             .isNegotiable(j.getIsNegotiable()).reportedByMe(reportedByMe)
             .sourceType(j.getSourceType() != null ? j.getSourceType() : GigSourceType.STANDARD)
